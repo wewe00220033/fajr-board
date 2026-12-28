@@ -507,11 +507,11 @@ function renderRecord() {
 }
 
 function tableRange() {
-  const defStart = addDays(state.today, -state.period.before);
+  // الجدول يبدأ من أول يوم مسجل فعلًا، مفيش صفوف فاضية قبل بداية السجل
+  const ks = knownStart();
+  const start = ks || state.today;
   const defEnd = addDays(state.today, state.period.after);
-  if (!state.showAll) return { start: defStart, end: defEnd };
   const dates = recordDates();
-  const start = dates.length && dates[0] < defStart ? dates[0] : defStart;
   const end = dates.length && dates[dates.length - 1] > defEnd ? dates[dates.length - 1] : defEnd;
   return { start, end };
 }
@@ -534,7 +534,7 @@ function renderTable() {
     'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
     (state.showAll
       ? ' — كل السجل المعروف.'
-      : ' — آخر ' + state.period.before + ' يوم قبل النهاردة + النهاردة + ' + state.period.after + ' جايين، والفترة قابلة للإعداد.') +
+      : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' أيام جاية.') +
     ' دوس على تاريخ أي صف عشان تختاره فوق.';
 
   const head = $('boardHead');

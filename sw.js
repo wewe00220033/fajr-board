@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v4';
+const CACHE = 'fajr-board-v5';
 const ASSETS = [
   './',
   'index.html',
@@ -44,7 +44,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.endsWith('/config.js')) return;           // الإعدادات: شبكة بس
   if (url.pathname.includes('/api/')) return;                 // أي API على نفس الأصل: شبكة بس
 
-  if (request.mode === 'navigate') {
+  if (request.mode === 'navigate' || url.pathname.endsWith('/app.js') || url.pathname.endsWith('/styles.css')) {
     /* الصفحة نفسها: الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين */
     event.respondWith(
       fetch(request)
