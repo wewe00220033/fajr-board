@@ -20,7 +20,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # بوابة حارس الخطة: النشر ممنوع لو اختبار وقع أو ما اشتغلش أصلًا.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Worker tests (streaks + reminders)
+        working-directory: worker
+        run: node --test "test/*.test.mjs"
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages
