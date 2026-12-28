@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
+import { isValidDateString } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -145,4 +146,12 @@ test('حارس الخطة: زرار حاضر في البوت يكتب حاضر �
   assert.equal((await press('set:2026-12-28:x:present')).reason, 'bad-request');
   assert.equal(fake.writes.length, writesBefore);
   assert.equal(fake.records['2026-12-28'][1], 'absent');
+});
+
+test('حارس الخطة: صيغة التاريخ صارمة YYYY-MM-DD وتاريخ حقيقي', () => {
+  // إضعاف regex لـ\d{1,2} كان بيعدّي ويخزّن 2026-1-1 بمفتاح مختلف (طفرة 01:26)
+  assert.equal(isValidDateString('2026-01-01'), true);
+  for (const bad of ['2026-1-1', '2026-01-1', '2026-02-30', '2026-13-01', '', null, undefined, 20260101]) {
+    assert.equal(isValidDateString(bad), false, `اتقبل تاريخ غلط: ${bad}`);
+  }
 });

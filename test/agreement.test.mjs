@@ -337,3 +337,24 @@ test('حارس الخطة: سجل المهام سليم بنيويًا وأسر�
     );
   }
 });
+
+test('حارس الخطة: ربط معالجات الواجهة وافتراضيات الفترة وصيغة التاريخ وهوية قاعدة الإنتاج', () => {
+  // حذف سطر ربط زر التحديث كان بيعدّي: الزر موجود وشكله سليم بس ميت (طفرة 01:26)
+  for (const id of ['prevDayBtn', 'nextDayBtn', 'todayBtn', 'dateInput', 'allPresentBtn',
+    'clearDayBtn', 'nextMissingBtn', 'oldestMissingBtn', 'periodBefore', 'periodAfter',
+    'showAllBtn', 'refreshBtn', 'resetDemoBtn', 'adminBtn', 'adminCancelBtn', 'adminForm']) {
+    assert.match(appJs, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\(`), `معالج ${id} مش مربوط`);
+  }
+  assert.match(appJs, /themeBtn\.addEventListener\('click'/, 'معالج زر الثيم مش مربوط');
+  // تغيير افتراضي فترة الجدول {14,7} لـ{0,0} كان بيعدّي (طفرة 01:26)
+  assert.match(appJs, /return \{ before: 14, after: 7 \};/, 'افتراضي فترة الجدول اتغيّر');
+  assert.match(appJs, /clamp\(saved\.before, 0, 730\)/, 'حد فترة قبل اتغيّر');
+  assert.match(appJs, /clamp\(saved\.after, 0, 90\)/, 'حد فترة بعد اتغيّر');
+  // إضعاف صيغة التاريخ الصارمة كان بيعدّي في الطرفين (طفرة 01:26)
+  assert.ok(appJs.includes(String.raw`const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;`), 'DATE_RE في الواجهة ضعفت');
+  assert.ok(botJs.includes(String.raw`/^\d{4}-\d{2}-\d{2}$/.test(value`), 'regex التاريخ في الخادم ضعفت');
+  // تبديل قاعدة الإنتاج بقاعدة جديدة مبذورة بنفس الأسماء كان بيعدّي صامتًا
+  // والتاريخ كله يختفي والشكل مقنع (تدريب ذاتي 01:26): الهوية مثبّتة حرفيًا
+  assert.match(wranglerToml, /database_id = "adf55a6d-a47f-4b5d-93bc-850f9d8c0c2f"/,
+    'database_id اتغيّر: ده حدث مراجعة صريح مش تعديل سطر');
+});
