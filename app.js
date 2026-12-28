@@ -111,7 +111,7 @@ function loadPeriod() {
 function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, Math.round(n))); }
 
 function adminToken() {
-  try { return sessionStorage.getItem(ADMIN_KEY) || ''; } catch (e) { return ''; }
+  try { return (localStorage.getItem(ADMIN_KEY) || sessionStorage.getItem(ADMIN_KEY)) || ''; } catch (e) { return ''; }
 }
 function isAdmin() { return adminToken() !== ''; }
 
@@ -655,7 +655,7 @@ async function recordMany(entries) {
     showMessage('اتسجل واتحفظ على الخادم ✓', 'ok');
   } catch (err) {
     if (err.status === 401 || err.status === 403) {
-      try { sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
       showMessage('الخادم رفض توكن المشرف (' + err.status + ') — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
     } else {
       showMessage('التسجيل ما وصلش للخادم (' + err.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
@@ -744,14 +744,14 @@ function wireEvents() {
   const dialog = $('adminDialog');
   $('adminBtn').addEventListener('click', () => {
     if (isAdmin()) {
-      try { sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
       renderAll();
       showMessage('خرجت من وضع المشرف — رجعنا لوضع المشاهدة.', '');
       return;
     }
     $('adminDialogNote').textContent = state.mode === 'demo'
-      ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن في sessionStorage وبيتمسح لما تقفل التبويب.'
-      : 'حط توكن المشرف. التوكن بيتخزن في sessionStorage بس، يعني بيتمسح لما تقفل التبويب، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
+      ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة.'
+      : 'حط توكن المشرف. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
     $('adminTokenInput').value = '';
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
@@ -762,7 +762,7 @@ function wireEvents() {
     e.preventDefault();
     const token = $('adminTokenInput').value.trim();
     if (!token) return;
-    try { sessionStorage.setItem(ADMIN_KEY, token); } catch (err) { /* تجاهل */ }
+    try { localStorage.setItem(ADMIN_KEY, token); } catch (err) { /* تجاهل */ }
     dialog.close();
     renderAll();
     showMessage(
@@ -804,7 +804,7 @@ async function init() {
   try {
     const m = location.hash.match(/admin=([A-Za-z0-9_-]+)/);
     if (m) {
-      sessionStorage.setItem(ADMIN_KEY, m[1]);
+      localStorage.setItem(ADMIN_KEY, m[1]);
       history.replaceState(null, '', location.pathname + location.search);
     }
   } catch (e) { /* تجاهل */ }
