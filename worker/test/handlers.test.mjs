@@ -40,3 +40,102 @@ test('حارس الخطة: غياب status خطأ مش مسح، وردود API �
   assert.equal(missing.status, 400, 'طلب من غير status ما يمسحش التسجيل');
   assert.equal(missing.headers.get('cache-control'), 'no-store');
 });
+
+// DB وهمية بتلقط الكتابات: شكل الرد وسلوك المعالج بيتثبتوا فعليًا،
+// مش نصوص الزر والمسار بس (طفرتا M2/M3 عدّتا 33/33 قبل كده).
+function fakeDb() {
+  const writes = [];
+  const records = {};
+  const prepare = (sql) => ({
+    bind(...args) {
+      this.args = args;
+      return this;
+    },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('FROM records')) {
+        return {
+          results: Object.entries(records).flatMap(([date, byPid]) =>
+            Object.entries(byPid).map(([pid, status]) => ({
+              date,
+              participant_id: Number(pid),
+              status,
+            })),
+          ),
+        };
+      }
+      if (sql.includes('FROM participants')) {
+        return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      }
+      return { results: [] };
+    },
+    async first() {
+      if (sql.includes('FROM participants')) return this.args?.[0] === 1 ? { id: 1 } : null;
+      return null;
+    },
+    async run() {
+      writes.push({ sql, args: this.args });
+      if (sql.startsWith('INSERT INTO records')) {
+        const [date, pid, status] = this.args;
+        (records[date] ??= {})[pid] = status;
+      }
+      if (sql.startsWith('DELETE FROM records')) {
+        const [date, pid] = this.args;
+        if (records[date]) delete records[date][pid];
+      }
+      return { success: true };
+    },
+  });
+  return { DB: { prepare }, writes, records };
+}
+
+test('حارس الخطة: شكل رد اللوحة الناجح ثابت الحقول', async () => {
+  const { DB } = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/board?view=v-test'), {
+    VIEW_TOKEN: 'v-test',
+    ADMIN_TOKEN: 'a-test',
+    DB,
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  // إعادة تسمية records إلى rows كانت بتعدّي واللوحة تفضى بصمت (طفرة M2)
+  assert.deepEqual(Object.keys(body).sort(), ['participants', 'records', 'serverDate', 'settings']);
+  assert.deepEqual(Object.keys(body.participants[0]).sort(), ['baseStreak', 'id', 'name', 'sort']);
+  assert.match(body.serverDate, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('حارس الخطة: زرار حاضر في البوت يكتب حاضر وغائب يكتب غائب', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const env3 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const press = (data) =>
+    handleUpdate(
+      {
+        callback_query: {
+          id: 'cb1',
+          from: { id: 999 },
+          data,
+          message: { message_id: 5, chat: { id: 999 } },
+        },
+      },
+      env3,
+      fetchFn,
+    );
+
+  // قلب present/absent في المعالج كان بيعدّي لأن النصوص ثابتة (طفرة M3)
+  assert.equal((await press('set:2026-12-28:1:present')).handled, true);
+  assert.equal(fake.records['2026-12-28'][1], 'present');
+  await press('set:2026-12-28:1:absent');
+  assert.equal(fake.records['2026-12-28'][1], 'absent');
+  // missing/future حالات عرض مش تسجيل، وpid غير رقمي مرفوض: بلا أي كتابة
+  const writesBefore = fake.writes.length;
+  assert.equal((await press('set:2026-12-28:1:missing')).reason, 'bad-request');
+  assert.equal((await press('set:2026-12-28:1:future')).reason, 'bad-request');
+  assert.equal((await press('set:2026-12-28:x:present')).reason, 'bad-request');
+  assert.equal(fake.writes.length, writesBefore);
+  assert.equal(fake.records['2026-12-28'][1], 'absent');
+});

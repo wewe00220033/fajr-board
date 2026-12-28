@@ -2,3 +2,9 @@
 node_modules/
 worker/node_modules/
 config.js
+.dev.vars
+.env
+.env.*
+!.env.example
+.wrangler/
+_site/

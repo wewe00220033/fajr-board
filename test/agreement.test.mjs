@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 // اختبارات عقد/توصيف لبنود AGREEMENT.md: هدفها إن أي تعديل يكسر بندًا
@@ -18,12 +18,17 @@ const botJs = read('worker/src/bot.js');
 const pagesWorkflow = read('.github/workflows/pages.yml');
 const workerPackage = JSON.parse(read('worker/package.json'));
 const setupMd = read('SETUP.md');
-const allTestSources = [
-  read('test/agreement.test.mjs'),
-  read('worker/test/reminders.test.mjs'),
-  read('worker/test/streaks.test.mjs'),
-  read('worker/test/handlers.test.mjs'),
-].join('\n');
+// اكتشاف ديناميكي: ملف اختبار جديد فيه skip كان بيشتغل في CI والحارس أعمى عنه
+// لأن القائمة كانت مكتوبة يدويًا (مراجعة 00:26).
+const allTestSources = ['test', 'worker/test']
+  .flatMap((dir) =>
+    readdirSync(new URL(`${dir}/`, root))
+      .filter((name) => name.endsWith('.test.mjs'))
+      .sort()
+      .map((name) => read(`${dir}/${name}`)),
+  )
+  .join('\n');
+const gitignore = read('.gitignore');
 const workerIndex = read('worker/src/index.js');
 const wranglerToml = read('worker/wrangler.toml');
 
@@ -195,7 +200,9 @@ test('حارس الخطة: نسخة كاش الواجهة وروابط الأص�
 
 test('حارس الخطة: النشر مربوط باختبارات الاتفاق والـworker', () => {
   assert.match(pagesWorkflow, /name: Agreement contract tests/);
-  assert.match(pagesWorkflow, /run: node --test "test\/\*\.test\.mjs"/);
+  // سطر run مثبت لآخره: لاحقة || true كانت بتلغي البوابة وتعدّي كبادئة (طفرة M1)
+  assert.match(pagesWorkflow, /run: node --test "test\/\*\.test\.mjs"\s*$/m);
+  assert.doesNotMatch(pagesWorkflow, /\|\|\s*true|;\s*true/);
   assert.match(pagesWorkflow, /name: Worker tests \(streaks \+ reminders\)/);
   assert.match(pagesWorkflow, /working-directory: worker/);
   assert.match(pagesWorkflow, /deploy:\n    needs: test/);
@@ -206,6 +213,10 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
   // غياب أسرار الإعداد ما ينشرش وضعًا تجريبيًا فوق الموقع الحي
   assert.match(pagesWorkflow, /refusing to deploy demo mode/);
   assert.match(pagesWorkflow, /test -f _site\/config\.js/);
+  // نشر يدوي من فرع تجريبي ما ينشرش فوق الحي، وصلاحيات النشر في job النشر بس
+  assert.match(pagesWorkflow, /if: github\.ref == 'refs\/heads\/main'/);
+  const testJob = section(pagesWorkflow, '  test:', '  deploy:');
+  assert.doesNotMatch(testJob, /pages: write|id-token: write/);
 });
 
 test('حارس الخطة: توصيل التذكير والمصادقة مربوطين فعليًا مش دوال بس', () => {
@@ -233,8 +244,8 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الخضراء من غير عدّ اللي اشتغل فعلًا مش دليل.
   const skipPattern = new RegExp('test' + '\\.(skip|todo)\\(');
   assert.doesNotMatch(allTestSources, skipPattern, 'تخطي اختبار قرار صريح بمهمة مفتوحة مش تعديل صامت');
-  const count = (allTestSources.match(/(^|\n)test\('/g) ?? []).length;
-  assert.ok(count >= 33, `عدد الاختبارات نقص: ${count} < 33`);
+  const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
+  assert.ok(count >= 37, `عدد الاختبارات نقص: ${count} < 37`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -256,4 +267,43 @@ test('حارس الخطة: عناصر الواجهة موجودة وعقد API �
   assert.match(appJs, /if \(savedTheme\) document\.documentElement\.dataset\.theme = savedTheme;/, 'استرجاع الثيم المحفوظ اتعطّل');
   assert.match(appJs, /else if \(status === 'absent'\) cell = el\('td', 'cell cell-absent', 'غائب #'\)/, 'فرع غائب في الجدول اتغيّر');
   assert.doesNotMatch(appJs, /!status && date/, 'الناقص بيتحول غائب في العرض');
+});
+
+test('حارس الخطة: عناصر head واستثناءات SW وقائمة أصول النشر مربوطة', () => {
+  // حذف manifest كان بيعدّي لأن فحص العناصر بيغطي $('id') بس (طفرة M4)
+  assert.match(indexHtml, /<link rel="manifest" href="manifest\.webmanifest">/);
+  assert.match(indexHtml, /<link rel="icon" href="icons\/icon\.svg"/);
+  assert.match(indexHtml, /<meta name="viewport"/);
+  // حذف استثناء config.js كان بيخزّن التوكن في الكاش فتدويره ما يبانش (طفرة M5)
+  assert.match(serviceWorker, /url\.origin !== self\.location\.origin/);
+  assert.match(serviceWorker, /url\.pathname\.endsWith\('\/config\.js'\)/);
+  assert.match(serviceWorker, /url\.pathname\.includes\('\/api\/'\)/);
+  // أصل محلي جديد في index.html لازم يدخل قائمة نسخ النشر وكاش SW،
+  // وإلا CI تنشر موقعًا مكسورًا والاختبارات خضراء (مراجعة 00:26).
+  const localRefs = [...indexHtml.matchAll(/(?:href|src)="([^"#]+)"/g)]
+    .map((m) => m[1].split('?')[0])
+    .filter((ref) => !/^(https?:)?\/\//.test(ref) && ref !== 'config.js');
+  assert.ok(localRefs.length >= 4);
+  for (const ref of localRefs) {
+    assert.ok(pagesWorkflow.includes(ref), `${ref} مش في قائمة نسخ النشر في pages.yml`);
+    assert.ok(serviceWorker.includes(`'${ref}'`), `${ref} مش في ASSETS بتاعة sw.js`);
+  }
+});
+
+test('حارس الخطة: سجل المهام سليم بنيويًا وأسرار المحلي مستثناة من Git', () => {
+  // عاملان متوازيان يخصصان نفس الرقم فيبقى الاستئناف غامضًا والاختبارات خضراء
+  // (تدريب ذاتي 00:26): التفرد والحالات المعلنة شرط بنيوي في السجل نفسه.
+  const ids = tasks.tasks.map((task) => task.id);
+  assert.equal(new Set(ids).size, ids.length, 'أرقام مهام مكررة في tasks.json');
+  for (const task of tasks.tasks) {
+    assert.ok(Number.isInteger(task.id) && task.id > 0, `رقم مهمة غير صالح: ${task.id}`);
+    assert.ok(task.title?.trim(), `مهمة ${task.id} بلا عنوان`);
+    assert.ok(tasks.states.includes(task.state), `مهمة ${task.id} حالتها خارج القائمة: ${task.state}`);
+  }
+  for (const pattern of ['.dev.vars', '.env', '.wrangler/', '_site/', 'config.js']) {
+    assert.ok(
+      gitignore.split('\n').some((line) => line.trim() === pattern),
+      `${pattern} مش مستثنى في .gitignore فيمكن يتلقط في commit بالغلط`,
+    );
+  }
 });

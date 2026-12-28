@@ -499,8 +499,15 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const [date, pid, rawStatus] = args;
-        const status = rawStatus === 'none' ? null : normalizeStatus(rawStatus);
-        if (!isValidDateString(date) || (rawStatus !== 'none' && !status)) {
+        // قائمة بيضاء صريحة: normalizeStatus يعرف missing/future كمان، ودول
+        // حالات عرض مش تسجيل؛ تمريرهم كان بيصطدم بقيد CHECK في قاعدة البيانات.
+        const status = rawStatus === 'none' ? null : rawStatus;
+        if (
+          !isValidDateString(date) ||
+          !Number.isInteger(Number(pid)) ||
+          Number(pid) <= 0 ||
+          !['present', 'absent', 'none'].includes(rawStatus)
+        ) {
           await answerCallback('طلب غير صالح.');
           return { handled: true, reason: 'bad-request' };
         }
