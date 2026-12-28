@@ -1,0 +1,162 @@
+// تذكيرات تسجيل اليوم: مرتين في اليوم (صباحي ومسائي) في وقت مختلف كل يوم.
+//
+// آلية الوقت: الـ cron بيشتغل كل ساعة (wrangler.toml)، وكل يوم بيختار حتميًا
+// من التاريخ ساعة صباحية جوه نافذة 9–11 وساعة مسائية جوه نافذة 21–23
+// بتوقيت Africa/Cairo، فالتذكير مش بييجي في نفس الساعة كل يوم لكنه قابل
+// لإعادة الحساب والاختبار. لو ساعة التذكير فاتت من غير إرسال (عطل/إعادة نشر)
+// بيتبعت في أول ساعة بعدها جوه نفس النافذة، وreminder_log بيمنع التكرار.
+// ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
+// لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
+
+import { cairoNowParts, getBoardData, sendMessage } from './bot.js';
+import { dayCompleteness } from '../../shared/streaks.js';
+
+export const REMINDER_WINDOWS = Object.freeze({
+  morning: Object.freeze({ startHour: 9, endHour: 11 }),
+  evening: Object.freeze({ startHour: 21, endHour: 23 }),
+});
+
+// هاش بسيط حتمي (FNV-1a) — نفس التاريخ يدي نفس النتيجة دايمًا،
+// وتواريخ مختلفة تتوزع على ساعات النافذة.
+function hashString(str) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * ساعتا تذكير يوم معين (بتوقيت القاهرة)، مختارتين حتميًا من التاريخ.
+ * @param {string} dateStr YYYY-MM-DD
+ * @returns {{morning:{slot:string,hour:number}, evening:{slot:string,hour:number}}}
+ */
+export function reminderTimesForDate(dateStr) {
+  const pick = (slot) => {
+    const { startHour, endHour } = REMINDER_WINDOWS[slot];
+    const span = endHour - startHour + 1;
+    return { slot, hour: startHour + (hashString(`${dateStr}:${slot}`) % span) };
+  };
+  return { morning: pick('morning'), evening: pick('evening') };
+}
+
+/**
+ * قرار نقي: هل التذكير مستحق دلوقتي؟
+ * @param {{date:string, hour:number, complete:boolean, sentSlots:string[]}} input
+ *   date/hour بتوقيت القاهرة، complete = تسجيل اليوم كامل،
+ *   sentSlots = اللي اتبعت فعلًا النهاردة من reminder_log.
+ * @returns {'morning'|'evening'|null}
+ */
+export function dueReminderSlot({ date, hour, complete, sentSlots }) {
+  if (complete) return null;
+  const times = reminderTimesForDate(date);
+  for (const slot of ['morning', 'evening']) {
+    const { startHour, endHour } = REMINDER_WINDOWS[slot];
+    if (hour < startHour || hour > endHour) continue;
+    if (sentSlots?.includes(slot)) continue;
+    if (hour >= times[slot].hour) return slot;
+  }
+  return null;
+}
+
+/** أسماء اللي لسه ما اتسجلوش النهاردة. */
+export function missingNames(participants, dayRecords) {
+  const { missingIds } = dayCompleteness(participants, dayRecords);
+  const byId = new Map(participants.map((p) => [String(p.id), p.name]));
+  return missingIds.map((id) => byId.get(String(id)) ?? String(id));
+}
+
+function reminderText(date, missing) {
+  return [
+    '🌙 تذكير مبادرة رجال الفجر',
+    `تسجيل النهاردة (${date}) لسه مش كامل.`,
+    `اللي لسه ما اتسجلوش: ${missing.join('، ')}`,
+    'سجّلهم من الزراير تحت أو من اللوحة.',
+  ].join('\n');
+}
+
+function reminderMarkup(env, date) {
+  const rows = [[{ text: '✅ الكل حاضر', callback_data: `all:${date}` }]];
+  rows.push([{ text: '✍️ تسجيل واحد واحد', callback_data: `rec:${date}` }]);
+  if (env.BOARD_URL) rows.push([{ text: '🌐 فتح اللوحة', url: env.BOARD_URL }]);
+  return { inline_keyboard: rows };
+}
+
+/**
+ * مستقبلو التذكير: المالك (من env دايمًا) + الـ admins النشطين اللي can_edit.
+ * المشاهدون والـ admins من غير can_edit ما يوصلهمش تذكير تسجيل.
+ */
+export async function reminderRecipients(env) {
+  const ids = new Set();
+  const ownerId = Number(env.OWNER_TELEGRAM_ID);
+  if (Number.isFinite(ownerId) && ownerId > 0) ids.add(ownerId);
+  const { results } = await env.DB.prepare(
+    `SELECT telegram_id FROM telegram_users
+      WHERE active = 1 AND can_edit = 1 AND role IN ('owner', 'admin')`,
+  ).all();
+  for (const row of results) ids.add(Number(row.telegram_id));
+  return [...ids];
+}
+
+/**
+ * تشغيلة التذكير (بيندهها الـ cron كل ساعة). بترجع ملخصًا للسجلات/الاختبارات
+ * وما بترميش أخطاء: فشل إرسال لشخص ما يوقفش الباقيين.
+ */
+export async function runReminders(env, now = new Date(), fetchFn = fetch) {
+  const { date, hour } = cairoNowParts(now);
+  const { participants, records } = await getBoardData(env);
+  const { complete } = dayCompleteness(participants, records[date]);
+
+  const { results: sentRows } = await env.DB.prepare(
+    'SELECT slot FROM reminder_log WHERE date = ?',
+  )
+    .bind(date)
+    .all();
+  const sentSlots = sentRows.map((r) => r.slot);
+
+  const slot = dueReminderSlot({ date, hour, complete, sentSlots });
+  if (!slot) {
+    return {
+      sent: false,
+      date,
+      hour,
+      reason: complete ? 'complete' : 'not-due',
+      times: reminderTimesForDate(date),
+    };
+  }
+
+  // حجز التذكير في السجل قبل الإرسال عشان تشغيلتين متزامنتين ما يكرروش.
+  const claim = await env.DB.prepare(
+    'INSERT OR IGNORE INTO reminder_log (date, slot) VALUES (?, ?)',
+  )
+    .bind(date, slot)
+    .run();
+  if (!claim.meta?.changes) {
+    return { sent: false, date, hour, slot, reason: 'already-sent' };
+  }
+
+  const recipients = await reminderRecipients(env);
+  const text = reminderText(date, missingNames(participants, records[date]));
+  const markup = reminderMarkup(env, date);
+  let delivered = 0;
+  const failures = [];
+  for (const chatId of recipients) {
+    try {
+      await sendMessage(env, chatId, text, markup, fetchFn);
+      delivered += 1;
+    } catch (err) {
+      failures.push({ chatId, error: String(err?.message ?? err) });
+    }
+  }
+
+  if (delivered === 0) {
+    // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
+    await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
+      .bind(date, slot)
+      .run();
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures };
+  }
+
+  return { sent: true, date, hour, slot, recipients, delivered, failures };
+}

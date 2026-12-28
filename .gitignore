@@ -1,0 +1,4 @@
+.secrets.local
+node_modules/
+worker/node_modules/
+config.js

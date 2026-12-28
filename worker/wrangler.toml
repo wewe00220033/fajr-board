@@ -1,0 +1,41 @@
+# مبادرة رجال الفجر — Cloudflare Worker (API + بوت Telegram + تذكيرات cron)
+# ملحوظة: shared/streaks.js برّه مجلد worker وبيستورده البوت والـ API،
+# وwrangler بيجمعه مع الحزمة وقت النشر (esbuild بيحل المسار النسبي).
+
+name = "fajr-board"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# ── قاعدة D1 (مصدر البيانات الواحد) ───────────────────────────────────────
+# إنشاء مرة واحدة:  wrangler d1 create fajr-board
+# ثم حط الـ database_id اللي يطلع مكان القيمة اللي تحت، وطبّق المخطط:
+#   wrangler d1 execute fajr-board --remote --file=schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "fajr-board"
+database_id = "adf55a6d-a47f-4b5d-93bc-850f9d8c0c2f"
+
+# ── تذكيرات: cron كل ساعة، والمنطق في src/reminders.js بيختار ساعة مختلفة
+# كل يوم جوه 9–11 صباحًا و21–23 مساءً بتوقيت Africa/Cairo وبيقف لو اليوم اكتمل.
+[triggers]
+crons = ["0 * * * *"]
+
+# ── متغيرات غير سرية ──────────────────────────────────────────────────────
+# ALLOWED_ORIGIN: أصل الموقع بالظبط (scheme + host، من غير / في الآخر)
+#   عشان CORS يتقيد بيه. فاضي = مفيش CORS خالص (الـ API يشتغل من غير متصفح).
+# BOARD_URL: رابط اللوحة اللي بيظهر في أزرار البوت (لازم https).
+# القيم الفاضية تحت مقصودة: المالك يملاها، ومفيش روابط مخترعة.
+[vars]
+ALLOWED_ORIGIN = ""
+BOARD_URL = ""
+
+# ── الأسرار (من env فقط، ممنوع كتابتها هنا) ───────────────────────────────
+# تضبط مرة واحدة بـ:  wrangler secret put <NAME>
+#   BOT_TOKEN           توكن بوت Telegram من BotFather
+#   ADMIN_TOKEN         توكن التسجيل في POST /api/record
+#   VIEW_TOKEN          توكن رابط المشاهدة GET /api/board?view=...
+#   OWNER_TELEGRAM_ID   رقم تليجرام المالك (أرقام فقط)
+#   WEBHOOK_SECRET      سر عشوائي يتحقق منه الـ webhook
+# وبعد النشر، ربط الـ webhook (مرة واحدة، بنفس WEBHOOK_SECRET):
+#   https://api.telegram.org/bot<BOT_TOKEN>/setWebhook?url=https://<worker>/telegram/webhook&secret_token=<WEBHOOK_SECRET>

@@ -1,0 +1,134 @@
+// حساب السلاسل (streaks) — منطق نقي بلا أي اعتماد على قاعدة بيانات أو شبكة،
+// عشان يشتغل زي ما هو في الموقع وفي الـ Worker ويتختبر بـ node:test.
+//
+// قواعد الحساب:
+// - حاضر (✓ / present): السلسلة تزيد 1.
+// - غائب (# / absent): السلسلة تتصفّر، وأي «مؤقت» قبلها بيتلغي.
+// - ؟ / فجوة (missing أو مفيش تسجيل لليوم): تتحسب ✓ مؤقتًا — السلسلة تزيد 1
+//   لكن النتيجة تتعلم provisional لحد ما المالك يسجّل اليوم فعلًا، لأن اليوم
+//   ده لو طلع غياب الرقم الحقيقي هيبقى أقل. الغياب اللي بعده بيصفّر ويلغي المؤقت.
+// - لسه جاي (future / upcoming): يوم لسه ما جاش، لا يزيد ولا ينقص ولا يعلّم مؤقت.
+
+export const STATUS = Object.freeze({
+  PRESENT: 'present',
+  ABSENT: 'absent',
+  MISSING: 'missing',
+  FUTURE: 'future',
+});
+
+const STATUS_ALIASES = new Map([
+  ['present', STATUS.PRESENT],
+  ['حاضر', STATUS.PRESENT],
+  ['✓', STATUS.PRESENT],
+  ['✔', STATUS.PRESENT],
+  ['absent', STATUS.ABSENT],
+  ['غائب', STATUS.ABSENT],
+  ['#', STATUS.ABSENT],
+  ['✗', STATUS.ABSENT],
+  ['✕', STATUS.ABSENT],
+  ['missing', STATUS.MISSING],
+  ['ناقص', STATUS.MISSING],
+  ['؟', STATUS.MISSING],
+  ['?', STATUS.MISSING],
+  ['future', STATUS.FUTURE],
+  ['upcoming', STATUS.FUTURE],
+  ['لسه جاي', STATUS.FUTURE],
+]);
+
+/**
+ * يحوّل أي صيغة حالة للصيغة الموحدة، ويرجع null لو القيمة فاضية/غير معروفة.
+ * الفاضي هنا معناه «فجوة» (مفيش تسجيل) وبيتعامل معاه الحساب كـ ؟ مؤقت.
+ */
+export function normalizeStatus(value) {
+  if (value === null || value === undefined) return null;
+  const key = String(value).trim().toLowerCase();
+  if (!key) return null;
+  return STATUS_ALIASES.get(key) ?? null;
+}
+
+/**
+ * يحسب سلسلة مشارك واحد.
+ *
+ * @param {number} baseStreak السلسلة الأساسية قبل أول يوم في statuses
+ *   (مثلًا سليم 17 قبل يوم 27، فلو يوم 27 حاضر تبقى 18).
+ * @param {Array<string|null|undefined>} statuses الحالات بترتيب زمني تصاعدي،
+ *   من أول يوم مطلوب حسابه لحد آخر يوم (عادة النهاردة). العنصر الفاضي = فجوة.
+ * @returns {{streak:number, provisional:boolean, provisionalDays:number}}
+ *   provisionalDays = عدد أيام الـ ؟/الفجوة اللي اتحسبت ✓ مؤقتًا
+ *   من بعد آخر غياب (أو من البداية لو مفيش غياب).
+ */
+export function computeStreak(baseStreak, statuses) {
+  let streak = Number.isFinite(baseStreak) ? Math.trunc(baseStreak) : 0;
+  if (streak < 0) streak = 0;
+  let provisionalDays = 0;
+
+  for (const raw of statuses ?? []) {
+    const status = normalizeStatus(raw);
+    if (status === STATUS.FUTURE) continue;
+    if (status === STATUS.ABSENT) {
+      streak = 0;
+      provisionalDays = 0;
+    } else if (status === STATUS.PRESENT) {
+      streak += 1;
+    } else {
+      // missing أو فجوة (null): ✓ مؤقت
+      streak += 1;
+      provisionalDays += 1;
+    }
+  }
+
+  return { streak, provisional: provisionalDays > 0, provisionalDays };
+}
+
+/**
+ * يحسب سلاسل كل المشاركين من خريطة سجلات بصيغة الـ API:
+ * records = { 'YYYY-MM-DD': { participantId: status } }
+ *
+ * @param {Array<{id:(string|number), name?:string, baseStreak?:number}>} participants
+ * @param {Object<string, Object<string,string>>} records
+ * @param {string[]} [dates] التواريخ المطلوب حسابها بترتيب تصاعدي.
+ *   لو اتسابت، بتتاخد كل تواريخ records مرتبة. ملحوظة: تمرير قائمة تواريخ
+ *   صريحة هو اللي بيخلي «الفجوة» (يوم من غير أي تسجيل) تتحسب ؟ مؤقت؛
+ *   من غيرها اليوم اللي مش موجود في records أصلًا مش هيتحسب.
+ * @returns {Object<string,{id:(string|number),name:(string|undefined),
+ *   baseStreak:number,streak:number,provisional:boolean,provisionalDays:number}>}
+ *   خريطة بمفتاح id المشارك (كنص).
+ */
+export function computeStreaks(participants, records, dates) {
+  const orderedDates = (dates ? [...dates] : Object.keys(records ?? {})).sort();
+  const result = {};
+  for (const participant of participants ?? []) {
+    const statuses = orderedDates.map(
+      (date) => records?.[date]?.[participant.id] ?? records?.[date]?.[String(participant.id)],
+    );
+    const baseStreak = participant.baseStreak ?? 0;
+    result[String(participant.id)] = {
+      id: participant.id,
+      name: participant.name,
+      baseStreak,
+      ...computeStreak(baseStreak, statuses),
+    };
+  }
+  return result;
+}
+
+/**
+ * هل تسجيل يوم معين كامل؟ كامل يعني كل مشارك له حاضر/غائب مسجل فعلًا
+ * (؟ أو فجوة = مش كامل). بيستخدمه منطق التذكير عشان يقف لما اليوم يكتمل.
+ *
+ * @param {Array<{id:(string|number)}>} participants
+ * @param {Object<string,string>|undefined} dayRecords سجلات اليوم: {pid: status}
+ * @returns {{complete:boolean, missingIds:Array<string|number>}}
+ */
+export function dayCompleteness(participants, dayRecords) {
+  const missingIds = [];
+  for (const participant of participants ?? []) {
+    const status = normalizeStatus(
+      dayRecords?.[participant.id] ?? dayRecords?.[String(participant.id)],
+    );
+    if (status !== STATUS.PRESENT && status !== STATUS.ABSENT) {
+      missingIds.push(participant.id);
+    }
+  }
+  return { complete: missingIds.length === 0, missingIds };
+}

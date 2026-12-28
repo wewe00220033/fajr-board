@@ -1,0 +1,58 @@
+# نشر واجهة مبادرة رجال الفجر على GitHub Pages.
+# افتراض: جذر الريبو هو مجلد fajr-board نفسه (الملف ده في .github/workflows/).
+# config.js مش موجود في الريبو عمدًا: من غيره المنشور هيشتغل بوضع تجريبي محلي،
+# فلازم config.js يتوفر وقت النشر (أو يتحقن في خطوة قبل الرفع) وفيه apiBase وviewToken
+# للعرض فقط — توكن المشرف عمره ما يتحط في الريبو ولا في config.js.
+name: Deploy Fajr Board to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      # بننشر ملفات الواجهة بس، مش الريبو كله (فيه worker وملفات إعداد ما تتنشرش)
+      - name: Stage frontend files only
+        run: |
+          mkdir -p _site/icons
+          cp index.html styles.css app.js manifest.webmanifest sw.js _site/
+          cp icons/icon.svg _site/icons/
+          if [ -n "$FAJR_API_BASE" ] && [ -n "$FAJR_VIEW_TOKEN" ]; then
+            printf 'window.FAJR_CONFIG = { apiBase: %s, viewToken: %s };\n' \
+              "$(printf '%s' "$FAJR_API_BASE" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+              "$(printf '%s' "$FAJR_VIEW_TOKEN" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+              > _site/config.js
+          elif [ -f config.js ]; then cp config.js _site/; fi
+        env:
+          FAJR_API_BASE: ${{ secrets.FAJR_API_BASE }}
+          FAJR_VIEW_TOKEN: ${{ secrets.FAJR_VIEW_TOKEN }}
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

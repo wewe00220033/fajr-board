@@ -1,0 +1,76 @@
+/*
+  Service Worker — كاش ملفات الواجهة بس عشان اللوحة تفتح أوفلاين (PWA)،
+  وتبقى جاهزة تتلف APK بعدين (TWA/Capacitor).
+
+  اللي عمره ما بيتكاش:
+    - config.js (فيه viewToken، ولازم أي تغيير فيه يبان فورًا)
+    - طلبات الـAPI (أي أصل تاني، أو أي مسار /api/) — البيانات دايمًا من الخادم
+  لو غيّرت ملفات الواجهة، زوّد رقم النسخة في CACHE عشان الكاش القديم يتمسح.
+*/
+'use strict';
+
+const CACHE = 'fajr-board-v1';
+const ASSETS = [
+  './',
+  'index.html',
+  'styles.css',
+  'app.js',
+  'manifest.webmanifest',
+  'icons/icon.svg',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;          // الـAPI: شبكة بس
+  if (url.pathname.endsWith('/config.js')) return;           // الإعدادات: شبكة بس
+  if (url.pathname.includes('/api/')) return;                 // أي API على نفس الأصل: شبكة بس
+
+  if (request.mode === 'navigate') {
+    /* الصفحة نفسها: الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين */
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put('index.html', copy));
+          return response;
+        })
+        .catch(() => caches.match('index.html'))
+    );
+    return;
+  }
+
+  /* باقي ملفات الواجهة: الكاش الأول، وبعدين الشبكة مع تحديث الكاش */
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const network = fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || network;
+    })
+  );
+});

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111111">
+  <meta name="description" content="لوحة متابعة مبادرة رجال الفجر — تسجيل الحضور اليومي لصلاة الفجر في المسجد وحساب السلاسل تلقائيًا.">
+  <title>مبادرة رجال الفجر</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <!--
+    config.js غير موجود في الريبو عمدًا: انسخ config.example.js إلى config.js
+    وحط فيه apiBase وviewToken. لو الملف مش موجود الصفحة بتشتغل بوضع تجريبي محلي.
+    توكن المشرف ما بيتحطش هنا أبدًا؛ بيتدخل من زرار «دخول المشرف» وبيتخزن sessionStorage بس.
+  -->
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+
+    <header class="masthead">
+      <p class="kicker">صلاة الفجر في المسجد · سجل الحضور اليومي</p>
+      <h1 id="boardTitle">مبادرة رجال الفجر</h1>
+      <p class="today-line" id="todayLine">جاري التحميل…</p>
+
+      <div class="mode-banner" id="modeBanner" hidden></div>
+
+      <div class="admin-bar">
+        <span class="admin-state" id="adminState">وضع المشاهدة — التسجيل للمشرف بس</span>
+        <span class="admin-bar-actions">
+          <button type="button" class="btn btn-plain" id="refreshBtn">تحديث</button>
+          <button type="button" class="btn btn-ink" id="adminBtn">دخول المشرف</button>
+        </span>
+      </div>
+    </header>
+
+    <p class="message" id="message" role="status" aria-live="polite" hidden></p>
+
+    <main>
+      <!-- السلاسل -->
+      <section class="section" id="streakSection" aria-labelledby="streakHeading">
+        <h2 id="streakHeading">سلاسل الحضور</h2>
+        <div id="streakList"><p class="muted">جاري التحميل…</p></div>
+        <p class="note">
+          السلسلة بتتحسب تلقائيًا من السجل: اليوم الناقص <span class="badge badge-missing">ناقص ؟</span>
+          ما بيتحولش غياب، ولو فيه فجوة ناقصة قبل حضور بتظهر
+          <span class="badge badge-provisional">✓ مؤقت</span> لحد ما اليوم الناقص يتسجل.
+        </p>
+      </section>
+
+      <!-- اليوم المختار / التسجيل -->
+      <section class="section" id="recordSection" aria-labelledby="recordHeading">
+        <h2 id="recordHeading">اليوم المختار</h2>
+
+        <div class="date-nav">
+          <button type="button" class="btn btn-plain" id="prevDayBtn" aria-label="اليوم اللي قبله">اليوم اللي قبله</button>
+          <label class="date-input-wrap">
+            <span class="visually-hidden">اختيار تاريخ</span>
+            <input type="date" id="dateInput">
+          </label>
+          <button type="button" class="btn btn-plain" id="nextDayBtn" aria-label="اليوم اللي بعده في التقويم">اليوم اللي بعده</button>
+          <button type="button" class="btn btn-today" id="todayBtn">النهاردة ☀</button>
+        </div>
+
+        <p class="selected-line">
+          <strong id="selectedDateLabel">—</strong>
+          <span id="selectedBadges"></span>
+        </p>
+
+        <div id="recordList"><p class="muted">جاري التحميل…</p></div>
+
+        <div class="toolbar">
+          <button type="button" class="btn btn-present" id="allPresentBtn" data-admin-only hidden>الكل حاضر ✓</button>
+          <button type="button" class="btn btn-plain" id="clearDayBtn" data-admin-only hidden>مسح اليوم</button>
+          <button type="button" class="btn btn-standing" id="nextMissingBtn">اليوم اللي بعده (أقرب ناقص) ◎</button>
+          <button type="button" class="btn btn-missing" id="oldestMissingBtn">البدء من أقدم ناقص ؟</button>
+        </div>
+        <p class="note" id="recordHint"></p>
+      </section>
+
+      <!-- الجدول الكامل -->
+      <section class="section" id="tableSection" aria-labelledby="tableHeading">
+        <h2 id="tableHeading">الجدول الكامل</h2>
+
+        <div class="period-controls">
+          <label>أيام قبل النهاردة
+            <input type="number" id="periodBefore" min="0" max="730" step="1" inputmode="numeric">
+          </label>
+          <label>أيام بعد النهاردة
+            <input type="number" id="periodAfter" min="0" max="90" step="1" inputmode="numeric">
+          </label>
+          <button type="button" class="btn btn-plain" id="showAllBtn" aria-pressed="false">عرض الكل</button>
+        </div>
+        <p class="note" id="rangeLine"></p>
+
+        <div class="table-wrap">
+          <table id="boardTable">
+            <caption class="visually-hidden">سجل حضور كل مشارك يوم بيوم. دوس على تاريخ أي صف عشان تختاره وتسجله فوق.</caption>
+            <thead id="boardHead"></thead>
+            <tbody id="boardBody"></tbody>
+          </table>
+        </div>
+
+        <ul class="legend" aria-label="شرح ألوان الحالات">
+          <li><span class="badge badge-present">حاضر ✓</span></li>
+          <li><span class="badge badge-absent">غائب #</span></li>
+          <li><span class="badge badge-missing">ناقص ؟</span> لسه ما اتسجلش، ومش غياب</li>
+          <li><span class="badge badge-standing">واقف هنا ◎</span> اليوم المختار حاليًا</li>
+          <li><span class="badge badge-today">النهاردة ☀</span></li>
+          <li><span class="badge badge-upcoming">لسه جاي</span></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p class="note" id="footerNote">
+        الواجهة دي شغالة على GitHub Pages وبتكلم Cloudflare Worker/D1 API.
+        من غير <code>config.js</code> أو لو الـAPI وقع، بتشتغل بوضع تجريبي محلي
+        (<code>localStorage</code>) وبيبقى مكتوب فوق بوضوح.
+      </p>
+      <button type="button" class="btn btn-plain" id="resetDemoBtn" hidden>إعادة تعيين البيانات التجريبية</button>
+    </footer>
+  </div>
+
+  <!-- دخول المشرف -->
+  <dialog id="adminDialog" aria-labelledby="adminDialogTitle">
+    <form id="adminForm" method="dialog">
+      <h2 id="adminDialogTitle">دخول المشرف</h2>
+      <p class="note" id="adminDialogNote">
+        حط توكن المشرف. التوكن بيتخزن في <code>sessionStorage</code> بس،
+        يعني بيتمسح لما تقفل التبويب، ومش بيتبعت غير للـAPI مع طلبات التسجيل.
+      </p>
+      <label class="token-label">توكن المشرف
+        <input type="password" id="adminTokenInput" autocomplete="off" dir="ltr" required>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-ink" id="adminSubmitBtn">دخول</button>
+        <button type="button" class="btn btn-plain" id="adminCancelBtn">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript><p style="padding:1rem">اللوحة دي محتاجة JavaScript عشان تعرض السجل وتحسب السلاسل.</p></noscript>
+</body>
+</html>

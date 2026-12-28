@@ -1,0 +1,128 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  STATUS,
+  computeStreak,
+  computeStreaks,
+  dayCompleteness,
+  normalizeStatus,
+} from '../../shared/streaks.js';
+
+test('normalizeStatus يوحد الصيغ العربية والرموز', () => {
+  assert.equal(normalizeStatus('present'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('حاضر'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('✓'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('absent'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('غائب'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('#'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('؟'), STATUS.MISSING);
+  assert.equal(normalizeStatus('?'), STATUS.MISSING);
+  assert.equal(normalizeStatus('لسه جاي'), STATUS.FUTURE);
+  assert.equal(normalizeStatus(null), null);
+  assert.equal(normalizeStatus(undefined), null);
+  assert.equal(normalizeStatus(''), null);
+  assert.equal(normalizeStatus('كلام مش حالة'), null);
+});
+
+test('يوم 27 حاضر يطلع 18/16/16 من الأساسي 17/15/15', () => {
+  assert.deepEqual(computeStreak(17, ['present']), {
+    streak: 18,
+    provisional: false,
+    provisionalDays: 0,
+  });
+  assert.equal(computeStreak(15, ['present']).streak, 16);
+  assert.equal(computeStreak(15, ['✓']).streak, 16);
+});
+
+test('الغياب # يصفر السلسلة والحضور بعده يبدأ من 1', () => {
+  assert.deepEqual(computeStreak(17, ['present', 'absent']), {
+    streak: 0,
+    provisional: false,
+    provisionalDays: 0,
+  });
+  assert.equal(computeStreak(17, ['#', 'present', 'حاضر']).streak, 2);
+});
+
+test('؟ والفجوة يتحسبوا ✓ مؤقت', () => {
+  // يوم ناقص في النص: الرقم يزيد لكنه مؤقت
+  assert.deepEqual(computeStreak(17, ['present', 'missing']), {
+    streak: 19,
+    provisional: true,
+    provisionalDays: 1,
+  });
+  // فجوة (مفيش تسجيل أصلًا) نفس الحكم
+  assert.deepEqual(computeStreak(17, [undefined, null, 'present']), {
+    streak: 20,
+    provisional: true,
+    provisionalDays: 2,
+  });
+});
+
+test('المؤقت يفضل معلّم بعد حضور لاحق، والغياب يلغيه بالتصفير', () => {
+  assert.deepEqual(computeStreak(10, ['missing', 'present']), {
+    streak: 12,
+    provisional: true,
+    provisionalDays: 1,
+  });
+  assert.deepEqual(computeStreak(10, ['missing', 'present', 'absent', 'present']), {
+    streak: 1,
+    provisional: false,
+    provisionalDays: 0,
+  });
+});
+
+test('لسه جاي لا يزيد ولا ينقص ولا يعلّم مؤقت', () => {
+  assert.deepEqual(computeStreak(5, ['present', 'future', 'لسه جاي']), {
+    streak: 6,
+    provisional: false,
+    provisionalDays: 0,
+  });
+});
+
+test('computeStreaks من خريطة سجلات الـ API مع فجوة ليوم كامل', () => {
+  const participants = [
+    { id: 1, name: 'سليم', baseStreak: 17 },
+    { id: 2, name: 'أحمد', baseStreak: 15 },
+    { id: 3, name: 'كارما', baseStreak: 15 },
+  ];
+  const records = {
+    '2026-12-27': { 1: 'present', 2: 'present', 3: 'present' },
+    // 28 مفيهوش أي تسجيل = فجوة للكل
+    '2026-12-29': { 1: 'present', 2: 'absent', 3: 'present' },
+  };
+  const dates = ['2026-12-27', '2026-12-28', '2026-12-29'];
+  const result = computeStreaks(participants, records, dates);
+
+  assert.equal(result['1'].streak, 20); // 17 + حاضر + ؟ مؤقت + حاضر
+  assert.equal(result['1'].provisional, true);
+  assert.equal(result['2'].streak, 0); // الغياب صفّر كل اللي قبله بما فيه المؤقت
+  assert.equal(result['2'].provisional, false);
+  assert.equal(result['3'].streak, 18); // 15 + حاضر + ؟ مؤقت + حاضر
+  assert.equal(result['3'].provisionalDays, 1);
+});
+
+test('computeStreaks من غير تواريخ صريحة يستخدم تواريخ السجلات مرتبة', () => {
+  const result = computeStreaks(
+    [{ id: 1, name: 'سليم', baseStreak: 17 }],
+    { '2026-12-28': { 1: 'present' }, '2026-12-27': { 1: 'present' } },
+  );
+  assert.equal(result['1'].streak, 19);
+  assert.equal(result['1'].provisional, false);
+});
+
+test('dayCompleteness: الكامل لازم حاضر/غائب للكل', () => {
+  const participants = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  assert.deepEqual(
+    dayCompleteness(participants, { 1: 'present', 2: 'absent', 3: 'present' }),
+    { complete: true, missingIds: [] },
+  );
+  assert.deepEqual(dayCompleteness(participants, { 1: 'present', 3: 'missing' }), {
+    complete: false,
+    missingIds: [2, 3],
+  });
+  assert.deepEqual(dayCompleteness(participants, undefined), {
+    complete: false,
+    missingIds: [1, 2, 3],
+  });
+});

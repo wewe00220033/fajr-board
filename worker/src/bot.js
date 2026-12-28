@@ -1,0 +1,675 @@
+// بوت Telegram الخاص بلوحة «مبادرة رجال الفجر» + طبقة قراءة/كتابة البيانات
+// المشتركة مع الـ API (index.js بيستورد getBoardData/recordStatus من هنا عشان
+// يفضل مصدر بيانات واحد D1 للموقع والبوت).
+//
+// الخصوصية: البوت خاص. المالك معروف من env.OWNER_TELEGRAM_ID، وأي شخص تاني
+// لازم يكون مسجلًا في telegram_users ونشطًا، وإلا يترفض برسالة مهذبة.
+// الأدوار: owner (كل حاجة + إدارة المستخدمين وإظهار/إخفاء العناصر)،
+// admin (يسجّل لو can_edit)، viewer (يشوف بس لو can_view).
+// الأسرار كلها من env فقط: BOT_TOKEN و OWNER_TELEGRAM_ID و BOARD_URL.
+
+import { computeStreaks, dayCompleteness, normalizeStatus } from '../../shared/streaks.js';
+
+export const TIME_ZONE = 'Africa/Cairo';
+
+// ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
+
+/** أجزاء التاريخ/الساعة الحالية بتوقيت Africa/Cairo. */
+export function cairoNowParts(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (type) => Number(parts.find((p) => p.type === type)?.value);
+  const year = get('year');
+  const month = get('month');
+  const day = get('day');
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    date: `${year}-${pad(month)}-${pad(day)}`,
+    year,
+    month,
+    day,
+    hour: get('hour') % 24,
+    minute: get('minute'),
+  };
+}
+
+export function isValidDateString(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+// ── طبقة البيانات (D1) ────────────────────────────────────────────────────
+
+const SETTING_DEFAULTS = {
+  title: 'مبادرة رجال الفجر',
+  showStreaks: true,
+  showTable: true,
+  showRecordCard: true,
+};
+
+export async function getSettings(env) {
+  const { results } = await env.DB.prepare('SELECT key, value FROM settings').all();
+  const raw = Object.fromEntries(results.map((r) => [r.key, r.value]));
+  const bool = (key) =>
+    raw[key] === undefined ? SETTING_DEFAULTS[key] : raw[key] === '1' || raw[key] === 'true';
+  return {
+    title: raw.title || SETTING_DEFAULTS.title,
+    showStreaks: bool('showStreaks'),
+    showTable: bool('showTable'),
+    showRecordCard: bool('showRecordCard'),
+    // تاريخ بداية التسجيل على اللوحة: إعداد يضبطه المالك، فارغ = كل السجلات.
+    startDate: raw.start_date || '',
+  };
+}
+
+/** بيانات اللوحة كاملة بصيغة الـ API (من غير serverDate؛ دي بيضيفها index.js). */
+export async function getBoardData(env) {
+  const [participantsRes, recordsRes, settings] = await Promise.all([
+    env.DB.prepare(
+      'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort, id',
+    ).all(),
+    env.DB.prepare(
+      `SELECT r.date, r.participant_id, r.status
+         FROM records r JOIN participants p ON p.id = r.participant_id
+        WHERE p.active = 1
+        ORDER BY r.date`,
+    ).all(),
+    getSettings(env),
+  ]);
+
+  const records = {};
+  for (const row of recordsRes.results) {
+    (records[row.date] ??= {})[row.participant_id] = row.status;
+  }
+
+  const { startDate, ...publicSettings } = settings;
+  return {
+    participants: participantsRes.results.map((p) => ({
+      id: p.id,
+      name: p.name,
+      baseStreak: p.base_streak,
+      sort: p.sort,
+    })),
+    records,
+    settings: publicSettings,
+    startDate,
+  };
+}
+
+/**
+ * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
+ * يرجع false لو المشارك مش موجود/غير نشط.
+ */
+export async function recordStatus(env, { date, participantId, status, updatedBy }) {
+  const participant = await env.DB.prepare(
+    'SELECT id FROM participants WHERE id = ? AND active = 1',
+  )
+    .bind(participantId)
+    .first();
+  if (!participant) return false;
+
+  if (status === null) {
+    await env.DB.prepare('DELETE FROM records WHERE date = ? AND participant_id = ?')
+      .bind(date, participantId)
+      .run();
+  } else {
+    await env.DB.prepare(
+      `INSERT INTO records (date, participant_id, status, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, datetime('now'))
+       ON CONFLICT (date, participant_id) DO UPDATE SET
+         status = excluded.status,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(date, participantId, status, updatedBy ?? null)
+      .run();
+  }
+  return true;
+}
+
+/** يسجّل الكل حاضر في يوم. يرجع عدد المشاركين اللي اتسجلوا. */
+export async function recordAllPresent(env, date, updatedBy) {
+  const { results } = await env.DB.prepare(
+    'SELECT id FROM participants WHERE active = 1 ORDER BY sort, id',
+  ).all();
+  for (const p of results) {
+    await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy });
+  }
+  return results.length;
+}
+
+// ── Telegram API ──────────────────────────────────────────────────────────
+
+/** نداء Telegram Bot API. fetchFn قابل للحقن عشان الاختبارات. */
+export async function tg(env, method, payload, fetchFn = fetch) {
+  const res = await fetchFn(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok) {
+    throw new Error(`Telegram ${method} failed: ${data?.description ?? res.status}`);
+  }
+  return data.result;
+}
+
+export function sendMessage(env, chatId, text, replyMarkup, fetchFn) {
+  return tg(
+    env,
+    'sendMessage',
+    { chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) },
+    fetchFn,
+  );
+}
+
+const inline = (rows) => ({ inline_keyboard: rows });
+const btn = (text, callbackData) => ({ text, callback_data: callbackData });
+
+function boardUrlButton(env) {
+  return env.BOARD_URL ? [{ text: '🌐 فتح اللوحة', url: env.BOARD_URL }] : null;
+}
+
+// ── المستخدمون والصلاحيات ─────────────────────────────────────────────────
+
+/**
+ * يرجع مستخدم البوت وصلاحياته، أو null لو مش مسجل/معطّل.
+ * المالك من env دايمًا owner بكامل الصلاحيات حتى لو مالوش صف في الجدول.
+ */
+export async function getBotUser(env, telegramId) {
+  const ownerId = Number(env.OWNER_TELEGRAM_ID);
+  if (Number.isFinite(ownerId) && ownerId > 0 && Number(telegramId) === ownerId) {
+    return {
+      telegram_id: ownerId,
+      display_name: 'المالك',
+      role: 'owner',
+      can_view: 1,
+      can_edit: 1,
+      active: 1,
+      isEnvOwner: true,
+    };
+  }
+  const row = await env.DB.prepare(
+    'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
+  )
+    .bind(Number(telegramId))
+    .first();
+  if (!row || !row.active) return null;
+  return { ...row, isEnvOwner: false };
+}
+
+const canView = (user) => user.role === 'owner' || Boolean(user.can_view);
+const canEdit = (user) =>
+  user.role === 'owner' || (user.role === 'admin' && Boolean(user.can_edit));
+const isOwner = (user) => user.role === 'owner';
+
+const ROLE_AR = { owner: 'مالك', admin: 'مشرف (admin)', viewer: 'مشاهد (viewer)' };
+const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
+
+// ── شاشات البوت ───────────────────────────────────────────────────────────
+
+function mainMenu(env, user) {
+  const rows = [];
+  if (canView(user)) rows.push([btn('📋 عرض اللوحة والسلاسل', 'board')]);
+  if (canEdit(user)) rows.push([btn('✍️ تسجيل النهاردة', 'rec:today')]);
+  if (isOwner(user)) {
+    rows.push([btn('👥 إدارة المستخدمين', 'users')]);
+    rows.push([btn('👁️ إظهار/إخفاء عناصر اللوحة', 'vis')]);
+  }
+  const urlRow = boardUrlButton(env);
+  if (urlRow && canView(user)) rows.push(urlRow);
+  return inline(rows);
+}
+
+async function boardText(env, user) {
+  const { participants, records, settings, startDate } = await getBoardData(env);
+  const today = cairoNowParts().date;
+  // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
+  // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
+  // من غير تاريخ بداية ومن غير أي سجلات ما نخترعش بداية: السلسلة = الأساسية.
+  const recordedDates = Object.keys(records).filter((d) => d <= today).sort();
+  const rangeStart =
+    startDate && startDate <= today ? startDate : recordedDates[0];
+  const dates = [];
+  if (rangeStart) {
+    const cursor = new Date(`${rangeStart}T00:00:00Z`);
+    const end = new Date(`${today}T00:00:00Z`);
+    while (cursor <= end) {
+      dates.push(cursor.toISOString().slice(0, 10));
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+  }
+  const streaks = computeStreaks(participants, records, dates);
+  const { complete } = dayCompleteness(participants, records[today]);
+
+  const showStreaks = settings.showStreaks || isOwner(user);
+  const lines = [`🕌 ${settings.title}`, `📅 النهاردة: ${today}`, ''];
+  for (const p of participants) {
+    const todayStatus = normalizeStatus(records[today]?.[p.id]);
+    const todayLabel =
+      todayStatus === 'present'
+        ? STATUS_AR.present
+        : todayStatus === 'absent'
+          ? STATUS_AR.absent
+          : 'لسه ما اتسجلش ؟';
+    let line = `• ${p.name}: ${todayLabel}`;
+    if (showStreaks) {
+      const s = streaks[String(p.id)];
+      line += ` — السلسلة: ${s.streak}${s.provisional ? ' (مؤقتة، فيها أيام ؟)' : ''}`;
+    }
+    lines.push(line);
+  }
+  lines.push('', complete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.');
+  if (!settings.showStreaks && isOwner(user)) {
+    lines.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
+  }
+  return lines.join('\n');
+}
+
+async function recordScreen(env, date) {
+  const { participants, records } = await getBoardData(env);
+  const lines = [`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'];
+  const rows = [];
+  for (const p of participants) {
+    const status = normalizeStatus(records[date]?.[p.id]);
+    const label =
+      status === 'present' ? STATUS_AR.present : status === 'absent' ? STATUS_AR.absent : '؟';
+    lines.push(`• ${p.name}: ${label}`);
+    rows.push([
+      btn(`${p.name}: حاضر ✓`, `set:${date}:${p.id}:present`),
+      btn('غائب #', `set:${date}:${p.id}:absent`),
+      btn('مسح ؟', `set:${date}:${p.id}:none`),
+    ]);
+  }
+  rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
+  rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
+  return { text: lines.join('\n'), replyMarkup: inline(rows) };
+}
+
+async function usersScreen(env) {
+  const { results } = await env.DB.prepare(
+    'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name',
+  ).all();
+  const lines = ['👥 إدارة المستخدمين', ''];
+  const rows = [];
+  if (!results.length) lines.push('مفيش مستخدمين مسجلين لسه غيرك.');
+  for (const u of results) {
+    lines.push(
+      `• ${u.display_name || '(من غير اسم)'} — ${ROLE_AR[u.role]}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
+    );
+    rows.push([btn(`⚙️ ${u.display_name || u.telegram_id}`, `user:${u.telegram_id}`)]);
+  }
+  lines.push(
+    '',
+    'لإضافة مستخدم ابعت:',
+    '/adduser رقم_التليجرام الاسم admin',
+    'أو من غير الدور يبقى viewer:',
+    '/adduser رقم_التليجرام الاسم',
+  );
+  rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
+  return { text: lines.join('\n'), replyMarkup: inline(rows) };
+}
+
+async function userDetailScreen(env, telegramId) {
+  const u = await env.DB.prepare(
+    'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
+  )
+    .bind(telegramId)
+    .first();
+  if (!u) return { text: 'المستخدم ده مش موجود.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
+
+  const text = [
+    `👤 ${u.display_name || '(من غير اسم)'}`,
+    `الرقم: ${u.telegram_id}`,
+    `الدور: ${ROLE_AR[u.role]}`,
+    `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
+    `يقدر يسجّل: ${u.can_edit ? 'أيوه' : 'لأ'}`,
+    `الحالة: ${u.active ? 'نشط' : 'معطّل'}`,
+  ].join('\n');
+
+  const rows = [];
+  if (u.role !== 'owner') {
+    rows.push([
+      btn(
+        u.role === 'admin' ? '⬇️ تخفيض لـ viewer' : '⬆️ ترقية لـ admin',
+        `urole:${u.telegram_id}`,
+      ),
+    ]);
+  }
+  rows.push([
+    btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}`),
+    btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}`),
+  ]);
+  rows.push([
+    btn(u.active ? '🚫 تعطيل' : '✅ تفعيل', `uactive:${u.telegram_id}`),
+    btn('🗑️ حذف', `udel:${u.telegram_id}`),
+  ]);
+  rows.push([btn('⬅️ المستخدمين', 'users')]);
+  return { text, replyMarkup: inline(rows) };
+}
+
+const VISIBILITY_ITEMS = [
+  ['showStreaks', 'السلاسل'],
+  ['showTable', 'الجدول'],
+  ['showRecordCard', 'بطاقة التسجيل'],
+];
+
+async function visibilityScreen(env) {
+  const settings = await getSettings(env);
+  const rows = VISIBILITY_ITEMS.map(([key, label]) => [
+    btn(`${label}: ${settings[key] ? 'ظاهرة 👁️' : 'مخفية 🙈'}`, `vis:${key}`),
+  ]);
+  rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
+  return {
+    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.',
+    replyMarkup: inline(rows),
+  };
+}
+
+// ── معالجة التحديثات ──────────────────────────────────────────────────────
+
+const REFUSAL_TEXT =
+  'أهلًا بيك 🌙\nالبوت ده خاص بمبادرة رجال الفجر ومش مفتوح للعامة.\nلو إنت من المجموعة، كلّم المالك يضيفك برقم التليجرام بتاعك.';
+
+async function reply(env, ctx, text, replyMarkup, fetchFn) {
+  // في ضغطة زر نعدّل نفس الرسالة، ولو فشل التعديل (مثلًا الرسالة اتمسحت) نبعت جديدة.
+  if (ctx.messageId) {
+    try {
+      await tg(
+        env,
+        'editMessageText',
+        {
+          chat_id: ctx.chatId,
+          message_id: ctx.messageId,
+          text,
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        },
+        fetchFn,
+      );
+      return;
+    } catch (err) {
+      if (String(err.message).includes('message is not modified')) return;
+    }
+  }
+  await sendMessage(env, ctx.chatId, text, replyMarkup, fetchFn);
+}
+
+async function parseAddUser(env, text) {
+  // /adduser 123456789 الاسم بالكامل admin|viewer   (الدور اختياري، الافتراضي viewer)
+  const body = text.replace(/^\/adduser(@\w+)?\s*/i, '').trim();
+  const match = body.match(/^(\d{5,})\s+(.+)$/s);
+  if (!match) return null;
+  const telegramId = Number(match[1]);
+  let rest = match[2].trim();
+  let role = 'viewer';
+  const roleMatch = rest.match(/\s+(admin|viewer)$/i);
+  if (roleMatch) {
+    role = roleMatch[1].toLowerCase();
+    rest = rest.slice(0, roleMatch.index).trim();
+  }
+  if (!rest) return null;
+  await env.DB.prepare(
+    `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
+     VALUES (?, ?, ?, 1, ?, 1)
+     ON CONFLICT (telegram_id) DO UPDATE SET
+       display_name = excluded.display_name,
+       role = excluded.role,
+       can_edit = excluded.can_edit,
+       active = 1`,
+  )
+    .bind(telegramId, rest, role, role === 'admin' ? 1 : 0)
+    .run();
+  return { telegramId, name: rest, role };
+}
+
+/**
+ * نقطة دخول webhook البوت. update بصيغة Telegram، ويرجع ملخصًا صغيرًا
+ * (مفيد للسجلات والاختبارات) بدل ما يرمي أخطاء على الـ webhook.
+ */
+export async function handleUpdate(update, env, fetchFn = fetch) {
+  const callback = update?.callback_query;
+  const message = callback?.message ?? update?.message;
+  const fromId = callback?.from?.id ?? update?.message?.from?.id;
+  const chatId = message?.chat?.id;
+  if (!fromId || !chatId) return { handled: false, reason: 'no-sender' };
+
+  const ctx = { chatId, messageId: callback ? message.message_id : null };
+  const answerCallback = (text) =>
+    callback
+      ? tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn).catch(
+          () => {},
+        )
+      : Promise.resolve();
+
+  const user = await getBotUser(env, fromId);
+  if (!user) {
+    await answerCallback('البوت خاص، مش مسجل عندنا.');
+    if (!callback) await sendMessage(env, chatId, REFUSAL_TEXT, undefined, fetchFn);
+    return { handled: true, reason: 'refused' };
+  }
+
+  try {
+    if (callback) {
+      const data = String(callback.data ?? '');
+      const [action, ...args] = data.split(':');
+
+      if (action === 'menu') {
+        await answerCallback();
+        await reply(env, ctx, '🕌 مبادرة رجال الفجر\nاختار من القائمة:', mainMenu(env, user), fetchFn);
+      } else if (action === 'board') {
+        if (!canView(user)) {
+          await answerCallback('مش مسموح لك تشوف اللوحة.');
+          return { handled: true, reason: 'no-view' };
+        }
+        await answerCallback();
+        const rows = [];
+        if (canEdit(user)) rows.push([btn('✍️ تسجيل النهاردة', 'rec:today')]);
+        const urlRow = boardUrlButton(env);
+        if (urlRow) rows.push(urlRow);
+        rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
+        await reply(env, ctx, await boardText(env, user), inline(rows), fetchFn);
+      } else if (action === 'rec') {
+        if (!canEdit(user)) {
+          await answerCallback('مش مسموح لك تسجّل.');
+          return { handled: true, reason: 'no-edit' };
+        }
+        const date = args[0] === 'today' ? cairoNowParts().date : args[0];
+        if (!isValidDateString(date)) {
+          await answerCallback('تاريخ غير صالح.');
+          return { handled: true, reason: 'bad-date' };
+        }
+        await answerCallback();
+        const screen = await recordScreen(env, date);
+        await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+      } else if (action === 'set') {
+        if (!canEdit(user)) {
+          await answerCallback('مش مسموح لك تسجّل.');
+          return { handled: true, reason: 'no-edit' };
+        }
+        const [date, pid, rawStatus] = args;
+        const status = rawStatus === 'none' ? null : normalizeStatus(rawStatus);
+        if (!isValidDateString(date) || (rawStatus !== 'none' && !status)) {
+          await answerCallback('طلب غير صالح.');
+          return { handled: true, reason: 'bad-request' };
+        }
+        const ok = await recordStatus(env, {
+          date,
+          participantId: Number(pid),
+          status,
+          updatedBy: `telegram:${fromId}`,
+        });
+        await answerCallback(ok ? 'اتسجل ✅' : 'المشارك مش موجود.');
+        const screen = await recordScreen(env, date);
+        await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+      } else if (action === 'all') {
+        if (!canEdit(user)) {
+          await answerCallback('مش مسموح لك تسجّل.');
+          return { handled: true, reason: 'no-edit' };
+        }
+        const date = args[0];
+        if (!isValidDateString(date)) {
+          await answerCallback('تاريخ غير صالح.');
+          return { handled: true, reason: 'bad-date' };
+        }
+        const count = await recordAllPresent(env, date, `telegram:${fromId}`);
+        await answerCallback(`اتسجل الكل حاضر (${count}) ✅`);
+        const screen = await recordScreen(env, date);
+        await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+      } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'vis'].includes(action)) {
+        if (!isOwner(user)) {
+          await answerCallback('دي صلاحية المالك بس.');
+          return { handled: true, reason: 'owner-only' };
+        }
+        await answerCallback();
+        if (action === 'users') {
+          const screen = await usersScreen(env);
+          await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+        } else if (action === 'vis' && !args[0]) {
+          const screen = await visibilityScreen(env);
+          await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+        } else if (action === 'vis') {
+          const key = args[0];
+          if (!VISIBILITY_ITEMS.some(([k]) => k === key)) {
+            return { handled: true, reason: 'bad-setting' };
+          }
+          const settings = await getSettings(env);
+          await env.DB.prepare(
+            `INSERT INTO settings (key, value) VALUES (?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+          )
+            .bind(key, settings[key] ? '0' : '1')
+            .run();
+          const screen = await visibilityScreen(env);
+          await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+        } else {
+          const targetId = Number(args[0]);
+          if (action === 'urole') {
+            await env.DB.prepare(
+              `UPDATE telegram_users
+                  SET role = CASE role WHEN 'admin' THEN 'viewer' ELSE 'admin' END,
+                      can_edit = CASE role WHEN 'admin' THEN 0 ELSE 1 END
+                WHERE telegram_id = ? AND role != 'owner'`,
+            )
+              .bind(targetId)
+              .run();
+          } else if (action === 'uview') {
+            await env.DB.prepare(
+              'UPDATE telegram_users SET can_view = 1 - can_view WHERE telegram_id = ?',
+            )
+              .bind(targetId)
+              .run();
+          } else if (action === 'uedit') {
+            await env.DB.prepare(
+              'UPDATE telegram_users SET can_edit = 1 - can_edit WHERE telegram_id = ?',
+            )
+              .bind(targetId)
+              .run();
+          } else if (action === 'uactive') {
+            await env.DB.prepare(
+              'UPDATE telegram_users SET active = 1 - active WHERE telegram_id = ?',
+            )
+              .bind(targetId)
+              .run();
+          } else if (action === 'udel') {
+            await reply(
+              env,
+              ctx,
+              'متأكد إنك عاوز تحذف المستخدم ده نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)',
+              inline([
+                [btn('🗑️ أيوه، احذف', `udel2:${targetId}`)],
+                [btn('⬅️ رجوع', `user:${targetId}`)],
+              ]),
+              fetchFn,
+            );
+            return { handled: true, action };
+          } else if (action === 'udel2') {
+            await env.DB.prepare('DELETE FROM telegram_users WHERE telegram_id = ?')
+              .bind(targetId)
+              .run();
+            const screen = await usersScreen(env);
+            await reply(env, ctx, `اتحذف ✅\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+            return { handled: true, action };
+          }
+          const screen = await userDetailScreen(env, targetId);
+          await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+        }
+      } else {
+        await answerCallback('زر غير معروف.');
+        return { handled: true, reason: 'unknown-callback' };
+      }
+      return { handled: true, action };
+    }
+
+    // رسائل نصية / أوامر
+    const text = String(update.message?.text ?? '').trim();
+    if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
+      await sendMessage(
+        env,
+        chatId,
+        `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`,
+        mainMenu(env, user),
+        fetchFn,
+      );
+    } else if (/^\/board(@\w+)?\b/i.test(text)) {
+      if (!canView(user)) {
+        await sendMessage(env, chatId, 'مش مسموح لك تشوف اللوحة.', undefined, fetchFn);
+      } else {
+        await sendMessage(env, chatId, await boardText(env, user), mainMenu(env, user), fetchFn);
+      }
+    } else if (/^\/today(@\w+)?\b/i.test(text)) {
+      if (!canEdit(user)) {
+        await sendMessage(env, chatId, 'مش مسموح لك تسجّل.', undefined, fetchFn);
+      } else {
+        const screen = await recordScreen(env, cairoNowParts().date);
+        await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn);
+      }
+    } else if (/^\/adduser(@\w+)?\b/i.test(text)) {
+      if (!isOwner(user)) {
+        await sendMessage(env, chatId, 'إضافة المستخدمين صلاحية المالك بس.', undefined, fetchFn);
+        return { handled: true, reason: 'owner-only' };
+      }
+      const added = await parseAddUser(env, text);
+      if (!added) {
+        await sendMessage(
+          env,
+          chatId,
+          'الصيغة: /adduser رقم_التليجرام الاسم admin\n(الدور اختياري: admin أو viewer، والافتراضي viewer)',
+          undefined,
+          fetchFn,
+        );
+      } else {
+        const screen = await usersScreen(env);
+        await sendMessage(
+          env,
+          chatId,
+          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅\n\n${screen.text}`,
+          screen.replyMarkup,
+          fetchFn,
+        );
+      }
+    } else if (/^\/users(@\w+)?\b/i.test(text)) {
+      if (!isOwner(user)) {
+        await sendMessage(env, chatId, 'إدارة المستخدمين صلاحية المالك بس.', undefined, fetchFn);
+      } else {
+        const screen = await usersScreen(env);
+        await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn);
+      }
+    } else {
+      await sendMessage(env, chatId, 'اختار من القائمة:', mainMenu(env, user), fetchFn);
+    }
+    return { handled: true, action: 'message' };
+  } catch (err) {
+    console.error('bot handleUpdate error:', err);
+    await answerCallback('حصل خطأ، جرّب تاني.');
+    return { handled: false, reason: 'error', error: String(err?.message ?? err) };
+  }
+}

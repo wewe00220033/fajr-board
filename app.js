@@ -1,0 +1,837 @@
+/*
+  مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
+  الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
+
+  الإعدادات: window.FAJR_CONFIG من config.js (مش موجود في الريبو)
+    { apiBase: "https://…workers.dev", viewToken: "…" }
+  لو config.js مش موجود/ناقص أو الـAPI فشل → وضع تجريبي محلي localStorage
+  وبيتعلم بوضوح فوق الصفحة. التسجيل التجريبي ما بيروحش لأي خادم.
+
+  عقد الـAPI:
+    GET  {apiBase}/api/board?view=TOKEN
+      → { participants:[{id,name,baseStreak,sort}],
+          records:{ "YYYY-MM-DD": { participantId: "present"|"absent" } },
+          settings:{ title, showStreaks, showTable, showRecordCard },
+          serverDate: "YYYY-MM-DD" }
+    POST {apiBase}/api/record
+      Authorization: Bearer ADMIN_TOKEN
+      body { date, participantId, status: "present"|"absent"|null }  (null = مسح)
+
+  توكن المشرف: sessionStorage بس، عمره ما بيتحط في config ولا localStorage.
+  المشاهد من غير أي أزرار تسجيل؛ التنقل بين الأيام متاح للكل.
+
+  حساب السلسلة:
+    - baseStreak = سلسلة كل مشارك قبل فترة العرض/قبل أول سجل معروف.
+    - بنمشي لورا من أحدث حضور لحد النهاردة: الحضور المتتالي بيعد،
+      ولو وصلنا لأول سجل معروف من غير قطع بنضيف baseStreak.
+    - الغياب بيقطع السلسلة (النهاردة غائب = صفر).
+    - الناقص ؟ عمره ما يتحول غياب: لو فيه يوم ناقص قبل الحضور
+      (أو بين أحدث حضور والنهاردة غير النهاردة نفسه) السلسلة «✓ مؤقت»
+      لحد ما اليوم الناقص يتسجل، ومش بنضيف baseStreak عبر فجوة.
+    - النهاردة لسه ما اتسجلش: السلسلة واقفة عند آخر حضور مسجل، مش صفر.
+*/
+'use strict';
+
+/* ================= أدوات عامة وتواريخ ================= */
+
+const $ = (id) => document.getElementById(id);
+const pad2 = (n) => String(n).padStart(2, '0');
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidKey(key) {
+  if (typeof key !== 'string' || !DATE_RE.test(key)) return false;
+  const d = parseKey(key);
+  return toKey(d) === key;
+}
+/* بنتعامل مع التواريخ كـUTC عشان مفيش يوم يزحف بسبب المنطقة الزمنية */
+function parseKey(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+function toKey(date) {
+  return date.getUTCFullYear() + '-' + pad2(date.getUTCMonth() + 1) + '-' + pad2(date.getUTCDate());
+}
+function addDays(key, n) {
+  const d = parseKey(key);
+  d.setUTCDate(d.getUTCDate() + n);
+  return toKey(d);
+}
+/* النهاردة بتوقيت جهاز المستخدم (في وضع الـAPI بنفضل serverDate) */
+function todayLocalKey() {
+  const now = new Date();
+  return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+}
+function formatDate(key, style) {
+  const opts = style === 'short'
+    ? { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' }
+    : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' };
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', opts).format(parseKey(key));
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function badge(kind, text) {
+  return el('span', 'badge badge-' + kind, text);
+}
+
+/* ================= الحالة ================= */
+
+const DEMO_KEY = 'fajr-board-demo-v1';
+const ADMIN_KEY = 'fajr-board-admin-token';
+const PERIOD_KEY = 'fajr-board-period-v1';
+
+const state = {
+  mode: 'loading',          // 'api' | 'demo'
+  modeReason: '',           // ليه إحنا في الوضع ده (بيتعرض للمستخدم)
+  apiBase: '',
+  viewToken: '',
+  participants: [],         // [{id,name,baseStreak,sort}]
+  records: {},              // {'YYYY-MM-DD': {participantId:'present'|'absent'}}
+  settings: { title: 'مبادرة رجال الفجر', showStreaks: true, showTable: true, showRecordCard: true },
+  today: todayLocalKey(),   // serverDate في وضع الـAPI، تاريخ الجهاز في التجريبي
+  selected: todayLocalKey(),
+  showAll: false,
+  period: loadPeriod(),     // فترة الجدول الافتراضية: قبل/بعد النهاردة
+  busy: false,
+};
+
+function loadPeriod() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PERIOD_KEY) || 'null');
+    if (saved && Number.isFinite(saved.before) && Number.isFinite(saved.after)) {
+      return { before: clamp(saved.before, 0, 730), after: clamp(saved.after, 0, 90) };
+    }
+  } catch (e) { /* localStorage مقفول: نكمل بالافتراضي */ }
+  return { before: 14, after: 7 };
+}
+function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, Math.round(n))); }
+
+function adminToken() {
+  try { return sessionStorage.getItem(ADMIN_KEY) || ''; } catch (e) { return ''; }
+}
+function isAdmin() { return adminToken() !== ''; }
+
+/* ================= تطبيع بيانات اللوحة ================= */
+
+function normalizeBoard(data) {
+  if (!data || !Array.isArray(data.participants) || data.participants.length === 0) {
+    throw new Error('الرد مش فيه مشاركين');
+  }
+  const participants = data.participants
+    .filter((p) => p && p.id !== undefined && p.name)
+    .map((p, i) => ({
+      id: String(p.id),
+      name: String(p.name),
+      baseStreak: Number.isFinite(Number(p.baseStreak)) ? Number(p.baseStreak) : 0,
+      sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
+    }))
+    .sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name, 'ar'));
+  if (participants.length === 0) throw new Error('الرد مش فيه مشاركين صالحين');
+
+  const records = {};
+  if (data.records && typeof data.records === 'object') {
+    for (const [date, day] of Object.entries(data.records)) {
+      if (!isValidKey(date) || !day || typeof day !== 'object') continue;
+      const clean = {};
+      for (const [pid, status] of Object.entries(day)) {
+        if (status === 'present' || status === 'absent') clean[String(pid)] = status;
+      }
+      if (Object.keys(clean).length > 0) records[date] = clean;
+    }
+  }
+
+  const s = (data.settings && typeof data.settings === 'object') ? data.settings : {};
+  const settings = {
+    title: typeof s.title === 'string' && s.title.trim() ? s.title : 'مبادرة رجال الفجر',
+    showStreaks: s.showStreaks !== false,
+    showTable: s.showTable !== false,
+    showRecordCard: s.showRecordCard !== false,
+  };
+
+  return {
+    participants,
+    records,
+    settings,
+    serverDate: isValidKey(data.serverDate) ? data.serverDate : null,
+  };
+}
+
+function applyBoard(board, keepSelected) {
+  state.participants = board.participants;
+  state.records = board.records;
+  state.settings = board.settings;
+  if (board.serverDate) state.today = board.serverDate;
+  if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
+}
+
+/* ================= الوضع التجريبي المحلي =================
+   بيانات إعدادات أولية واضحة، بتواريخ نسبية حول النهاردة:
+   «يوم 27» في الورقة = امبارح هنا، حاضر للكل، وbaseStreak قبله 17/15/15
+   فالسلاسل تطلع 18/16/16. ده مش تاريخ بداية حقيقي ومش بيتدعي إنه كده. */
+
+function demoSeed() {
+  const today = todayLocalKey();
+  const seedDay = addDays(today, -1); // مقابل «يوم 27» في الورقة
+  return {
+    demo: true,
+    seededFor: today,
+    seedDay,
+    participants: [
+      { id: 'salim', name: 'سليم', baseStreak: 17, sort: 1 },
+      { id: 'ahmed', name: 'أحمد', baseStreak: 15, sort: 2 },
+      { id: 'karma', name: 'كارما', baseStreak: 15, sort: 3 },
+    ],
+    records: {
+      [seedDay]: { salim: 'present', ahmed: 'present', karma: 'present' },
+    },
+    settings: { title: 'مبادرة رجال الفجر', showStreaks: true, showTable: true, showRecordCard: true },
+    serverDate: today,
+  };
+}
+
+function loadDemoData() {
+  try {
+    const raw = localStorage.getItem(DEMO_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const board = normalizeBoard(parsed); // بيتأكد إن الشكل سليم
+      board.serverDate = todayLocalKey();   // النهاردة بيتحرك بالتاريخ دايمًا
+      return board;
+    }
+  } catch (e) { /* بيانات بايظة أو localStorage مقفول: نزرع من جديد */ }
+  const seed = demoSeed();
+  saveDemoData(seed);
+  return normalizeBoard(seed);
+}
+
+function saveDemoData(data) {
+  try {
+    localStorage.setItem(DEMO_KEY, JSON.stringify(data || {
+      demo: true,
+      participants: state.participants,
+      records: state.records,
+      settings: state.settings,
+    }));
+  } catch (e) { /* التخزين مقفول: التجريبي هيعيش في الذاكرة بس لحد ما الصفحة تقفل */ }
+}
+
+function enterDemo(reason) {
+  state.mode = 'demo';
+  state.modeReason = reason;
+  state.today = todayLocalKey();
+  applyBoard(loadDemoData(), false);
+}
+
+/* ================= الاتصال بالـAPI ================= */
+
+async function fetchBoardData() {
+  const url = state.apiBase + '/api/board?view=' + encodeURIComponent(state.viewToken);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
+    return normalizeBoard(await res.json());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postRecord(date, participantId, status) {
+  const res = await fetch(state.apiBase + '/api/record', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + adminToken(),
+    },
+    body: JSON.stringify({ date, participantId, status }),
+  });
+  if (!res.ok) {
+    const err = new Error('الخادم رد بـ ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
+}
+
+/* ================= منطق السجل والسلاسل ================= */
+
+function statusOn(date, participantId) {
+  const day = state.records[date];
+  return (day && day[participantId]) || null;
+}
+function recordDates() {
+  return Object.keys(state.records).filter(isValidKey).sort();
+}
+function knownStart() {
+  const dates = recordDates();
+  return dates.length ? dates[0] : null;
+}
+function isBeforeStart(date) {
+  const start = knownStart();
+  return start !== null && date < start;
+}
+function isMissingDay(date) {
+  if (date > state.today || isBeforeStart(date)) return false;
+  return state.participants.some((p) => !statusOn(date, p.id));
+}
+function isCompleteDay(date) {
+  return state.participants.every((p) => statusOn(date, p.id));
+}
+function searchLowerBound() {
+  return knownStart() || addDays(state.today, -state.period.before);
+}
+function findOldestMissing() {
+  for (let d = searchLowerBound(); d <= state.today; d = addDays(d, 1)) {
+    if (isMissingDay(d)) return d;
+  }
+  return null;
+}
+function findNextMissingAfter(date) {
+  for (let d = addDays(date, 1); d <= state.today; d = addDays(d, 1)) {
+    if (isMissingDay(d)) return d;
+  }
+  return null;
+}
+
+function computeStreak(p) {
+  const today = state.today;
+  const base = p.baseStreak || 0;
+  const lower = knownStart() || today;
+
+  if (statusOn(today, p.id) === 'absent') {
+    return { count: 0, provisional: false, baseIncluded: 0, run: 0, note: 'غائب النهاردة #' };
+  }
+
+  /* أحدث حضور لحد النهاردة، ولو فيه غياب بعده السلسلة صفر */
+  let latestPresent = null;
+  let absentAfter = false;
+  for (let d = today; d >= lower; d = addDays(d, -1)) {
+    const s = statusOn(d, p.id);
+    if (s === 'present') { latestPresent = d; break; }
+    if (s === 'absent') { absentAfter = true; break; }
+  }
+  if (!latestPresent) {
+    if (absentAfter) {
+      return { count: 0, provisional: false, baseIncluded: 0, run: 0, note: 'آخر تسجيل غياب #' };
+    }
+    return {
+      count: base, provisional: true, baseIncluded: base, run: 0,
+      note: 'لسه مفيش حضور مسجل في الفترة دي — الرقم ده من قبل فترة العرض ولسه ما اتأكدش',
+    };
+  }
+
+  /* عد الحضور المتتالي لورا من أحدث حضور */
+  let run = 0;
+  let gapBefore = false;
+  let cursor = latestPresent;
+  while (cursor >= lower) {
+    const s = statusOn(cursor, p.id);
+    if (s === 'present') { run += 1; cursor = addDays(cursor, -1); continue; }
+    if (s !== 'absent') gapBefore = true; // يوم ناقص قبل الحضور
+    break;
+  }
+  const reachedStart = knownStart() !== null && cursor < knownStart();
+  const baseIncluded = reachedStart ? base : 0;
+
+  /* فجوة ناقصة بين أحدث حضور والنهاردة (غير النهاردة نفسه اللي لسه بييجي) */
+  let gapAfter = false;
+  for (let d = addDays(latestPresent, 1); d < today; d = addDays(d, 1)) {
+    if (!statusOn(d, p.id)) { gapAfter = true; break; }
+  }
+
+  const provisional = gapBefore || gapAfter;
+  const parts = [];
+  if (baseIncluded > 0 && run > 0) parts.push(baseIncluded + ' قبل فترة العرض + ' + run + ' مسجل');
+  else if (run > 0) parts.push(run + ' يوم حضور متتالي مسجل');
+  if (provisional) parts.push('فيه يوم ناقص ؟ قبل الحضور — لو طلع غياب السلسلة هتتغير');
+  else if (latestPresent < today && !statusOn(today, p.id)) parts.push('النهاردة لسه ما اتسجلش ؟');
+
+  return { count: run + baseIncluded, provisional, baseIncluded, run, note: parts.join(' · ') };
+}
+
+/* ================= العرض ================= */
+
+function showMessage(text, kind) {
+  const box = $('message');
+  box.textContent = text;
+  box.className = 'message' + (kind ? ' ' + kind : '');
+  box.hidden = !text;
+}
+
+function renderHeader() {
+  $('boardTitle').textContent = state.settings.title;
+  document.title = state.settings.title;
+
+  const todayLine = $('todayLine');
+  todayLine.textContent = '';
+  todayLine.append('النهاردة ');
+  todayLine.appendChild(badge('today', 'النهاردة ☀'));
+  todayLine.append(' ' + formatDate(state.today));
+
+  const banner = $('modeBanner');
+  banner.hidden = false;
+  banner.textContent = '';
+  if (state.mode === 'demo') {
+    banner.className = 'mode-banner demo';
+    banner.appendChild(el('strong', '', 'وضع تجريبي محلي — دي مش البيانات الحقيقية'));
+    banner.append(
+      state.modeReason + ' ' +
+      'المشاركون سليم وأحمد وكارما بسلاسل قبل فترة العرض 17 و15 و15، ' +
+      'و«يوم 27» في الورقة متسجل حاضر للكل بتاريخ نسبي (امبارح) فالسلاسل 18 و16 و16. ' +
+      'التواريخ هنا نسبية حول النهاردة ومش تاريخ بداية حقيقي. ' +
+      'أي تسجيل هنا بيتحفظ في متصفحك بس (localStorage) ومش بيروح لأي خادم.'
+    );
+  } else {
+    banner.className = 'mode-banner api';
+    banner.appendChild(el('strong', '', 'متصل بالخادم'));
+    banner.append('البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.');
+  }
+
+  const admin = isAdmin();
+  const adminState = $('adminState');
+  adminState.textContent = admin
+    ? 'وضع المشرف مفعّل — التسجيل متاح' + (state.mode === 'demo' ? ' (محلي تجريبي بس)' : '')
+    : 'وضع المشاهدة — التسجيل للمشرف بس';
+  adminState.classList.toggle('on', admin);
+  $('adminBtn').textContent = admin ? 'خروج المشرف' : 'دخول المشرف';
+  $('resetDemoBtn').hidden = state.mode !== 'demo';
+}
+
+function renderStreaks() {
+  const section = $('streakSection');
+  section.hidden = !state.settings.showStreaks;
+  if (section.hidden) return;
+
+  const list = $('streakList');
+  list.textContent = '';
+  for (const p of state.participants) {
+    const streak = computeStreak(p);
+    const row = el('div', 'streak-row');
+    row.appendChild(el('span', 'streak-name', p.name));
+    row.appendChild(el('span', 'streak-count', String(streak.count)));
+    row.appendChild(el('span', 'streak-unit', streak.count === 1 ? 'يوم' : 'يوم ورا بعض'));
+    if (streak.provisional) row.appendChild(badge('provisional', '✓ مؤقت'));
+    if (streak.note) row.appendChild(el('span', 'streak-detail', streak.note));
+    list.appendChild(row);
+  }
+}
+
+function dayBadges(date) {
+  const wrap = el('span', '');
+  if (date === state.today) wrap.appendChild(badge('today', 'النهاردة ☀'));
+  if (date === state.selected) wrap.appendChild(badge('standing', 'واقف هنا ◎'));
+  if (date > state.today) wrap.appendChild(badge('upcoming', 'لسه جاي'));
+  else if (isBeforeStart(date)) wrap.appendChild(badge('before', 'قبل أول سجل معروف'));
+  else if (isMissingDay(date)) wrap.appendChild(badge('missing', 'ناقص ؟'));
+  else if (isCompleteDay(date)) wrap.appendChild(badge('complete', 'مكتمل ✓'));
+  return wrap;
+}
+
+function renderRecord() {
+  const section = $('recordSection');
+  section.hidden = !state.settings.showRecordCard;
+  if (section.hidden) return;
+
+  const date = state.selected;
+  const admin = isAdmin();
+  const future = date > state.today;
+
+  $('dateInput').value = date;
+  $('recordHeading').textContent = admin ? 'تسجيل يوم' : 'اليوم المختار';
+  $('selectedDateLabel').textContent = formatDate(date);
+  const badgesBox = $('selectedBadges');
+  badgesBox.textContent = '';
+  badgesBox.appendChild(dayBadges(date));
+
+  const list = $('recordList');
+  list.textContent = '';
+  for (const p of state.participants) {
+    const status = statusOn(date, p.id);
+    const row = el('div', 'record-row');
+    row.appendChild(el('span', 'record-name', p.name));
+    if (status === 'present') row.appendChild(badge('present', 'حاضر ✓'));
+    else if (status === 'absent') row.appendChild(badge('absent', 'غائب #'));
+    else if (future) row.appendChild(badge('upcoming', 'لسه جاي'));
+    else if (isBeforeStart(date)) row.appendChild(badge('before', 'قبل أول سجل معروف'));
+    else row.appendChild(badge('missing', 'ناقص ؟'));
+
+    if (admin) {
+      const actions = el('span', 'record-actions');
+      const presentBtn = el('button', 'btn btn-present', 'حاضر ✓');
+      presentBtn.type = 'button';
+      presentBtn.setAttribute('aria-pressed', String(status === 'present'));
+      presentBtn.disabled = future || state.busy;
+      presentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'present' }]));
+
+      const absentBtn = el('button', 'btn btn-absent', 'غائب #');
+      absentBtn.type = 'button';
+      absentBtn.setAttribute('aria-pressed', String(status === 'absent'));
+      absentBtn.disabled = future || state.busy;
+      absentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'absent' }]));
+
+      const clearBtn = el('button', 'btn btn-clear', 'مسح');
+      clearBtn.type = 'button';
+      clearBtn.disabled = future || state.busy || !status;
+      clearBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: null }]));
+
+      actions.append(presentBtn, absentBtn, clearBtn);
+      row.appendChild(actions);
+    }
+    list.appendChild(row);
+  }
+
+  /* أزرار التسجيل للمشرف بس؛ التنقل للناقص متاح للمشاهد كمان */
+  document.querySelectorAll('[data-admin-only]').forEach((btn) => {
+    btn.hidden = !admin;
+    btn.disabled = future || state.busy;
+  });
+  $('nextMissingBtn').disabled = state.busy;
+  $('oldestMissingBtn').disabled = state.busy;
+
+  const hint = $('recordHint');
+  if (future) {
+    hint.textContent = 'اليوم ده لسه جاي — التسجيل بيفتح لما ييجي يومه.';
+  } else if (!admin) {
+    hint.textContent = 'إنت في وضع المشاهدة: تقدر تتنقل بين الأيام وتشوف الجدول، والتسجيل من دخول المشرف فوق.';
+  } else if (isMissingDay(date)) {
+    hint.textContent = 'اليوم ده ناقص ؟ — سجل كل واحد حاضر أو غائب، أو دوس «الكل حاضر» لو الكل جه. الناقص مش بيتحول غياب لوحده.';
+  } else if (isCompleteDay(date) && !isBeforeStart(date)) {
+    hint.textContent = 'اليوم ده مكتمل ✓ — تقدر تعدل أي حالة أو تمسح اليوم كله وترجع تسجله.';
+  } else {
+    hint.textContent = '';
+  }
+}
+
+function tableRange() {
+  const defStart = addDays(state.today, -state.period.before);
+  const defEnd = addDays(state.today, state.period.after);
+  if (!state.showAll) return { start: defStart, end: defEnd };
+  const dates = recordDates();
+  const start = dates.length && dates[0] < defStart ? dates[0] : defStart;
+  const end = dates.length && dates[dates.length - 1] > defEnd ? dates[dates.length - 1] : defEnd;
+  return { start, end };
+}
+
+function renderTable() {
+  const section = $('tableSection');
+  section.hidden = !state.settings.showTable;
+  if (section.hidden) return;
+
+  $('periodBefore').value = state.period.before;
+  $('periodAfter').value = state.period.after;
+  $('periodBefore').disabled = state.showAll;
+  $('periodAfter').disabled = state.showAll;
+  const showAllBtn = $('showAllBtn');
+  showAllBtn.textContent = state.showAll ? 'عرض الفترة الافتراضية' : 'عرض الكل';
+  showAllBtn.setAttribute('aria-pressed', String(state.showAll));
+
+  const { start, end } = tableRange();
+  $('rangeLine').textContent =
+    'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
+    (state.showAll
+      ? ' — كل السجل المعروف.'
+      : ' — آخر ' + state.period.before + ' يوم قبل النهاردة + النهاردة + ' + state.period.after + ' جايين، والفترة قابلة للإعداد.') +
+    ' دوس على تاريخ أي صف عشان تختاره فوق.';
+
+  const head = $('boardHead');
+  head.textContent = '';
+  const headRow = el('tr');
+  headRow.appendChild(el('th', '', 'اليوم'));
+  headRow.appendChild(el('th', '', 'حالة اليوم'));
+  for (const p of state.participants) headRow.appendChild(el('th', '', p.name));
+  head.appendChild(headRow);
+
+  const body = $('boardBody');
+  body.textContent = '';
+  let rows = 0;
+  for (let date = start; date <= end && rows < 2000; date = addDays(date, 1), rows += 1) {
+    const tr = el('tr');
+    if (date === state.today) tr.className = 'row-today';
+    if (date === state.selected) tr.className = (tr.className + ' row-selected').trim();
+
+    const th = el('th');
+    th.scope = 'row';
+    const dateBtn = el('button', 'date-cell-btn');
+    dateBtn.type = 'button';
+    dateBtn.append(formatDate(date, 'short'));
+    dateBtn.appendChild(el('span', 'date-sub', date));
+    dateBtn.setAttribute('aria-label', 'اختيار ' + formatDate(date));
+    dateBtn.addEventListener('click', () => selectDate(date, true));
+    th.appendChild(dateBtn);
+    tr.appendChild(th);
+
+    const statusCell = el('td', 'date-status');
+    statusCell.appendChild(dayBadges(date));
+    tr.appendChild(statusCell);
+
+    for (const p of state.participants) {
+      const status = statusOn(date, p.id);
+      let cell;
+      if (status === 'present') cell = el('td', 'cell cell-present', 'حاضر ✓');
+      else if (status === 'absent') cell = el('td', 'cell cell-absent', 'غائب #');
+      else if (date > state.today) cell = el('td', 'cell cell-upcoming', 'لسه جاي');
+      else if (isBeforeStart(date)) cell = el('td', 'cell cell-before', '—');
+      else cell = el('td', 'cell cell-missing', 'ناقص ؟');
+      tr.appendChild(cell);
+    }
+    body.appendChild(tr);
+  }
+}
+
+function renderAll() {
+  renderHeader();
+  renderStreaks();
+  renderRecord();
+  renderTable();
+}
+
+/* ================= التسجيل ================= */
+
+function selectDate(date, scrollToRecord) {
+  if (!isValidKey(date)) return;
+  state.selected = date;
+  renderRecord();
+  renderTable();
+  if (scrollToRecord && state.settings.showRecordCard) {
+    $('recordSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function applyLocally(entries) {
+  for (const { date, participantId, status } of entries) {
+    if (status === null) {
+      if (state.records[date]) {
+        delete state.records[date][participantId];
+        if (Object.keys(state.records[date]).length === 0) delete state.records[date];
+      }
+    } else {
+      if (!state.records[date]) state.records[date] = {};
+      state.records[date][participantId] = status;
+    }
+  }
+}
+
+/*
+  تسجيل واحد أو أكتر (حاضر/غائب/مسح، الكل حاضر، مسح اليوم).
+  في وضع الـAPI بنطبق محليًا الأول عشان الإحساس يبقى فوري،
+  ولو الخادم رفض بنرجع لنسخة الخادم الحقيقية ونقول اللي حصل.
+*/
+async function recordMany(entries) {
+  if (!isAdmin() || state.busy || entries.length === 0) return;
+  if (entries.some((e) => e.date > state.today)) {
+    showMessage('اليوم ده لسه جاي، التسجيل بيفتح لما ييجي يومه.', 'error');
+    return;
+  }
+
+  const snapshot = JSON.parse(JSON.stringify(state.records));
+  applyLocally(entries);
+  renderAll();
+
+  if (state.mode === 'demo') {
+    saveDemoData();
+    showMessage('اتسجل محليًا في الوضع التجريبي بس — ما راحش لأي خادم.', 'ok');
+    return;
+  }
+
+  state.busy = true;
+  renderRecord();
+  try {
+    for (const entry of entries) {
+      await postRecord(entry.date, entry.participantId, entry.status);
+    }
+    showMessage('اتسجل واتحفظ على الخادم ✓', 'ok');
+  } catch (err) {
+    if (err.status === 401 || err.status === 403) {
+      try { sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      showMessage('الخادم رفض توكن المشرف (' + err.status + ') — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
+    } else {
+      showMessage('التسجيل ما وصلش للخادم (' + err.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
+    }
+    try {
+      applyBoard(await fetchBoardData(), true);
+    } catch (e) {
+      state.records = snapshot; // الخادم مش بيرد أصلًا: نرجع لما قبل المحاولة
+    }
+  } finally {
+    state.busy = false;
+    renderAll();
+  }
+}
+
+/* ================= أحداث الواجهة ================= */
+
+function wireEvents() {
+  $('prevDayBtn').addEventListener('click', () => selectDate(addDays(state.selected, -1), false));
+  $('nextDayBtn').addEventListener('click', () => selectDate(addDays(state.selected, 1), false));
+  $('todayBtn').addEventListener('click', () => selectDate(state.today, false));
+  $('dateInput').addEventListener('change', (e) => selectDate(e.target.value, false));
+
+  $('allPresentBtn').addEventListener('click', () => {
+    const entries = state.participants
+      .filter((p) => statusOn(state.selected, p.id) !== 'present')
+      .map((p) => ({ date: state.selected, participantId: p.id, status: 'present' }));
+    if (entries.length === 0) { showMessage('الكل حاضر أصلًا في اليوم ده ✓', 'ok'); return; }
+    recordMany(entries);
+  });
+
+  $('clearDayBtn').addEventListener('click', () => {
+    const entries = state.participants
+      .filter((p) => statusOn(state.selected, p.id))
+      .map((p) => ({ date: state.selected, participantId: p.id, status: null }));
+    if (entries.length === 0) { showMessage('اليوم ده فاضي أصلًا، مفيش حاجة تتمسح.', ''); return; }
+    recordMany(entries);
+  });
+
+  $('nextMissingBtn').addEventListener('click', () => {
+    const next = findNextMissingAfter(state.selected);
+    if (next) {
+      selectDate(next, true);
+      showMessage('واقف هنا ◎ على أقرب يوم ناقص بعد اليوم اللي كنت عليه: ' + formatDate(next), '');
+    } else {
+      showMessage('مفيش يوم ناقص بعد اليوم ده لحد النهاردة ✓', 'ok');
+    }
+  });
+
+  $('oldestMissingBtn').addEventListener('click', () => {
+    const oldest = findOldestMissing();
+    if (oldest) {
+      selectDate(oldest, true);
+      showMessage('البدء من أقدم ناقص ؟: ' + formatDate(oldest) + ' — سجله وبعدين «اليوم اللي بعده (أقرب ناقص)» يكمل معاك.', '');
+    } else {
+      showMessage('مفيش أي يوم ناقص لحد النهاردة — السجل مكتمل ✓', 'ok');
+    }
+  });
+
+  const onPeriodChange = () => {
+    state.period = {
+      before: clamp(Number($('periodBefore').value) || 0, 0, 730),
+      after: clamp(Number($('periodAfter').value) || 0, 0, 90),
+    };
+    try { localStorage.setItem(PERIOD_KEY, JSON.stringify(state.period)); } catch (e) { /* تجاهل */ }
+    renderTable();
+  };
+  $('periodBefore').addEventListener('change', onPeriodChange);
+  $('periodAfter').addEventListener('change', onPeriodChange);
+
+  $('showAllBtn').addEventListener('click', () => {
+    state.showAll = !state.showAll;
+    renderTable();
+  });
+
+  $('refreshBtn').addEventListener('click', () => refresh(true));
+
+  $('resetDemoBtn').addEventListener('click', () => {
+    try { localStorage.removeItem(DEMO_KEY); } catch (e) { /* تجاهل */ }
+    enterDemo(state.modeReason);
+    renderAll();
+    showMessage('رجعنا البيانات التجريبية لأولها: سلاسل 18 و16 و16 بتواريخ نسبية حول النهاردة.', 'ok');
+  });
+
+  /* دخول/خروج المشرف */
+  const dialog = $('adminDialog');
+  $('adminBtn').addEventListener('click', () => {
+    if (isAdmin()) {
+      try { sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      renderAll();
+      showMessage('خرجت من وضع المشرف — رجعنا لوضع المشاهدة.', '');
+      return;
+    }
+    $('adminDialogNote').textContent = state.mode === 'demo'
+      ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن في sessionStorage وبيتمسح لما تقفل التبويب.'
+      : 'حط توكن المشرف. التوكن بيتخزن في sessionStorage بس، يعني بيتمسح لما تقفل التبويب، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
+    $('adminTokenInput').value = '';
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    $('adminTokenInput').focus();
+  });
+  $('adminCancelBtn').addEventListener('click', () => dialog.close());
+  $('adminForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const token = $('adminTokenInput').value.trim();
+    if (!token) return;
+    try { sessionStorage.setItem(ADMIN_KEY, token); } catch (err) { /* تجاهل */ }
+    dialog.close();
+    renderAll();
+    showMessage(
+      state.mode === 'demo'
+        ? 'وضع المشرف التجريبي مفعّل — التسجيل هيتحفظ محليًا بس.'
+        : 'وضع المشرف مفعّل. التوكن هيتأكد منه الخادم مع أول تسجيل.',
+      'ok'
+    );
+  });
+}
+
+/* ================= التحديث والبدء ================= */
+
+async function refresh(manual) {
+  if (state.mode === 'demo') {
+    const wasToday = state.today;
+    state.today = todayLocalKey();
+    applyBoard(loadDemoData(), true);
+    if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
+    renderAll();
+    if (manual) showMessage('اتحدثت البيانات التجريبية المحلية.', 'ok');
+    return;
+  }
+  if (state.mode !== 'api' || state.busy) return;
+  try {
+    const wasToday = state.today;
+    applyBoard(await fetchBoardData(), true);
+    if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
+    renderAll();
+    if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
+  } catch (err) {
+    /* تحديث فاشل في النص: بنفضل على آخر بيانات حقيقية بدل ما نقلب تجريبي فجأة */
+    if (manual) showMessage('التحديث فشل (' + err.message + ') — لسه عارضين آخر نسخة وصلت من الخادم.', 'error');
+  }
+}
+
+async function init() {
+  wireEvents();
+  registerServiceWorker();
+
+  const config = (typeof window !== 'undefined' && window.FAJR_CONFIG) || null;
+  const apiBase = config && typeof config.apiBase === 'string' ? config.apiBase.replace(/\/+$/, '') : '';
+  const viewToken = config && typeof config.viewToken === 'string' ? config.viewToken : '';
+
+  if (!apiBase || !viewToken) {
+    enterDemo(config
+      ? 'ملف config.js موجود بس ناقص apiBase أو viewToken، فشغالين تجريبي.'
+      : 'ملف config.js مش موجود، فشغالين تجريبي.');
+    renderAll();
+  } else {
+    state.apiBase = apiBase;
+    state.viewToken = viewToken;
+    try {
+      const board = await fetchBoardData();
+      state.mode = 'api';
+      applyBoard(board, false);
+      renderAll();
+    } catch (err) {
+      enterDemo('تعذر الاتصال بالـAPI (' + err.message + ')، فشغالين تجريبي لحد ما يرجع.');
+      renderAll();
+      showMessage('الـAPI ما ردش — إنت شايف الوضع التجريبي المحلي دلوقتي، مش بيانات الخادم.', 'error');
+    }
+  }
+
+  /* النهاردة بيتنقل بالتاريخ، وبيانات الخادم بتتحدث كل دقيقة */
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (state.mode === 'api') refresh(false);
+    else if (todayLocalKey() !== state.today) refresh(false);
+  }, 60000);
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+  navigator.serviceWorker.register('sw.js').catch(() => {
+    /* من غير Service Worker اللوحة شغالة عادي، بس من غير كاش أوفلاين */
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);

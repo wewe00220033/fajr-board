@@ -1,0 +1,71 @@
+-- مبادرة رجال الفجر — مخطط D1 (مصدر بيانات واحد للموقع وبوت Telegram)
+-- التطبيق: wrangler d1 execute fajr-board --file=schema.sql  (أو --remote للإنتاج)
+-- الملف آمن لإعادة التشغيل: CREATE ... IF NOT EXISTS و INSERT OR IGNORE للبذرة،
+-- فإعادة تنفيذه لا تمسح سجلات ولا ترجع تعديلات المالك على الإعدادات.
+
+PRAGMA foreign_keys = ON;
+
+-- المشاركون في اللوحة. base_streak = السلسلة قبل أول يوم مسجل في records.
+CREATE TABLE IF NOT EXISTS participants (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT    NOT NULL,
+  base_streak INTEGER NOT NULL DEFAULT 0 CHECK (base_streak >= 0),
+  sort        INTEGER NOT NULL DEFAULT 0,
+  active      INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
+);
+
+-- تسجيل يوم لمشارك. الحالة present/absent فقط؛ غياب الصف نفسه هو «؟/ناقص»
+-- (يوم لسه ما اتسجلش)، فلا تُحفظ حالة missing هنا أبدًا.
+CREATE TABLE IF NOT EXISTS records (
+  date           TEXT    NOT NULL,  -- YYYY-MM-DD بتوقيت Africa/Cairo
+  participant_id INTEGER NOT NULL REFERENCES participants (id),
+  status         TEXT    NOT NULL CHECK (status IN ('present', 'absent')),
+  updated_by     TEXT,              -- مين سجّل: web-admin أو telegram:<id>
+  updated_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (date, participant_id)
+);
+CREATE INDEX IF NOT EXISTS idx_records_date ON records (date);
+
+-- مستخدمو بوت Telegram. المالك نفسه معروف من env (OWNER_TELEGRAM_ID) ولا يحتاج
+-- صفًا هنا، لكن وجود صف له لا يضر. أي شخص غير مسجل هنا وغير المالك يُرفض.
+CREATE TABLE IF NOT EXISTS telegram_users (
+  telegram_id  INTEGER PRIMARY KEY,
+  display_name TEXT    NOT NULL DEFAULT '',
+  role         TEXT    NOT NULL DEFAULT 'viewer'
+               CHECK (role IN ('owner', 'admin', 'viewer')),
+  can_view     INTEGER NOT NULL DEFAULT 1 CHECK (can_view IN (0, 1)),
+  can_edit     INTEGER NOT NULL DEFAULT 0 CHECK (can_edit IN (0, 1)),
+  active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
+);
+
+-- إعدادات اللوحة (مفاتيح نصية). show* قيمها '1'/'0' وتتحكم في إظهار عناصر الموقع.
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
+-- سجل التذكيرات المرسلة، عشان التذكير الواحد (صباحي/مسائي) لا يتكرر في نفس اليوم.
+CREATE TABLE IF NOT EXISTS reminder_log (
+  date    TEXT NOT NULL,  -- YYYY-MM-DD بتوقيت Africa/Cairo
+  slot    TEXT NOT NULL CHECK (slot IN ('morning', 'evening')),
+  sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (date, slot)
+);
+
+-- ── البذرة ────────────────────────────────────────────────────────────────
+-- المشاركون الحقيقيون وسلاسلهم الأساسية قبل يوم 27:
+-- سليم 17، أحمد 15، كارما 15 — فإذا سُجّل يوم 27 «حاضر» للكل طلعت السلاسل
+-- 18 / 16 / 16 على الترتيب (وهي الأرقام المعروفة من الورقة).
+-- تاريخ بداية التسجيل على اللوحة إعداد يضبطه المالك بنفسه (settings.start_date)
+-- ولم يُخترع له تاريخ هنا؛ قيمته الابتدائية فارغة وتعني «كل السجلات الموجودة».
+INSERT OR IGNORE INTO participants (id, name, base_streak, sort, active) VALUES
+  (1, 'سليم',  17, 1, 1),
+  (2, 'أحمد',  15, 2, 1),
+  (3, 'كارما', 15, 3, 1);
+
+INSERT OR IGNORE INTO settings (key, value) VALUES
+  ('title',          'مبادرة رجال الفجر'),
+  ('showStreaks',    '1'),
+  ('showTable',      '1'),
+  ('showRecordCard', '1'),
+  ('start_date',     '');

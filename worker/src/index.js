@@ -1,0 +1,189 @@
+// Cloudflare Worker للوحة «مبادرة رجال الفجر» — مصدر بيانات واحد (D1)
+// بيخدم الموقع (API) وبوت Telegram (webhook) والتذكيرات (cron).
+//
+// الأسرار من env فقط ولا تُخترع قيم لها في الكود:
+//   BOT_TOKEN, ADMIN_TOKEN, VIEW_TOKEN, OWNER_TELEGRAM_ID, WEBHOOK_SECRET,
+//   BOARD_URL (رابط اللوحة لأزرار البوت)، ALLOWED_ORIGIN (أصل الموقع لـ CORS).
+//
+// الـ API:
+//   GET  /api/board?view=VIEW_TOKEN
+//        → { participants:[{id,name,baseStreak,sort}],
+//            records:{date:{participantId:status}},
+//            settings:{title,showStreaks,showTable,showRecordCard},
+//            serverDate }   (serverDate بتوقيت Africa/Cairo)
+//        ويُقبل أيضًا Authorization: Bearer ADMIN_TOKEN بدل رابط المشاهدة.
+//   POST /api/record   Authorization: Bearer ADMIN_TOKEN
+//        body { date, participantId, status: 'present'|'absent'|null }
+//        status = null يمسح التسجيل ويرجع اليوم «؟/ناقص».
+//   POST /telegram/webhook   (يتحقق من X-Telegram-Bot-Api-Secret-Token)
+
+import {
+  cairoNowParts,
+  getBoardData,
+  handleUpdate,
+  isValidDateString,
+  recordStatus,
+} from './bot.js';
+import { runReminders } from './reminders.js';
+import { normalizeStatus } from '../../shared/streaks.js';
+
+// مقارنة ثابتة الزمن تقريبًا عشان التوكنات ما تتسربش من توقيت الرد.
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  let diff = a.length ^ b.length;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get('Origin');
+  const allowed = (env.ALLOWED_ORIGIN ?? '').trim();
+  if (!origin || !allowed) return {};
+  // ALLOWED_ORIGIN أصل واحد مضبوط من المالك (مثل https://example.pages.dev).
+  // لا نعكس أي Origin جاي من المتصفح، ولا نستخدم * مع بيانات محمية بتوكن.
+  if (origin !== allowed) return {};
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function json(request, env, body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders(request, env) },
+  });
+}
+
+function bearerToken(request) {
+  const header = request.headers.get('Authorization') ?? '';
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
+
+async function handleBoard(request, env, url) {
+  const viewToken = url.searchParams.get('view');
+  const authorized =
+    safeEqual(viewToken, env.VIEW_TOKEN) || safeEqual(bearerToken(request), env.ADMIN_TOKEN);
+  if (!authorized) {
+    return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
+  }
+  const { participants, records, settings } = await getBoardData(env);
+  return json(request, env, {
+    participants,
+    records,
+    settings,
+    serverDate: cairoNowParts().date,
+  });
+}
+
+async function handleRecord(request, env) {
+  if (!safeEqual(bearerToken(request), env.ADMIN_TOKEN)) {
+    return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
+  }
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json(request, env, { error: 'جسم الطلب مش JSON صالح.' }, 400);
+  }
+
+  const { date, participantId } = body ?? {};
+  if (!isValidDateString(date)) {
+    return json(request, env, { error: 'التاريخ لازم يكون YYYY-MM-DD صالح.' }, 400);
+  }
+  if (!Number.isInteger(participantId) || participantId <= 0) {
+    return json(request, env, { error: 'participantId لازم يكون رقمًا صحيحًا.' }, 400);
+  }
+  // status: 'present' | 'absent' | null فقط (null = مسح/رجوع لـ ؟).
+  let status = null;
+  if (body.status !== null && body.status !== undefined) {
+    status = normalizeStatus(body.status);
+    if (status !== 'present' && status !== 'absent') {
+      return json(request, env, { error: "status لازم تكون 'present' أو 'absent' أو null." }, 400);
+    }
+  }
+
+  const ok = await recordStatus(env, {
+    date,
+    participantId,
+    status,
+    updatedBy: 'web-admin',
+  });
+  if (!ok) {
+    return json(request, env, { error: 'المشارك مش موجود أو غير نشط.' }, 404);
+  }
+  return json(request, env, { ok: true, date, participantId, status });
+}
+
+async function handleWebhook(request, env) {
+  // من غير WEBHOOK_SECRET مضبوط في env نرفض: webhook مفتوح يعني أي حد يقدر
+  // يزوّر تحديثات باسم المالك.
+  const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+  if (!env.WEBHOOK_SECRET || !safeEqual(secret, env.WEBHOOK_SECRET)) {
+    return new Response('forbidden', { status: 403 });
+  }
+  let update;
+  try {
+    update = await request.json();
+  } catch {
+    return new Response('bad request', { status: 400 });
+  }
+  // نرد 200 دايمًا بعد التحقق عشان Telegram ما يعيدش الإرسال وينتج تسجيل مكرر؛
+  // الأخطاء الداخلية بتتسجل في لوج الـ Worker.
+  try {
+    await handleUpdate(update, env);
+  } catch (err) {
+    console.error('webhook error:', err);
+  }
+  return new Response('ok', { status: 200 });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (request.method === 'OPTIONS') {
+      const headers = corsHeaders(request, env);
+      if (!headers['Access-Control-Allow-Origin']) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 204, headers });
+    }
+
+    try {
+      if (request.method === 'GET' && url.pathname === '/') {
+        return json(request, env, { ok: true, service: 'fajr-board' });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/board') {
+        return await handleBoard(request, env, url);
+      }
+      if (request.method === 'POST' && url.pathname === '/api/record') {
+        return await handleRecord(request, env);
+      }
+      if (request.method === 'POST' && url.pathname === '/telegram/webhook') {
+        return await handleWebhook(request, env);
+      }
+      return json(request, env, { error: 'المسار مش موجود.' }, 404);
+    } catch (err) {
+      console.error('fetch error:', err);
+      return json(request, env, { error: 'حصل خطأ داخلي.' }, 500);
+    }
+  },
+
+  // cron كل ساعة (wrangler.toml) — منطق اختيار الساعة والاكتمال وعدم التكرار
+  // كله في reminders.js.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(
+      runReminders(env)
+        .then((result) => console.log('reminders:', JSON.stringify(result)))
+        .catch((err) => console.error('reminders error:', err)),
+    );
+  },
+};
