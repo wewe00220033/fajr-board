@@ -8,3 +8,5 @@ config.js
 !.env.example
 .wrangler/
 _site/
+.secrets*
+*.bak

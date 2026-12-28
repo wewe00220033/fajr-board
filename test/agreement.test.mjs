@@ -61,6 +61,10 @@ function contrastRatio(first, second) {
 
 test('حارس الخطة: كل بند اتفاق مربوط بدليل أو فجوة مفتوحة', () => {
   const agreementItems = [...agreement.matchAll(/^- \[[ x]\] (.+)$/gm)].map((match) => match[1].trim());
+  // حذف بند من الاتفاق والخريطة معًا كان بيعدّي لأن المقارنة اتساق داخلي
+  // بس (طفرة M1 وتدريب ذاتي 00:56): الجرد رتيب لا ينقص صامتًا، وأي حذف
+  // مقصود يمر بتعديل الحد ده صراحة مع سبب وقرار.
+  assert.ok(agreementItems.length >= 8, `بنود الاتفاق نقصت: ${agreementItems.length} < 8`);
   assert.deepEqual(
     coverage.items.map((item) => item.agreement),
     agreementItems,
@@ -187,6 +191,10 @@ test('الاتفاق: الكل حاضر واليوم اللي بعده وأقد�
   assert.match(appJs, /findNextMissingAfter\(state\.selected\)/);
   assert.match(appJs, /const oldest = findOldestMissing\(\);/);
   assert.match(appJs, /\.map\(\(p\) => \(\{ date: state\.selected, participantId: p\.id, status: 'present' \}\)\)/);
+  // قلب اتجاه prev/next كان بيعدّي: وجود الزرار وربطه مش دليل اتجاهه (طفرة M2)
+  assert.match(appJs, /\$\('prevDayBtn'\)\.addEventListener\('click', \(\) => selectDate\(addDays\(state\.selected, -1\)/);
+  assert.match(appJs, /\$\('nextDayBtn'\)\.addEventListener\('click', \(\) => selectDate\(addDays\(state\.selected, 1\)/);
+  assert.match(appJs, /\$\('todayBtn'\)\.addEventListener\('click', \(\) => selectDate\(state\.today/);
 });
 
 test('حارس الخطة: نسخة كاش الواجهة وروابط الأصول متطابقة', () => {
@@ -217,6 +225,13 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
   assert.match(pagesWorkflow, /if: github\.ref == 'refs\/heads\/main'/);
   const testJob = section(pagesWorkflow, '  test:', '  deploy:');
   assert.doesNotMatch(testJob, /pages: write|id-token: write/);
+  // تعطيل البوابة من باب الـtrigger: paths-ignore شاملة تخلي الـworkflow
+  // ما يشتغلش أصلًا وكل نصوص البوابة سليمة (طفرة M5)
+  assert.doesNotMatch(pagesWorkflow, /paths-ignore|branches-ignore|^\s+paths:/m);
+  assert.match(pagesWorkflow, /on:\n  push:\n    branches: \[main\]\n  pull_request:\n  workflow_dispatch:/);
+  // مجموعة تزامن واحدة لكل المراجع: تشغيل فرع تجريبي ممكن يبتلع نشر main
+  // المعلّق (مراجعة 00:56)؛ المجموعة لكل مرجع على حدة.
+  assert.match(pagesWorkflow, /group: pages-\$\{\{ github\.ref \}\}/);
 });
 
 test('حارس الخطة: توصيل التذكير والمصادقة مربوطين فعليًا مش دوال بس', () => {
@@ -226,6 +241,15 @@ test('حارس الخطة: توصيل التذكير والمصادقة مربو
   assert.match(workerIndex, /runReminders\(env\)/, 'scheduled مش بينادي runReminders');
   assert.match(workerIndex, /safeEqual\(viewToken, env\.VIEW_TOKEN\)/);
   assert.match(workerIndex, /safeEqual\(bearerToken\(request\), env\.ADMIN_TOKEN\)/);
+  // خطأ مضيف في ALLOWED_ORIGIN يكسر CORS فالواجهة تقع في التجريبي بصمت (طفرة M4)
+  assert.match(wranglerToml, /ALLOWED_ORIGIN = "https:\/\/wewe00220033\.github\.io"/);
+  assert.match(wranglerToml, /BOARD_URL = "https:\/\/wewe00220033\.github\.io\/fajr-board\/"/);
+  // بذرة قاعدة جديدة: تغيير base_streak كان بيعدّي لأن لا اختبار يقرأ schema (طفرة M3)
+  const schema = read('worker/schema.sql');
+  assert.match(schema, /\(1, 'سليم',\s+17, 1, 1\)/);
+  assert.match(schema, /\(2, 'أحمد',\s+15, 2, 1\)/);
+  assert.match(schema, /\(3, 'كارما', 15, 3, 1\)/);
+  assert.match(schema, /\('showTable',\s+'1'\)/);
 });
 
 test('حارس الخطة: نشر الـworker اليدوي مربوط بالاختبارات قبل wrangler', () => {
@@ -244,6 +268,10 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الخضراء من غير عدّ اللي اشتغل فعلًا مش دليل.
   const skipPattern = new RegExp('test' + '\\.(skip|todo)\\(');
   assert.doesNotMatch(allTestSources, skipPattern, 'تخطي اختبار قرار صريح بمهمة مفتوحة مش تعديل صامت');
+  // التخطي بخيارات الاختبار بيخرج بصفر والتعريف محسوب في الحد الأدنى
+  // (مراجعة 00:56 بتحقق فعلي)؛ النص ده نفسه لازم ما يطابقش النمط.
+  const skipOption = new RegExp('\\{\\s*(skip|todo)\\s*:\\s*true');
+  assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.ok(count >= 37, `عدد الاختبارات نقص: ${count} < 37`);
 });
@@ -300,7 +328,9 @@ test('حارس الخطة: سجل المهام سليم بنيويًا وأسر�
     assert.ok(task.title?.trim(), `مهمة ${task.id} بلا عنوان`);
     assert.ok(tasks.states.includes(task.state), `مهمة ${task.id} حالتها خارج القائمة: ${task.state}`);
   }
-  for (const pattern of ['.dev.vars', '.env', '.wrangler/', '_site/', 'config.js']) {
+  // .secrets.local موجود فعليًا في الجذر وكان خارج قائمة الفحص، ونسخ
+  // الأسرار الاحتياطية (.bak) لا تطابق أنماط الأصل (تدريب ذاتي 00:56)
+  for (const pattern of ['.dev.vars', '.env', '.env.*', '.secrets.local', '.secrets*', '*.bak', '.wrangler/', '_site/', 'config.js']) {
     assert.ok(
       gitignore.split('\n').some((line) => line.trim() === pattern),
       `${pattern} مش مستثنى في .gitignore فيمكن يتلقط في commit بالغلط`,

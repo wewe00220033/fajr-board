@@ -101,6 +101,13 @@ test('حارس الخطة: شكل رد اللوحة الناجح ثابت الح
   // إعادة تسمية records إلى rows كانت بتعدّي واللوحة تفضى بصمت (طفرة M2)
   assert.deepEqual(Object.keys(body).sort(), ['participants', 'records', 'serverDate', 'settings']);
   assert.deepEqual(Object.keys(body.participants[0]).sort(), ['baseStreak', 'id', 'name', 'sort']);
+  // قلب افتراضي showTable كان بيعدّي رغم إن settings الوهمية فارغة (طفرة M6)
+  assert.deepEqual(body.settings, {
+    title: 'مبادرة رجال الفجر',
+    showStreaks: true,
+    showTable: true,
+    showRecordCard: true,
+  });
   assert.match(body.serverDate, /^\d{4}-\d{2}-\d{2}$/);
 });
 
