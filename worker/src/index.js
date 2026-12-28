@@ -57,7 +57,7 @@ function corsHeaders(request, env) {
 function json(request, env, body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders(request, env) },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...corsHeaders(request, env) },
   });
 }
 
@@ -102,8 +102,12 @@ async function handleRecord(request, env) {
     return json(request, env, { error: 'participantId لازم يكون رقمًا صحيحًا.' }, 400);
   }
   // status: 'present' | 'absent' | null فقط (null = مسح/رجوع لـ ؟).
+  // غياب الحقل نفسه خطأ 400 مش مسح: طلب ناقص ما يمسحش تسجيل بالغلط.
+  if (!body || !('status' in body)) {
+    return json(request, env, { error: "status لازم تتبعت: 'present' أو 'absent' أو null للمسح." }, 400);
+  }
   let status = null;
-  if (body.status !== null && body.status !== undefined) {
+  if (body.status !== null) {
     status = normalizeStatus(body.status);
     if (status !== 'present' && status !== 'absent') {
       return json(request, env, { error: "status لازم تكون 'present' أو 'absent' أو null." }, 400);

@@ -201,10 +201,16 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
   assert.match(pagesWorkflow, /deploy:\n    needs: test/);
   // سطر واحد continue-on-error يلغي البوابة رغم needs: test
   assert.doesNotMatch(pagesWorkflow, /continue-on-error/);
+  // وif: false على خطوة اختبارات يلغيها بنفس الهدوء (تسرب مراجعة 23:56)
+  assert.doesNotMatch(pagesWorkflow, /if:\s*false/);
+  // غياب أسرار الإعداد ما ينشرش وضعًا تجريبيًا فوق الموقع الحي
+  assert.match(pagesWorkflow, /refusing to deploy demo mode/);
+  assert.match(pagesWorkflow, /test -f _site\/config\.js/);
 });
 
 test('حارس الخطة: توصيل التذكير والمصادقة مربوطين فعليًا مش دوال بس', () => {
-  assert.match(wranglerToml, /crons = \["[^"]+"\]/, 'cron التذكير اتفرّغ من wrangler.toml');
+  // شكل cron مضبوط بالحرف: أي cron سنوي/نادر يلغي التذكير اليومي ويعدّي regex عام
+  assert.match(wranglerToml, /crons = \["0 \* \* \* \*"\]/, 'cron التذكير لازم يفضل كل ساعة');
   assert.match(workerIndex, /async scheduled\(_event, env, ctx\)/);
   assert.match(workerIndex, /runReminders\(env\)/, 'scheduled مش بينادي runReminders');
   assert.match(workerIndex, /safeEqual\(viewToken, env\.VIEW_TOKEN\)/);
@@ -220,4 +226,34 @@ test('حارس الخطة: نشر الـworker اليدوي مربوط بالا�
   );
   assert.match(setupMd, /npm run deploy/);
   assert.doesNotMatch(setupMd, /^\s*wrangler deploy\s*$/m);
+});
+
+test('حارس الخطة: مفيش اختبار متخطي وعدد الاختبارات ما ينقصش', () => {
+  // جسم مليان assert بس متخطي بيعدّي أخضر (طفرة تدريب ذاتي 23:56):
+  // الخضراء من غير عدّ اللي اشتغل فعلًا مش دليل.
+  const skipPattern = new RegExp('test' + '\\.(skip|todo)\\(');
+  assert.doesNotMatch(allTestSources, skipPattern, 'تخطي اختبار قرار صريح بمهمة مفتوحة مش تعديل صامت');
+  const count = (allTestSources.match(/(^|\n)test\('/g) ?? []).length;
+  assert.ok(count >= 33, `عدد الاختبارات نقص: ${count} < 33`);
+});
+
+test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
+  // حذف زرار واحد (nextDayBtn) كان بيعدّي ويرمي TypeError يوقف ربط كل الأحداث
+  const ids = [...new Set([...appJs.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]))];
+  assert.ok(ids.length > 0);
+  for (const id of ids) {
+    assert.match(indexHtml, new RegExp(`id="${id}"`), `app.js بينده $('${id}') ومش موجود في index.html`);
+  }
+  // تغيير مسار في طرف واحد كان بيعدّي والطرفين خضر (طفرة /api/records)
+  const clientPaths = [...new Set([...appJs.matchAll(/state\.apiBase \+ '(\/api\/[^'?]+)/g)].map((m) => m[1]))];
+  const serverPaths = new Set([...workerIndex.matchAll(/url\.pathname === '([^']+)'/g)].map((m) => m[1]));
+  assert.ok(clientPaths.length >= 2, 'مسارات API في الواجهة اختفت');
+  for (const path of clientPaths) {
+    assert.ok(serverPaths.has(path), `الواجهة بتنده ${path} والخادم ما يعرفوش`);
+  }
+  // شروط دلالية كانت بتتقلب وتعدّي لأن النصوص المثبتة فضلت موجودة (طفرات 23:56)
+  assert.match(appJs, /\.filter\(\(p\) => statusOn\(state\.selected, p\.id\) !== 'present'\)/, 'فلتر الكل حاضر اتقلب');
+  assert.match(appJs, /if \(savedTheme\) document\.documentElement\.dataset\.theme = savedTheme;/, 'استرجاع الثيم المحفوظ اتعطّل');
+  assert.match(appJs, /else if \(status === 'absent'\) cell = el\('td', 'cell cell-absent', 'غائب #'\)/, 'فرع غائب في الجدول اتغيّر');
+  assert.doesNotMatch(appJs, /!status && date/, 'الناقص بيتحول غائب في العرض');
 });

@@ -29,3 +29,14 @@ test('حارس الخطة: اللوحة والتسجيل والويبهوك مر
   }), env);
   assert.equal(hook.status, 403);
 });
+
+test('حارس الخطة: غياب status خطأ مش مسح، وردود API من غير كاش', async () => {
+  const env2 = { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', WEBHOOK_SECRET: 's-test' };
+  const missing = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1 }),
+  }), env2);
+  assert.equal(missing.status, 400, 'طلب من غير status ما يمسحش التسجيل');
+  assert.equal(missing.headers.get('cache-control'), 'no-store');
+});

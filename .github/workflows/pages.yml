@@ -58,7 +58,9 @@ jobs:
               "$(printf '%s' "$FAJR_API_BASE" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
               "$(printf '%s' "$FAJR_VIEW_TOKEN" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
               > _site/config.js
-          elif [ -f config.js ]; then cp config.js _site/; fi
+          elif [ -f config.js ]; then cp config.js _site/;
+          else echo "::error::FAJR_API_BASE/FAJR_VIEW_TOKEN secrets missing — refusing to deploy demo mode over the live board"; exit 1; fi
+          test -f _site/config.js
         env:
           FAJR_API_BASE: ${{ secrets.FAJR_API_BASE }}
           FAJR_VIEW_TOKEN: ${{ secrets.FAJR_VIEW_TOKEN }}
