@@ -791,6 +791,14 @@ async function refresh(manual) {
 }
 
 async function init() {
+  /* دخول المشرف من رابط البوت الخاص: #admin=TOKEN يتحفظ في الجلسة ويتمسح من الرابط */
+  try {
+    const m = location.hash.match(/admin=([A-Za-z0-9_-]+)/);
+    if (m) {
+      sessionStorage.setItem(ADMIN_KEY, m[1]);
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  } catch (e) { /* تجاهل */ }
   wireEvents();
   registerServiceWorker();
 

@@ -227,6 +227,9 @@ function mainMenu(env, user) {
   }
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
+  if (env.BOARD_URL && env.ADMIN_TOKEN && canEdit(user)) {
+    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: env.BOARD_URL + '#admin=' + env.ADMIN_TOKEN }]);
+  }
   return inline(rows);
 }
 
