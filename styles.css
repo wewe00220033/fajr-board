@@ -4,13 +4,13 @@
 */
 
 :root {
-  --paper: #ffffff;
+  --paper: #f6f1e7;
   --ink: #111111;
   --ink-soft: #3f3f46;
   --muted: #5b5b63;
   --rule: #111111;
-  --rule-light: #d6d6d6;
-  --rule-faint: #ececec;
+  --rule-light: #d8cfbc;
+  --rule-faint: #e9e1cf;
 
   /* ألوان الحالات — ثابتة في كل حتة: شارات، خلايا الجدول، أزرار */
   --present-bg: #137333;        /* حاضر: أخضر ونص أبيض */
@@ -26,7 +26,7 @@
   --today-row: #fce7f3;         /* تظليل صف النهاردة: بينك فاتح جدًا */
   --upcoming-bg: #374151;       /* لسه جاي: أبيض على رمادي غامق */
   --upcoming-fg: #ffffff;
-  --provisional-bg: #ffffff;    /* ✓ مؤقت: أبيض بإطار أخضر منقط */
+  --provisional-bg: #f6f1e7;    /* ✓ مؤقت: أبيض بإطار أخضر منقط */
   --provisional-fg: #137333;
 }
 

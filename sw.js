@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v3';
+const CACHE = 'fajr-board-v4';
 const ASSETS = [
   './',
   'index.html',

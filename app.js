@@ -248,7 +248,7 @@ async function postRecord(date, participantId, status) {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + adminToken(),
     },
-    body: JSON.stringify({ date, participantId, status }),
+    body: JSON.stringify({ date, participantId: Number(participantId), status }),
   });
   if (!res.ok) {
     const err = new Error('الخادم رد بـ ' + res.status);
