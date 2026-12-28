@@ -27,8 +27,8 @@ crons = ["0 * * * *"]
 # BOARD_URL: رابط اللوحة اللي بيظهر في أزرار البوت (لازم https).
 # القيم الفاضية تحت مقصودة: المالك يملاها، ومفيش روابط مخترعة.
 [vars]
-ALLOWED_ORIGIN = ""
-BOARD_URL = ""
+ALLOWED_ORIGIN = "https://wewe00220033.github.io"
+BOARD_URL = "https://wewe00220033.github.io/fajr-board/"
 
 # ── الأسرار (من env فقط، ممنوع كتابتها هنا) ───────────────────────────────
 # تضبط مرة واحدة بـ:  wrangler secret put <NAME>
