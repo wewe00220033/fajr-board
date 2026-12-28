@@ -731,6 +731,19 @@ function wireEvents() {
     renderTable();
   });
 
+
+  /* المظهر: غامق افتراضيًا، والاختيار بيتحفظ على الجهاز */
+  const savedTheme = (() => { try { return localStorage.getItem('fajr-theme'); } catch (e) { return null; } })();
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  const themeBtn = $('themeBtn');
+  const paintThemeBtn = () => { themeBtn.textContent = document.documentElement.dataset.theme === 'dark' ? '☀ فاتح' : '🌙 غامق'; };
+  paintThemeBtn();
+  themeBtn.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('fajr-theme', next); } catch (e) { /* تجاهل */ }
+    paintThemeBtn();
+  });
   $('refreshBtn').addEventListener('click', () => refresh(true));
 
   $('resetDemoBtn').addEventListener('click', () => {

@@ -30,6 +30,25 @@
   --provisional-fg: #137333;
 }
 
+
+:root { color-scheme: light; }
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #14161a;
+  --ink: #f2f0ea;
+  --ink-soft: #d6d3cb;
+  --muted: #a8a49a;
+  --rule: #e8e4da;
+  --rule-light: #3a3d44;
+  --rule-faint: #26292f;
+  --today-row: #3a1226;
+  --provisional-bg: #14161a;
+  --provisional-fg: #4ade80;
+}
+html[data-theme="dark"] .message.error { background: #3a1616; }
+html[data-theme="dark"] .mode-banner.demo { background: #33300f; }
+html[data-theme="dark"] input, html[data-theme="dark"] select { background: #1d2026; color: var(--ink); }
+
 * { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; }
