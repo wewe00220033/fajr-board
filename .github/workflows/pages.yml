@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Agreement contract tests
+        run: node --test "test/*.test.mjs"
       - name: Worker tests (streaks + reminders)
         working-directory: worker
         run: node --test "test/*.test.mjs"
