@@ -22,7 +22,10 @@ const allTestSources = [
   read('test/agreement.test.mjs'),
   read('worker/test/reminders.test.mjs'),
   read('worker/test/streaks.test.mjs'),
+  read('worker/test/handlers.test.mjs'),
 ].join('\n');
+const workerIndex = read('worker/src/index.js');
+const wranglerToml = read('worker/wrangler.toml');
 
 function section(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -64,10 +67,13 @@ test('حارس الخطة: كل بند اتفاق مربوط بدليل أو ف�
     assert.ok(Array.isArray(item.evidence) && item.evidence.length > 0, `بند بلا دليل: ${item.agreement}`);
     for (const evidence of item.evidence) {
       if (evidence.kind === 'automated') {
-        assert.ok(
-          allTestSources.includes(`test('${evidence.test}'`),
-          `الدليل الآلي غير موجود فعليًا: ${evidence.test}`,
-        );
+        const at = allTestSources.indexOf(`test('${evidence.test}'`);
+        assert.notEqual(at, -1, `الدليل الآلي غير موجود فعليًا: ${evidence.test}`);
+        // وجود الاسم مش دليل: جسم الاختبار (لحد الاختبار اللي بعده) لازم فيه assert
+        // فعلي، وإلا تفريغ الاختبار يعدّي البوابة وهي خضراء (تسرب اتثبت بطفرة).
+        const next = allTestSources.indexOf("\ntest('", at + 1);
+        const body = allTestSources.slice(at, next === -1 ? undefined : next);
+        assert.match(body, /assert\./, `اختبار الدليل أجوف بلا assert: ${evidence.test}`);
       } else if (evidence.kind === 'live') {
         assert.ok(evidence.procedure?.trim(), `إجراء حي فارغ لبند: ${item.agreement}`);
       } else if (evidence.kind === 'gap') {
@@ -193,6 +199,16 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
   assert.match(pagesWorkflow, /name: Worker tests \(streaks \+ reminders\)/);
   assert.match(pagesWorkflow, /working-directory: worker/);
   assert.match(pagesWorkflow, /deploy:\n    needs: test/);
+  // سطر واحد continue-on-error يلغي البوابة رغم needs: test
+  assert.doesNotMatch(pagesWorkflow, /continue-on-error/);
+});
+
+test('حارس الخطة: توصيل التذكير والمصادقة مربوطين فعليًا مش دوال بس', () => {
+  assert.match(wranglerToml, /crons = \["[^"]+"\]/, 'cron التذكير اتفرّغ من wrangler.toml');
+  assert.match(workerIndex, /async scheduled\(_event, env, ctx\)/);
+  assert.match(workerIndex, /runReminders\(env\)/, 'scheduled مش بينادي runReminders');
+  assert.match(workerIndex, /safeEqual\(viewToken, env\.VIEW_TOKEN\)/);
+  assert.match(workerIndex, /safeEqual\(bearerToken\(request\), env\.ADMIN_TOKEN\)/);
 });
 
 test('حارس الخطة: نشر الـworker اليدوي مربوط بالاختبارات قبل wrangler', () => {
