@@ -369,7 +369,7 @@ function renderHeader() {
   const todayLine = $('todayLine');
   todayLine.textContent = '';
   todayLine.append('النهاردة ');
-  todayLine.appendChild(badge('today', 'النهاردة ☀'));
+  todayLine.appendChild(badge('today', '☀ النهاردة'));
   todayLine.append(' ' + formatDate(state.today));
 
   const banner = $('modeBanner');
@@ -422,11 +422,11 @@ function renderStreaks() {
 
 function dayBadges(date) {
   const wrap = el('span', '');
-  if (date === state.today) wrap.appendChild(badge('today', 'النهاردة ☀'));
-  if (date === state.selected) wrap.appendChild(badge('standing', 'واقف هنا ◎'));
+  if (date === state.today) wrap.appendChild(badge('today', '☀ النهاردة'));
+  if (date === state.selected) wrap.appendChild(badge('standing', '◎ واقف هنا'));
   if (date > state.today) wrap.appendChild(badge('upcoming', 'لسه جاي'));
   else if (isBeforeStart(date)) wrap.appendChild(badge('before', 'قبل أول سجل معروف'));
-  else if (isMissingDay(date)) wrap.appendChild(badge('missing', 'ناقص ؟'));
+  else if (isMissingDay(date)) wrap.appendChild(badge('missing', '⚠ ناقص ؟'));
   else if (isCompleteDay(date)) wrap.appendChild(badge('complete', 'مكتمل ✓'));
   return wrap;
 }
@@ -457,7 +457,7 @@ function renderRecord() {
     else if (status === 'absent') row.appendChild(badge('absent', 'غائب #'));
     else if (future) row.appendChild(badge('upcoming', 'لسه جاي'));
     else if (isBeforeStart(date)) row.appendChild(badge('before', 'قبل أول سجل معروف'));
-    else row.appendChild(badge('missing', 'ناقص ؟'));
+    else row.appendChild(badge('missing', '⚠ ناقص ؟'));
 
     if (admin) {
       const actions = el('span', 'record-actions');
@@ -571,7 +571,7 @@ function renderTable() {
     for (const p of state.participants) {
       const status = statusOn(date, p.id);
       let cell;
-      if (status === 'present') cell = el('td', 'cell cell-present', 'حاضر ✓');
+      if (status === 'present') { const n = streakAt(date, p); cell = el('td', 'cell cell-present', n === null ? '✓' : String(n)); cell.title = 'حاضر'; }
       else if (status === 'absent') cell = el('td', 'cell cell-absent', 'غائب #');
       else if (date > state.today) cell = el('td', 'cell cell-upcoming', 'لسه جاي');
       else if (isBeforeStart(date)) cell = el('td', 'cell cell-before', '—');
@@ -580,6 +580,15 @@ function renderTable() {
     }
     body.appendChild(tr);
   }
+}
+
+function streakAt(date, p) {
+  let run = 0; let cursor = date;
+  while (statusOn(cursor, p.id) === 'present') { run += 1; cursor = addDays(cursor, -1); }
+  const ks = knownStart();
+  if (ks && cursor < ks) return run + (p.baseStreak || 0);
+  if (statusOn(cursor, p.id) === 'absent') return run;
+  return null; // فجوة ناقصة: ✓ مؤقت من غير رقم نهائي
 }
 
 function renderAll() {
