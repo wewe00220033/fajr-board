@@ -16,6 +16,8 @@ const stylesCss = read('styles.css');
 const serviceWorker = read('sw.js');
 const botJs = read('worker/src/bot.js');
 const pagesWorkflow = read('.github/workflows/pages.yml');
+const workerPackage = JSON.parse(read('worker/package.json'));
+const setupMd = read('SETUP.md');
 const allTestSources = [
   read('test/agreement.test.mjs'),
   read('worker/test/reminders.test.mjs'),
@@ -191,4 +193,15 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
   assert.match(pagesWorkflow, /name: Worker tests \(streaks \+ reminders\)/);
   assert.match(pagesWorkflow, /working-directory: worker/);
   assert.match(pagesWorkflow, /deploy:\n    needs: test/);
+});
+
+test('حارس الخطة: نشر الـworker اليدوي مربوط بالاختبارات قبل wrangler', () => {
+  // بوابة Pages في CI ما بتحميش نشر الـworker اليدوي؛ لازم أمر النشر نفسه
+  // يشغّل الاختبارات الأول ويقف عند أي فشل قبل ما يوصل لـwrangler.
+  assert.equal(
+    workerPackage.scripts.deploy,
+    'node --test "test/*.test.mjs" && node --test "../test/*.test.mjs" && wrangler deploy',
+  );
+  assert.match(setupMd, /npm run deploy/);
+  assert.doesNotMatch(setupMd, /^\s*wrangler deploy\s*$/m);
 });

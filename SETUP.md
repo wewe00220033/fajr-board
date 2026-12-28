@@ -93,10 +93,12 @@
    خطوة GitHub Pages (خطوة 4)؛ لو نشرت الـ Worker قبلها، ارجع حدّثهما
    بنفس الأوامر بعد ما تعرف رابط الصفحة، ثم أعد النشر.
 
-2. انشر الـ Worker:
+2. انشر الـ Worker (من مجلد `worker/`؛ الأمر ده بيشغّل اختبارات
+   الـworker والاتفاق الأول، والنشر بيقف لو أي اختبار وقع — ما تستخدمش
+   `wrangler deploy` مباشرة عشان ما تتخطاش البوابة):
 
    ```bash
-   wrangler deploy
+   npm run deploy
    ```
 
    احفظ رابط الـ Worker اللي هيظهر — هتحتاجه في `config.js` والـ webhook.
@@ -124,7 +126,7 @@
 2. من إعدادات المستودع: **Settings → Pages**، واختر المصدر
    **GitHub Actions** (الـ workflow جاهز في `.github/workflows/pages.yml`)، واحفظ. هيظهر لك رابط اللوحة — ده `BOARD_URL`،
    وأصله (الدومين) هو `ALLOWED_ORIGIN`. حدّث السرّين في الـ Worker
-   وأعد `wrangler deploy` لو كنت نشرته قبل ما تعرف الرابط.
+   وأعد `npm run deploy` من مجلد `worker/` لو كنت نشرته قبل ما تعرف الرابط.
 3. في المستودع: **Settings → Secrets and variables → Actions** وضيف
    سرّين: `FAJR_API_BASE` (رابط الـ Worker) و`FAJR_VIEW_TOKEN`
    (نفس `VIEW_TOKEN`). الـ workflow بيولّد `config.js` وقت النشر من
