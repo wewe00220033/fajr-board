@@ -40,8 +40,9 @@ const STATUS_ALIASES = new Map([
  * الفاضي هنا معناه «فجوة» (مفيش تسجيل) وبيتعامل معاه الحساب كـ ؟ مؤقت.
  */
 export function normalizeStatus(value) {
-  if (value === null || value === undefined) return null;
-  const key = String(value).trim().toLowerCase();
+  // نصوص فقط: قيمة ملفوفة (['present']) كانت تعدّي كحالة صريحة (مراجعة 14:26)
+  if (typeof value !== 'string') return null;
+  const key = value.trim().toLowerCase();
   if (!key) return null;
   return STATUS_ALIASES.get(key) ?? null;
 }

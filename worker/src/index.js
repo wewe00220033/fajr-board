@@ -67,6 +67,11 @@ function bearerToken(request) {
 }
 
 async function handleBoard(request, env, url) {
+  // بارامتر أمني مكرر غموض عقد: الأول-يكسب كان قرار مكتبة تحليل لا قرارنا،
+  // ونفس الرابط ينجح أو يفشل بترتيب البارامترات (تدريب 14:26).
+  if (url.searchParams.getAll('view').length > 1) {
+    return json(request, env, { error: 'بارامتر المشاهدة مكرر.' }, 400);
+  }
   const viewToken = url.searchParams.get('view');
   const authorized =
     safeEqual(viewToken, env.VIEW_TOKEN) || safeEqual(bearerToken(request), env.ADMIN_TOKEN);

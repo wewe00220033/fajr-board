@@ -459,7 +459,10 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   if (!fromId || !chatId) return { handled: false, reason: 'no-sender' };
   // البوت خاص: قائمة المشرف فيها رابط #admin= بالتوكن، فأي محادثة جماعية
   // جمهورها أوسع من المرسل وتسريبها لكل الأعضاء (تدريب 10:56).
-  if (message.chat.type && message.chat.type !== 'private') {
+  // غياب type نفسه رفض: السماح لازم يثبت إنه خاص، مش غياب دليل الجماعية
+  // (تدريب 14:26: رابط المشرف خرج لمحادثة بلا type). callback بلا رسالة
+  // أصلًا ما يوصلش هنا لأن chatId فاضي فوق.
+  if (message.chat.type !== 'private') {
     // زر قديم في مجموعة: رد فارغ يوقف مؤشر التحميل من غير أي محتوى
     // أو أسرار، فالصمت يبان قرارًا لا تعليقًا (مراجعة 11:56)
     if (callback) {
@@ -509,7 +512,8 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const date = args[0] === 'today' ? cairoNowParts().date : args[0];
-        if (!isValidDateString(date)) {
+        // شاشة تسجيل ليوم مستقبلي تعد بأزرار ترفض عند الضغط (مراجعة 14:26)
+        if (!isValidDateString(date) || date > cairoNowParts().date) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }

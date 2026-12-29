@@ -296,9 +296,14 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // (مراجعة 00:56 بتحقق فعلي)؛ النص ده نفسه لازم ما يطابقش النمط.
   const skipOption = new RegExp('\\{\\s*(skip|todo)\\s*:\\s*true');
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
+  // only يُسكت بقية ملفه وعدّ التعريفات ثابت (مراجعة 14:26)
+  const onlyPattern = new RegExp('(?:test|describe|it)' + '\\s*\\.\\s*only\\s*\\(');
+  assert.doesNotMatch(allTestSources, onlyPattern, 'only ممنوع: بيخفي بقية اختبارات ملفه');
+  const onlyOption = new RegExp('\\{\\s*only' + '\\s*:\\s*true');
+  assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 146, `عدد الاختبارات نقص: ${count} < 146`);
+  assert.ok(count >= 150, `عدد الاختبارات نقص: ${count} < 150`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -690,8 +695,13 @@ test('حارس الخطة: جلب اللوحة يرمّز توكن المشاه�
 test('حارس الخطة: لا مصارف DOM خطرة في الواجهة المنشورة', () => {
   // بحث 07:56: CSP طبقة ثانية؛ refactor لقالب innerHTML يحوّل اسمًا
   // مخزّنًا في D1 لـstored XSS في متصفح المشرف بلا أي بوابة توقّعه.
-  assert.doesNotMatch(appJs, /\b(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|document\.write|eval)\b|\bFunction\s*\(/,
+  assert.doesNotMatch(appJs, /\b(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|document\.write|eval|createContextualFragment)\b|\bFunction\s*\(/,
     'مصرف DOM خطر ظهر في app.js؛ العرض بـtextContent/createElement فقط');
+  // مؤقت بنص وتنقل من قيمة مخزنة مصرفان بنفس الأثر (مراجعة 14:26)
+  assert.doesNotMatch(appJs, /\bset(?:Timeout|Interval)\s*\(\s*['"`]/,
+    'مؤقت بنص في app.js: كود من نص');
+  assert.doesNotMatch(appJs, /\blocation\s*\.\s*(?:href\s*=|assign\s*\(|replace\s*\()/,
+    'تنقل location من قيمة في app.js');
 });
 
 test('حارس الخطة: معرّفات عناصر index.html فريدة', () => {
@@ -808,7 +818,7 @@ test('حارس الخطة: جرد workflows كله ملف واحد مراجع', 
 test('حارس الخطة: متغيرات ألوان الحالات معرّفة مرة واحدة بس', () => {
   // مراجعة 08:26: إعادة تعريف لاحقة في cascade تقلب اللون واختبار أول
   // ظهور يفضل أخضر.
-  for (const name of ['--present-bg', '--absent-bg', '--missing-bg']) {
+  for (const name of ['--present-bg', '--present-fg', '--absent-bg', '--absent-fg', '--missing-bg', '--missing-fg', '--standing-bg', '--standing-fg', '--today-bg', '--today-fg', '--upcoming-bg', '--upcoming-fg']) {
     const defs = stylesCss.match(new RegExp(`${name}\\s*:`, 'g')) ?? [];
     assert.equal(defs.length, 1, `${name} معرّف ${defs.length} مرة؛ تجاوز cascade ممكن`);
   }
@@ -1244,7 +1254,34 @@ test('حارس الخطة: لا تصادم مسارات بحالة الأحرف 
     seen.set(key, f);
   }
   assert.deepEqual(collisions, [], `مسارات متصادمة بحالة الأحرف: ${collisions.join(', ')}`);
-  const egress = new RegExp('(?<![\\w.])fetch' + '\\s*\\(\\s*[\'"]https?://(?!localhost|127\\.)');
+  const egress = new RegExp('(?<![\\w.])fetch' + '\\s*\\(\\s*[\'"`]https?://(?!localhost|127\\.)');
   assert.doesNotMatch(allTestSources, egress,
     'اختبار بينده شبكة حقيقية: العزل فرض مش اتفاق');
+  // backtick ووحدات شبكة Node كانت أبواب خلفية لنفس الخروج (مراجعة 14:26)
+  const nodeNet = new RegExp('(?:https?|net|dns|tls)' + '\\.(?:get|request|connect|lookup)\\s*\\(');
+  assert.doesNotMatch(allTestSources, nodeNet, 'اختبار بيفتح شبكة بوحدة Node');
+});
+
+test('حارس الخطة: بنية وظيفة اختبار CI وتهريب أسرار config وسقف صفوف الجدول', () => {
+  // مراجعة 14:26: working-directory على خطوة الاتفاق أو ref: main في
+  // checkout أو if تعبيري كانوا يعدّوا وCI تختبر غير المقصود أو لا تختبر.
+  const testJob = section(pagesWorkflow, '  test:', '  deploy:');
+  assert.doesNotMatch(testJob, /^\s+if:/m, 'if داخل وظيفة الاختبار يعطّل خطواتها بصمت');
+  assert.doesNotMatch(testJob, /^\s+ref:/m, 'checkout وظيفة الاختبار مثبت على مرجع غير كود التشغيلة');
+  assert.equal((testJob.match(/working-directory:/g) ?? []).length, 1,
+    'working-directory واحدة بس في وظيفة الاختبار (خطوة worker)');
+  const agreementStep = section(testJob, 'name: Agreement contract tests', 'name: Worker tests');
+  assert.doesNotMatch(agreementStep, /working-directory/,
+    'خطوة اختبارات الاتفاق لازم تشتغل من جذر الريبو');
+  // طفرة 14:26: حقن الأسرار خامًا في config.js عدّى؛ التهريب JSON مرتين بالضبط
+  assert.equal((pagesWorkflow.match(/json\.dumps\(sys\.stdin\.read\(\)\)/g) ?? []).length, 2,
+    'تهريب JSON لأسرار config.js نقص عن مرتين');
+  // طفرة 14:26: قصّ سقف صفوف الجدول لـ60 عدّى؛ السقف ما ينزلش عن 2000
+  const cap = Number(appJs.match(/rows < (\d+)/)?.[1]);
+  assert.ok(cap >= 2000, `سقف صفوف الجدول ${cap} يقصّ السجل بصمت`);
+  // مراجعة 14:26: تركيز الحالة المضغوطة وقاعدة شارة السلسلة الميتة
+  assert.match(stylesCss, /\.btn\[aria-pressed="true"\]:focus-visible/,
+    'حلقة تركيز الزر المضغوط اختفت');
+  assert.doesNotMatch(stylesCss, /\.streak-detail \.badge|dark"\] select/,
+    'قاعدة CSS ميتة رجعت');
 });

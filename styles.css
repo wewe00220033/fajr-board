@@ -48,7 +48,7 @@ html[data-theme="dark"] {
 html[data-theme="dark"] .message.error { background: #3a1616; }
 html[data-theme="dark"] .admin-state.on { color: #4ade80; }
 html[data-theme="dark"] .mode-banner.demo { background: #33300f; }
-html[data-theme="dark"] input, html[data-theme="dark"] select { background: #1d2026; color: var(--ink); }
+html[data-theme="dark"] input { background: #1d2026; color: var(--ink); }
 
 * { box-sizing: border-box; }
 
@@ -189,7 +189,7 @@ h2 {
 }
 .streak-unit { color: var(--ink-soft); }
 .streak-detail { flex-basis: 100%; font-size: 0.93rem; color: var(--ink-soft); }
-.streak-detail .badge { margin-inline-end: 6px; }
+.streak-row .badge { margin-inline-end: 6px; }
 
 /* ---------- شارات الحالات ---------- */
 
@@ -249,6 +249,8 @@ input:focus-visible,
 .btn-clear { border-width: 1px; font-weight: 600; color: var(--ink-soft); }
 
 .btn[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; }
+/* تركيز على الحالة المضغوطة نفسها لازم يبان فوق إطار الضغط (مراجعة 14:26) */
+.btn[aria-pressed="true"]:focus-visible { outline: 3px solid var(--standing-bg); outline-offset: 3px; }
 
 /* ---------- اليوم المختار ---------- */
 
