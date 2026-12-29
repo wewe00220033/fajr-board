@@ -990,3 +990,40 @@ test('حارس الخطة: أوامر البوت ترفض وسائط زائدة 
   assert.equal(sent.length, 1);
   assert.doesNotMatch(sent[0].text, /سجّل|حاضر/, '/today بوسيط فتح شاشة تسجيل');
 });
+
+test('حارس الخطة: بداية النهاردة وحد اسم 64 ومسافة أصل CORS', async () => {
+  // طفرات 12:26 التسربت: startDate<today تجاهل بداية النهاردة،
+  // واسم 64 بالضبط اترفض بـ>=، وحذف trim من ALLOWED_ORIGIN عدّى.
+  const { handleUpdate } = await import('../src/bot.js');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+  const fake = fakeDb({ settingsRows: [{ key: 'start_date', value: today }] });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await handleUpdate({ callback_query: { id: 'cb-old', from: { id: 999 },
+    data: 'set:2020-01-01:1:absent', message: { message_id: 8, chat: { id: 999 } } } }, envBot, fetchFn);
+  sent.length = 0;
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/board' } }, envBot, fetchFn);
+  assert.match(sent[0].text, /سليم:[^\n]*السلسلة: 18/, 'بداية النهاردة اتجاهلت وحُسب غياب قديم');
+
+  const before = fake.writes.filter((w) => w.sql.includes('telegram_users')).length;
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: `/adduser 555002 ${'أ'.repeat(64)} viewer` } }, envBot, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, before + 1,
+    'اسم 64 حرفًا اترفض');
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: `/adduser 555003 ${'أ'.repeat(65)} viewer` } }, envBot, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, before + 1,
+    'اسم 65 حرفًا اتقبل');
+
+  const cors = await worker.fetch(new Request('https://x.test/api/board?view=v-test', {
+    headers: { Origin: 'https://example.pages.dev' },
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', ALLOWED_ORIGIN: ' https://example.pages.dev ', DB: fake.DB });
+  assert.equal(cors.headers.get('access-control-allow-origin'), 'https://example.pages.dev',
+    'مسافة حول ALLOWED_ORIGIN عطّلت CORS');
+});

@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 138, `عدد الاختبارات نقص: ${count} < 138`);
+  assert.ok(count >= 139, `عدد الاختبارات نقص: ${count} < 139`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -861,8 +861,13 @@ test('حارس الخطة: رفض 401 عند التسجيل يمسح توكن ا
   // ووضع المشرف شغال وكل تسجيل يفشل؛ فحص المسح القديم كان مقيدًا
   // بمعالج زر المشرف بس.
   const rec = section(appJs, 'async function recordMany', '/* ================= أحداث الواجهة');
-  assert.match(rec, /err\.status === 401 \|\| err\.status === 403/,
+  // تدريب 12:26: 403 حظر شبكة مسح توكنًا سليمًا؛ المسح لـ401 وحده.
+  assert.match(rec, /if \(err\.status === 401\) \{/,
     'فرع رفض التوكن عند التسجيل اتغيّر');
+  assert.doesNotMatch(rec, /401 \|\| err\.status === 403/,
+    '403 رجع يمسح توكن المشرف');
+  assert.match(rec, /else if \(err\.status === 403\)/,
+    'فرع 403 المحايد غائب');
   assert.match(rec, /localStorage\.removeItem\(ADMIN_KEY\); sessionStorage\.removeItem\(ADMIN_KEY\)/,
     'رفض التوكن ما بيمسحوش من المخزنين');
 });

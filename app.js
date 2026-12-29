@@ -665,9 +665,13 @@ async function recordMany(entries) {
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
     showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
   } catch (err) {
-    if (err.status === 401 || err.status === 403) {
+    if (err.status === 401) {
+      // 401 وحده دليل رفض التوكن؛ 403 قد يكون حظر شبكة/WAF فلا نمسح
+      // توكنًا قد يكون سليمًا (تدريب 12:26).
       try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
-      showMessage('الخادم رفض توكن المشرف (' + err.status + ') — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
+      showMessage('الخادم رفض توكن المشرف (401) — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
+    } else if (err.status === 403) {
+      showMessage('الطلب اترفض (403) — ممكن حظر شبكة أو وسيط؛ توكن المشرف لسه محفوظ، جرّب تاني من شبكة تانية.', 'error');
     } else {
       showMessage('التسجيل ما وصلش للخادم (' + err.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
     }
