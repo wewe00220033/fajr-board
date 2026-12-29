@@ -591,3 +591,19 @@ test('حارس الخطة: Bearer بلا مسافة مرفوض وخطأ webhook 
   assert.equal(hook.status, 200, 'خطأ webhook الداخلي رجّع غير 200 فـTelegram هيعيد الإرسال');
   assert.equal(await hook.text(), 'ok');
 });
+
+test('حارس الخطة: ردود API نوع محتواها JSON بترميز utf-8', async () => {
+  // تغيير content-type لـtext/plain في json() عدّى 67/67 (طفرة 06:56)
+  const unauthorized = await worker.fetch(new Request('https://x.test/api/board'), env);
+  assert.equal(unauthorized.status, 401);
+  assert.match(unauthorized.headers.get('content-type') ?? '',
+    /^application\/json;\s*charset=utf-8$/, 'رد 401 نوع محتواه مش JSON');
+  const badRequest = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1 }),
+  }), { ...env, DB: fakeDb().DB });
+  assert.equal(badRequest.status, 400);
+  assert.match(badRequest.headers.get('content-type') ?? '',
+    /^application\/json;\s*charset=utf-8$/, 'رد 400 نوع محتواه مش JSON');
+});

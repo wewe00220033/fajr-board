@@ -259,3 +259,27 @@ test('حارس الخطة: إزاحتا الصباحي والمسائي مستق
   assert.deepEqual(recipients.sort((a, b) => a - b), [111, 999],
     'المالك صاحب صف admin وصله التذكير مرتين');
 });
+
+test('حارس الخطة: فشل تذكير جزئي يبقي الحجز فلا يتكرر للي وصله', async () => {
+  // قلب delivered === 0 لـfailures.length > 0 عدّى 67/67 (طفرة 06:56):
+  // فك الحجز عند فشل واحد يعيد الإرسال للي وصله فعلًا في نفس النافذة
+  const { DB, writes } = reminderDb([
+    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+  ]);
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const partialFetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.chat_id === 111) throw new Error('blocked');
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), partialFetch);
+  assert.equal(result.sent, true);
+  assert.equal(result.delivered, 1, 'التوصيل الجزئي ما اتحسبش واحد');
+  assert.equal(result.failures.length, 1);
+  assert.ok(
+    !writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
+    'حجز التذكير اتفك رغم وصوله لواحد فهيتكرر له',
+  );
+});

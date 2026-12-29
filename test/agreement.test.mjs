@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 67, `عدد الاختبارات نقص: ${count} < 67`);
+  assert.ok(count >= 71, `عدد الاختبارات نقص: ${count} < 71`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,13 +562,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 191, `عدد المهام نقص: ${tasks.tasks.length} < 191`);
-  assert.ok(Math.max(...ids) >= 191, 'أعلى رقم مهمة نقص عن 191: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 205, `عدد المهام نقص: ${tasks.tasks.length} < 205`);
+  assert.ok(Math.max(...ids) >= 205, 'أعلى رقم مهمة نقص عن 205: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 82, `قواعد مرآة الحارس نقصت: ${rules.length} < 82`);
+  assert.ok(rules.length >= 88, `قواعد مرآة الحارس نقصت: ${rules.length} < 88`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -588,4 +588,44 @@ test('حارس الخطة: مؤشر تركيز مرئي وطرق CORS بالضب
   for (const name of agreementTests) {
     assert.ok(referenced.has(name), `اختبار اتفاق يتيم بلا بند في الخريطة: ${name}`);
   }
+});
+
+test('حارس الخطة: نسخة Node في CI مثبتة ومهلة جلب اللوحة مربوطة بالإشارة', () => {
+  // تخفيض node-version لـ18 وحذف signal من fetchBoardData عدّوا 67/67
+  // (طفرتا 06:56): بيئة البوابة ومهلة الإلغاء بلا تثبيت
+  assert.match(pagesWorkflow, /node-version:\s*22\b/, 'نسخة Node في CI اتخفضت عن 22');
+  const fetchSection = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
+  assert.match(fetchSection, /new AbortController\(\)/, 'مهلة جلب اللوحة بلا AbortController');
+  assert.match(fetchSection, /signal:\s*controller\.signal/, 'إشارة الإلغاء مش مربوطة بطلب اللوحة فالمؤقت بلا أثر');
+  assert.match(fetchSection, /clearTimeout\(timer\)/, 'مؤقت مهلة اللوحة ما بيتنضفش');
+});
+
+test('حارس الخطة: تفعيل SW يسيطر على الصفحات المفتوحة بـclients.claim', async () => {
+  // استبدال clients.claim بـPromise.resolve عدّى 67/67 (طفرة 06:56):
+  // الصفحات المفتوحة تفضل بره سيطرة النسخة الجديدة لحد إعادة تحميل
+  const handlers = {};
+  let claimed = 0;
+  const sandbox = {
+    URL, console,
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+    caches: {
+      open: async () => ({ put: async () => {}, addAll: async () => {} }),
+      match: async () => undefined,
+      keys: async () => [],
+      delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    location: { origin: 'https://wewe00220033.github.io' },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {},
+    clients: { claim: async () => { claimed += 1; } },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  assert.equal(typeof handlers.activate, 'function', 'معالج activate في SW مش مربوط');
+  let waited;
+  handlers.activate({ waitUntil: (p) => { waited = p; } });
+  await waited;
+  assert.equal(claimed, 1, 'clients.claim ما اتندهتش في التفعيل فالنسخة الجديدة ما سيطرتش');
 });
