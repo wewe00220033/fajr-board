@@ -493,3 +493,55 @@ test('حارس الخطة: أنواع ملفوفة وparticipantId صفر مرف
   assert.equal(fake.writes.length, writesBefore, 'طلب مرفوض كتب في القاعدة');
   assert.equal(isValidDateString(['2026-12-28']), false);
 });
+
+test('حارس الخطة: حذف مستخدم البوت يربط المستهدف وحمولات edit/answer بالضبط', async () => {
+  // bind(fromId) بدل targetId كان بيخلي المالك يحذف نفسه أخضر، وحمولات
+  // editMessageText/answerCallbackQuery ما كانتش مختبرة (طفرة ومراجعة 04:56)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  await handleUpdate({ callback_query: { id: 'cb-menu', from: { id: 999 }, data: 'menu',
+    message: { message_id: 42, chat: { id: 999 } } } }, envBot, fetchFn);
+  const answer = calls.find((c) => c.url.endsWith('/answerCallbackQuery'));
+  assert.equal(answer?.body.callback_query_id, 'cb-menu', 'answerCallbackQuery بمعرّف غلط');
+  const edit = calls.find((c) => c.url.endsWith('/editMessageText'));
+  assert.equal(edit?.body.chat_id, 999);
+  assert.equal(edit?.body.message_id, 42, 'editMessageText بيعدّل رسالة غير المضغوطة');
+  await handleUpdate({ callback_query: { id: 'cb-del', from: { id: 999 }, data: 'udel2:555',
+    message: { message_id: 43, chat: { id: 999 } } } }, envBot, fetchFn);
+  const del = fake.writes.find((w) => w.sql.startsWith('DELETE FROM telegram_users'));
+  assert.deepEqual(del?.args, [555], 'حذف مستخدم البوت ربط رقمًا غير المستهدف');
+});
+
+test('حارس الخطة: قائمة فارغة تشرح السبب ورابط المشرف يرمّز التوكن كاملًا', async () => {
+  // مستخدم بلا صلاحيات كان بياخد «اختار من القائمة» فوق قائمة فارغة،
+  // وتوكن base64 كان بيتقطع في رابط المشرف (مراجعة وتدريب 04:56)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await handleUpdate({ message: { from: { id: 666 }, chat: { id: 666 }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.match(sent.at(-1)?.text ?? '', /صلاحياتك في البوت موقوفة/,
+    'القائمة الفارغة ما شرحتش سببها');
+  const token = 'Ab3+Cd/Ef=Gh';
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999 }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
+      BOARD_URL: 'https://example.test/board/', ADMIN_TOKEN: token }, fetchFn);
+  const rows = sent.at(-1)?.reply_markup?.inline_keyboard ?? [];
+  const adminUrl = rows.flat().find((b) => String(b.url ?? '').includes('#admin='))?.url ?? '';
+  assert.equal(decodeURIComponent(adminUrl.split('#admin=')[1] ?? ''), token,
+    'توكن المشرف ما وصلش كاملًا في رابط البوت');
+});

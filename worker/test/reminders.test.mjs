@@ -208,3 +208,35 @@ test('حارس الخطة: فشل التذكير للجميع يفك الحجز 
     'حجز التذكير ما اتفكش بعد فشل الإرسال للجميع',
   );
 });
+
+test('حارس الخطة: ساعات التذكير تغطي النافذتين كاملتين وزر التذكير مربوط بالتاريخ', async () => {
+  // حذف +1 من span كان بيخلي 11 و23 ما يتختاروش أبدًا أخضر، وcallback
+  // زر التذكير ما كانش مختبرًا (طفرة ومراجعة 04:56)
+  const mornings = new Set();
+  const evenings = new Set();
+  for (let i = 0; i < 365; i++) {
+    const d = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+    const t = reminderTimesForDate(d);
+    mornings.add(t.morning.hour);
+    evenings.add(t.evening.hour);
+  }
+  assert.deepEqual([...mornings].sort((a, b) => a - b), [9, 10, 11]);
+  assert.deepEqual([...evenings].sort((a, b) => a - b), [21, 22, 23]);
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  // 09:00 UTC شتاءً = 11:00 القاهرة: آخر ساعة صباحية، والتسجيل ناقص
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.sent, true);
+  const callbacks = (sent[0]?.reply_markup?.inline_keyboard ?? []).flat()
+    .map((b) => b.callback_data).filter(Boolean);
+  assert.ok(callbacks.includes('all:2026-12-29'), `زر الكل حاضر مش مربوط بالتاريخ: ${callbacks}`);
+  assert.ok(callbacks.includes('rec:2026-12-29'), `زر التسجيل مش مربوط بالتاريخ: ${callbacks}`);
+});

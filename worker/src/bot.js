@@ -230,9 +230,17 @@ function mainMenu(env, user) {
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
   if (env.BOARD_URL && env.ADMIN_TOKEN && canEdit(user)) {
-    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: env.BOARD_URL + '#admin=' + env.ADMIN_TOKEN }]);
+    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: env.BOARD_URL + '#admin=' + encodeURIComponent(env.ADMIN_TOKEN) }]);
   }
   return inline(rows);
+}
+
+// مستخدم نشط بلا أي صلاحية كانت قائمته فارغة والنص يقول «اختار من
+// القائمة» فيظن البوت مكسورًا (مراجعة 04:56): السبب يظهر صريحًا.
+function menuText(env, user, greeting) {
+  return mainMenu(env, user).inline_keyboard.length === 0
+    ? 'صلاحياتك في البوت موقوفة حاليًا — كلّم المالك لو ده مش مقصود.'
+    : greeting;
 }
 
 async function boardText(env, user) {
@@ -469,7 +477,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
 
       if (action === 'menu') {
         await answerCallback();
-        await reply(env, ctx, '🕌 مبادرة رجال الفجر\nاختار من القائمة:', mainMenu(env, user), fetchFn);
+        await reply(env, ctx, menuText(env, user, '🕌 مبادرة رجال الفجر\nاختار من القائمة:'), mainMenu(env, user), fetchFn);
       } else if (action === 'board') {
         if (!canView(user)) {
           await answerCallback('مش مسموح لك تشوف اللوحة.');
@@ -627,7 +635,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
       await sendMessage(
         env,
         chatId,
-        `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`,
+        menuText(env, user, `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`),
         mainMenu(env, user),
         fetchFn,
       );
@@ -676,7 +684,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn);
       }
     } else {
-      await sendMessage(env, chatId, 'اختار من القائمة:', mainMenu(env, user), fetchFn);
+      await sendMessage(env, chatId, menuText(env, user, 'اختار من القائمة:'), mainMenu(env, user), fetchFn);
     }
     return { handled: true, action: 'message' };
   } catch (err) {

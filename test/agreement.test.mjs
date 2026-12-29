@@ -29,6 +29,18 @@ const allTestSources = ['test', 'worker/test']
       .map((name) => read(`${dir}/${name}`)),
   )
   .join('\n');
+// جرد الحارس أوسع من نمط المشغّل: ملف *.spec أو متداخل كان بيختفي من
+// CI ومن الحارس معًا بنفس العمى (تدريب ذاتي 04:56).
+function walkTestFiles(dir) {
+  return readdirSync(new URL(`${dir}/`, root), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walkTestFiles(`${dir}/${e.name}`) : [`${dir}/${e.name}`],
+  );
+}
+const strayTestFiles = ['test', 'worker/test']
+  .flatMap(walkTestFiles)
+  .filter((f) => /\.(test|spec)\.[cm]?[jt]s$/.test(f))
+  .filter((f) => !/^(test|worker\/test)\/[^/]+\.test\.mjs$/.test(f));
+const schemaSql = read('worker/schema.sql');
 const gitignore = read('.gitignore');
 const workerIndex = read('worker/src/index.js');
 const wranglerToml = read('worker/wrangler.toml');
@@ -284,7 +296,8 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   const skipOption = new RegExp('\\{\\s*(skip|todo)\\s*:\\s*true');
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
-  assert.ok(count >= 46, `عدد الاختبارات نقص: ${count} < 46`);
+  assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
+  assert.ok(count >= 61, `عدد الاختبارات نقص: ${count} < 61`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -483,4 +496,51 @@ test('حارس الخطة: theme-color يتبع الثيم المختار مش �
   assert.match(paint, /#14161a/, 'لون الشريط الغامق مش من خلفية الثيم الغامق');
   assert.match(paint, /#f6f1e7/, 'لون الشريط الفاتح مش من خلفية الثيم الفاتح');
   assert.equal(cssVariable('paper'), '#f6f1e7');
+});
+
+test('حارس الخطة: مسار رفع Pages وقيم slot وترميز توكن رابط البوت', () => {
+  // path: . بدل _site كان بينشر الريبو كله ويوقع الموقع تجريبيًا،
+  // وslot='night' بدل evening كان بيخلي حجز التذكير المسائي يتجاهل
+  // بصمت في قاعدة جديدة (طفرتا 04:56)
+  assert.match(pagesWorkflow, /upload-pages-artifact@v3\s*\n\s+with:\s*\n\s+path: _site\s*$/m,
+    'رفع Pages مش مقيد بمجلد _site المجهّز');
+  assert.match(schemaSql, /CHECK \(slot IN \('morning', 'evening'\)\)/,
+    'قيم slot في المخطط مش morning/evening بالحرف');
+  // توكن base64 فيه +/= كان بيتقطع في رابط البوت ويتخزن ناقصًا (تدريب 04:56)
+  assert.match(botJs, /'#admin=' \+ encodeURIComponent\(env\.ADMIN_TOKEN\)/,
+    'البوت بيلصق توكن المشرف خامًا في الرابط');
+  assert.match(appJs, /decodeURIComponent\(token\)/, 'الواجهة ما بتفكش ترميز توكن الرابط');
+  assert.doesNotMatch(appJs, /admin=\(\[A-Za-z0-9_-\]\+\)/,
+    'regex التقاط التوكن ضيقة وتقطع حروف base64');
+});
+
+test('حارس الخطة: تعادل الترتيب بالمعرّف وصفر سجلات لا يخترع بداية وفجوة بعد الحضور', () => {
+  // تعادل sort: الموقع كان بيكسره بالاسم والبوت بالمعرّف فالترتيب يختلف
+  // بين السطحين؛ وصفر سجلات كان «أقدم ناقص» بيبدأ قبل 14 يومًا؛ ونص
+  // الفجوة كان دائمًا «قبل الحضور» حتى لو بعدها (تدريب ومراجعة 04:56)
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const bound = appJs.match(/function searchLowerBound\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bound, 'searchLowerBound مش موجودة');
+  const sandbox = { result: null, bound: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    const state = { today: '2026-12-29', period: { before: 14 } };
+    const knownStart = () => null;
+    const addDays = (d, n) => d + '+' + n;
+    ${normalize}
+    ${bound}
+    this.result = normalizeBoard({ participants: [
+      { id: 3, name: 'أحمد', sort: 0 }, { id: 1, name: 'كارما', sort: 0 },
+      { id: 2, name: 'سليم', sort: 0 },
+    ], records: {}, settings: {} }).participants.map((p) => p.id);
+    this.bound = searchLowerBound();
+  `, sandbox);
+  assert.deepEqual([...sandbox.result], ['1', '2', '3'], 'تعادل sort ما اتكسرش بالمعرّف زي البوت');
+  assert.equal(sandbox.bound, '2026-12-29', 'صفر سجلات اخترع بداية قبل النهاردة');
+  assert.match(appJs, /gapAfter\) parts\.push\('فيه يوم ناقص \؟ بعد آخر حضور/,
+    'نص فجوة ما بعد الحضور مش مفرّق عن قبلها');
+  assert.match(appJs, /\['prevDayBtn', 'nextDayBtn', 'todayBtn', 'dateInput'\][\s\S]{0,120}disabled = state\.busy/,
+    'التنقل بين الأيام مفتوح أثناء حفظ جارٍ');
 });

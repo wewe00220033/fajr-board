@@ -129,7 +129,7 @@ function normalizeBoard(data) {
       baseStreak: Number.isFinite(Number(p.baseStreak)) ? Number(p.baseStreak) : 0,
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
     }))
-    .sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name, 'ar'));
+    .sort((a, b) => (a.sort - b.sort) || (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name, 'ar'));
   if (participants.length === 0) throw new Error('الرد مش فيه مشاركين صالحين');
 
   const records = {};
@@ -282,7 +282,9 @@ function isCompleteDay(date) {
   return state.participants.every((p) => statusOn(date, p.id));
 }
 function searchLowerBound() {
-  return knownStart() || addDays(state.today, -state.period.before);
+  // صفر سجلات: ما نخترعش بداية قبل النهاردة، وإلا «أقدم ناقص»
+  // يقفز 14 يومًا قبل المبادرة ويسجّل هناك (مراجعة 04:56)
+  return knownStart() || state.today;
 }
 function findOldestMissing() {
   for (let d = searchLowerBound(); d <= state.today; d = addDays(d, 1)) {
@@ -347,7 +349,8 @@ function computeStreak(p) {
   const parts = [];
   if (baseIncluded > 0 && run > 0) parts.push(baseIncluded + ' قبل فترة العرض + ' + run + ' مسجل');
   else if (run > 0) parts.push(run + ' يوم حضور متتالي مسجل');
-  if (provisional) parts.push('فيه يوم ناقص ؟ قبل الحضور — لو طلع غياب السلسلة هتتغير');
+  if (gapBefore) parts.push('فيه يوم ناقص ؟ قبل الحضور — لو طلع غياب السلسلة هتتغير');
+  if (gapAfter) parts.push('فيه يوم ناقص ؟ بعد آخر حضور — لو طلع غياب السلسلة هتتغير');
   else if (latestPresent < today && !statusOn(today, p.id)) parts.push('النهاردة لسه ما اتسجلش ؟');
 
   return { count: run + baseIncluded, provisional, baseIncluded, run, note: parts.join(' · ') };
@@ -491,6 +494,11 @@ function renderRecord() {
   });
   $('nextMissingBtn').disabled = state.busy;
   $('oldestMissingBtn').disabled = state.busy;
+  // التنقل أثناء حفظ جارٍ كان بيخلي رسالة النجاح تنطبق ظاهريًا على يوم
+  // غير اللي اتحفظ (مراجعة 04:56)
+  for (const id of ['prevDayBtn', 'nextDayBtn', 'todayBtn', 'dateInput']) {
+    $(id).disabled = state.busy;
+  }
 
   const hint = $('recordHint');
   if (future) {
@@ -560,6 +568,7 @@ function renderTable() {
     dateBtn.append(formatDate(date, 'short'));
     dateBtn.appendChild(el('span', 'date-sub', date));
     dateBtn.setAttribute('aria-label', 'اختيار ' + formatDate(date));
+    dateBtn.disabled = state.busy;
     dateBtn.addEventListener('click', () => selectDate(date, true));
     th.appendChild(dateBtn);
     tr.appendChild(th);
@@ -652,7 +661,8 @@ async function recordMany(entries) {
     for (const entry of entries) {
       await postRecord(entry.date, entry.participantId, entry.status);
     }
-    showMessage('اتسجل واتحفظ على الخادم ✓', 'ok');
+    const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
+    showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
   } catch (err) {
     if (err.status === 401 || err.status === 403) {
       try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
@@ -820,9 +830,13 @@ async function refresh(manual) {
 async function init() {
   /* دخول المشرف من رابط البوت الخاص: #admin=TOKEN يتحفظ في الجلسة ويتمسح من الرابط */
   try {
-    const m = location.hash.match(/admin=([A-Za-z0-9_-]+)/);
+    const m = location.hash.match(/admin=([^&\s]+)/);
     if (m) {
-      localStorage.setItem(ADMIN_KEY, m[1]);
+      // البوت بيرمّز التوكن encodeURIComponent: توكن base64 فيه +/= كان
+      // بيتقطع عند أول حرف بره [A-Za-z0-9_-] ويتخزن ناقصًا (تدريب 04:56)
+      let token = m[1];
+      try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
+      localStorage.setItem(ADMIN_KEY, token);
       history.replaceState(null, '', location.pathname + location.search);
     }
   } catch (e) { /* تجاهل */ }
