@@ -545,3 +545,26 @@ test('حارس الخطة: قائمة فارغة تشرح السبب ورابط 
   assert.equal(decodeURIComponent(adminUrl.split('#admin=')[1] ?? ''), token,
     'توكن المشرف ما وصلش كاملًا في رابط البوت');
 });
+
+test('حارس الخطة: فشل Telegram بـok:false وعدد الكل حاضر وقيمة Max-Age', async () => {
+  // قلب || لـ&& في tg كان بيعدي: رد ok:false مع HTTP 200 يتحسب نجاحًا
+  // فيضيع فك حجز التذكير؛ وrecordAllPresent يرجع العدد ناقص واحد
+  // فيكذب تأكيد البوت؛ وMax-Age بلا تثبيت (طفرات 05:26)
+  const { tg, recordAllPresent } = await import('../src/bot.js');
+  const failFetch = async () => new Response(
+    JSON.stringify({ ok: false, description: 'chat not found' }),
+    { status: 200, headers: { 'content-type': 'application/json' } });
+  await assert.rejects(() => tg({ BOT_TOKEN: 'x' }, 'sendMessage', {}, failFetch),
+    /chat not found/, 'ok:false مع HTTP 200 اتحسب نجاحًا');
+  const fake = fakeDb();
+  const count = await recordAllPresent({ DB: fake.DB }, '2026-12-28', 'test');
+  assert.equal(count, 3, 'عدد الكل حاضر مش عدد النشطين الفعلي');
+  assert.equal(fake.records['2026-12-28'][1], 'present');
+  const preflight = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://wewe00220033.github.io',
+      'Access-Control-Request-Method': 'POST' },
+  }), { ALLOWED_ORIGIN: 'https://wewe00220033.github.io', DB: fakeDb().DB });
+  assert.equal(preflight.headers.get('access-control-max-age'), '86400',
+    'قيمة Max-Age اتغيرت من غير قرار مسجل (مهمة إلغاء الأصل في السجل)');
+});

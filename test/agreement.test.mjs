@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 61, `عدد الاختبارات نقص: ${count} < 61`);
+  assert.ok(count >= 63, `عدد الاختبارات نقص: ${count} < 63`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -543,4 +543,17 @@ test('حارس الخطة: تعادل الترتيب بالمعرّف وصفر �
     'نص فجوة ما بعد الحضور مش مفرّق عن قبلها');
   assert.match(appJs, /\['prevDayBtn', 'nextDayBtn', 'todayBtn', 'dateInput'\][\s\S]{0,120}disabled = state\.busy/,
     'التنقل بين الأيام مفتوح أثناء حفظ جارٍ');
+});
+
+test('حارس الخطة: تقريب clamp ووضع عرض manifest', () => {
+  // Math.floor بدل round كان بيعدي: فترة عرض 2.6 تبقى 2 لا 3؛
+  // وdisplay browser بدل standalone يكسر تثبيت PWA (طفرتا 05:26)
+  const clampFn = appJs.match(/function clamp\(n, lo, hi\) \{[^}]*\}/)?.[0];
+  assert.ok(clampFn, 'clamp مش موجودة');
+  const sandbox = { r: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`${clampFn}; this.r = [clamp(2.6, 0, 90), clamp(2.4, 0, 90), clamp(999, 0, 90), clamp(-5, 0, 90)];`, sandbox);
+  assert.deepEqual([...sandbox.r], [3, 2, 90, 0], 'تقريب أو حدود clamp اتغيرت');
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.display, 'standalone', 'وضع عرض PWA مش standalone');
 });
