@@ -87,6 +87,7 @@ function badge(kind, text) {
 
 const DEMO_KEY = 'fajr-board-demo-v1';
 const ADMIN_KEY = 'fajr-board-admin-token';
+const DEMO_ADMIN_KEY = 'fajr-board-demo-admin-token'; // توكن أُدخل تحت وعد «مش هيتبعت لخادم» لا يعيش في مفتاح توكن الـAPI (تدريب+مراجعة 00:56)
 const PERIOD_KEY = 'fajr-board-period-v1';
 const INITIATIVE_START = '2026-12-22'; // نفس INITIATIVE_START في worker/src/bot.js
 const SHOW_ALL_KEY = 'fajr-board-show-all-v1';
@@ -118,8 +119,14 @@ function loadPeriod() {
 }
 function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, Math.round(n))); }
 
-function adminToken() {
+function apiAdminToken() {
   try { return (localStorage.getItem(ADMIN_KEY) || sessionStorage.getItem(ADMIN_KEY)) || ''; } catch (e) { return ''; }
+}
+function adminToken() {
+  if (state.mode === 'demo') {
+    try { return localStorage.getItem(DEMO_ADMIN_KEY) || ''; } catch (e) { return ''; }
+  }
+  return apiAdminToken();
 }
 function isAdmin() { return adminToken() !== ''; }
 
@@ -244,7 +251,7 @@ async function fetchBoardData() {
     let res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
     // تدوير VIEW_TOKEN قبل تحديث config.js كان يقفل المالك في التجريبي رغم
     // إن الخادم يقبل توكن المشرف للوحة والواجهة ما كانتش تبعته (تدريب 19:54).
-    if ((res.status === 401 || res.status === 403) && adminToken()) { // 403 وسيط/حماية على ?view= كان يمنع تجربة توكن المشرف الصالح (مراجعة 22:26)
+    if ((res.status === 401 || res.status === 403) && apiAdminToken()) { // 403 وسيط/حماية على ?view= كان يمنع تجربة توكن المشرف الصالح (مراجعة 22:26)
       // مهلة مستقلة للبديل تشمل قراءة الجسم: مسح المؤقت عند الترويسات
       // كان يعلّق الصفحة لو الجسم وقف بعدها (تدريب/مراجعة 21:26)،
       // وسبب الوضع قيمة مرجعة لا أثر جانبي يفلت من حارس تسلسل التحديث.
@@ -255,7 +262,7 @@ async function fetchBoardData() {
         // البديل أيضًا رغم قبول الخادم Bearer وحده (مراجعة 22:56).
         res = await fetch(state.apiBase + '/api/board', {
           signal: fallback.signal,
-          headers: { Accept: 'application/json', Authorization: 'Bearer ' + adminToken() },
+          headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiAdminToken() },
         });
         if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
         const board = normalizeBoard(await res.json());
@@ -274,7 +281,7 @@ async function postRecord(date, participantId, status) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + adminToken(),
+      Authorization: 'Bearer ' + apiAdminToken(),
     },
     body: JSON.stringify({ date, participantId: Number(participantId), status }),
   });
@@ -487,6 +494,7 @@ function renderRecord() {
   const admin = isAdmin();
   const future = date > state.today;
 
+  $('dateInput').min = state.mode === 'demo' ? (knownStart() || date) : INITIATIVE_START;
   $('dateInput').value = date;
   $('recordHeading').textContent = admin ? 'تسجيل يوم' : 'اليوم المختار';
   $('selectedDateLabel').textContent = formatDate(date);
@@ -701,7 +709,7 @@ async function recordMany(entries) {
   }
   // قبل بداية المبادرة كان الموقع والتجريبي بيكتبوا والخادم يرفض برسالة
   // عامة (مراجعة 17:56): الرفض هنا صريح قبل أي تطبيق محلي متفائل.
-  if (entries.some((e) => e.date < INITIATIVE_START)) {
+  if (state.mode !== 'demo' && entries.some((e) => e.date < INITIATIVE_START)) { // التجريبي تواريخه نسبية حول جهاز قد تسبق البداية الحقيقية (مراجعة 00:56)
     showMessage('اليوم ده قبل بداية المبادرة (22/12)، مفيش تسجيل قبله.', 'error');
     return;
   }
@@ -872,7 +880,7 @@ function wireEvents() {
     : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
   $('adminBtn').addEventListener('click', () => {
     if (isAdmin()) {
-      try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); localStorage.removeItem(DEMO_ADMIN_KEY); } catch (e) { /* تجاهل */ }
       if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
       renderAll();
       showMessage('خرجت من وضع المشرف — رجعنا لوضع المشاهدة.', '');
@@ -902,8 +910,9 @@ function wireEvents() {
     // يقع قبل الخادم بلا 401 يمسحه (تدريب+مراجعة 16:56)
     if (!token || /[^\x21-\x7E]/.test(token)) { showMessage('التوكن لازم يكون حروفًا وأرقامًا إنجليزية ورموزًا بس، من غير مسافات أو عربي — انسخه من جديد.', 'error'); return; }
     // فشل الحفظ كان يُبتلع والرسالة تعلن التفعيل كذبًا (مراجعة 17:26، قاعدة 31)
-    try { localStorage.setItem(ADMIN_KEY, token); } catch (err) { /* يتحقق تحت */ }
-    if (localStorage.getItem(ADMIN_KEY) !== token) { showMessage('التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.', 'error'); return; }
+    const tokenKey = state.mode === 'demo' ? DEMO_ADMIN_KEY : ADMIN_KEY;
+    try { localStorage.setItem(tokenKey, token); } catch (err) { /* يتحقق تحت */ }
+    if (localStorage.getItem(tokenKey) !== token) { showMessage('التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.', 'error'); return; }
     dialog.close();
     renderAll();
     showMessage(

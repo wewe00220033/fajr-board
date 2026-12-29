@@ -329,8 +329,8 @@ test('حارس الخطة: زر فتح اللوحة في التذكير يظهر
     assert.equal(result.sent, true);
     return (sent[0]?.reply_markup?.inline_keyboard ?? []).flat();
   };
-  const withUrl = await send({ BOARD_URL: 'https://example.test/board/' });
-  assert.ok(withUrl.some((b) => b.url === 'https://example.test/board/'),
+  const withUrl = await send({ BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test' });
+  assert.ok(withUrl.some((b) => b.url === 'https://example.test/fajr-board/'),
     'زر اللوحة غائب رغم ضبط BOARD_URL');
   const withoutUrl = await send({});
   assert.ok(!withoutUrl.some((b) => 'url' in b),
@@ -426,4 +426,19 @@ test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء ال
   assert.equal(first.sent, true, 'التشغيلة الأولى ما بعتتش');
   assert.equal(second.sent, false, 'الساعة المكررة بعتت تاني');
   assert.equal(sends, 1, 'إجمالي الإرسال مش واحد');
+});
+
+test('حارس الخطة: ساعة كل خانة تختلف عن أمس على سلسلة سنة كاملة', () => {
+  // تدريب 00:56: هاش اليوم وحده كرر ساعة أمس في 35% من أيام 2027 رغم
+  // بند «وقت مختلف كل يوم»؛ التنوع داخل عينة لا يثبت الاختلاف اليومي.
+  let prev = null;
+  for (let ms = Date.parse('2027-01-01T00:00:00Z'); ms < Date.parse('2028-01-01T00:00:00Z'); ms += 86400000) {
+    const d = new Date(ms).toISOString().slice(0, 10);
+    const t = reminderTimesForDate(d);
+    if (prev) {
+      assert.notEqual(t.morning.hour, prev.morning.hour, `صباحي ${d} كرر أمس`);
+      assert.notEqual(t.evening.hour, prev.evening.hour, `مسائي ${d} كرر أمس`);
+    }
+    prev = t;
+  }
 });

@@ -33,10 +33,34 @@ function hashString(str) {
  * @returns {{morning:{slot:string,hour:number}, evening:{slot:string,hour:number}}}
  */
 export function reminderTimesForDate(dateStr) {
+  // «وقت مختلف كل يوم» حرفيًا: هاش اليوم وحده كرر ساعة أمس في 35% من
+  // الأيام (تدريب 00:56 منفذ على 365 يومًا). الاختيار يمشي من مرساة
+  // ثابتة ويزحزح عند مساواة اليوم السابق، فلا تتكرر خانة يومين ورا بعض.
+  const ANCHOR = '2026-01-01';
+  const dayMs = 86400000;
+  const toMs = (d) => Date.parse(`${d}T00:00:00Z`);
+  const toStr = (ms) => new Date(ms).toISOString().slice(0, 10);
   const pick = (slot) => {
     const { startHour, endHour } = REMINDER_WINDOWS[slot];
     const span = endHour - startHour + 1;
-    return { slot, hour: startHour + (hashString(`${dateStr}:${slot}`) % span) };
+    const raw = (d) => hashString(`${d}:${slot}`) % span;
+    let offset;
+    if (dateStr >= ANCHOR) {
+      let prev = null;
+      for (let ms = toMs(ANCHOR); ms <= toMs(dateStr); ms += dayMs) {
+        offset = raw(toStr(ms));
+        if (offset === prev) offset = (offset + 1) % span;
+        prev = offset;
+      }
+    } else {
+      let next = null;
+      for (let ms = toMs(ANCHOR) - dayMs; ms >= toMs(dateStr); ms -= dayMs) {
+        offset = raw(toStr(ms));
+        if (offset === next) offset = (offset + 1) % span;
+        next = offset;
+      }
+    }
+    return { slot, hour: startHour + offset };
   };
   return { morning: pick('morning'), evening: pick('evening') };
 }

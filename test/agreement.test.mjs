@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 194, `عدد الاختبارات نقص: ${count} < 194`);
+  assert.ok(count >= 199, `عدد الاختبارات نقص: ${count} < 199`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -1433,7 +1433,7 @@ test('حارس الخطة: حقول جسم API وقيمة المهلة ومحت�
   assert.doesNotMatch(pagesWorkflow, /write-all|read-all/, 'صلاحيات CI شاملة');
   assert.equal((pagesWorkflow.match(/: write$/gm) ?? []).length, 2, 'نطاقات كتابة CI غير صفحات/id-token فقط');
   // مراجعة 17:26: نجاح كاذب عند فشل حفظ التوكن، ورفض صامت لتوكن الرابط، وسلسلة سالبة.
-  assert.match(appJs, /localStorage\.getItem\(ADMIN_KEY\) !== token/, 'فشل حفظ توكن المشرف يُبتلع');
+  assert.match(appJs, /localStorage\.getItem\(tokenKey\) !== token/, 'فشل حفظ توكن المشرف يُبتلع');
   assert.match(appJs, /adminLinkError = 'رابط المشرف/, 'توكن رابط مرفوض بلا رسالة');
   assert.match(appJs, /Math\.max\(0, Math\.trunc\(Number\(p\.baseStreak\)\)\)/, 'baseStreak سالب/كسري يمر للعرض');
 });
@@ -1448,7 +1448,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v31', 'fajr-board-v33', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v31', 'fajr-board-v34', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1466,7 +1466,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=33', 'app.js?v=33',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=34', 'app.js?v=34',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1529,7 +1529,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   vm.createContext(sandbox);
   vm.runInContext(`
     const state = { apiBase: 'https://api.test' };
-    const adminToken = () => 'tok';
+    const apiAdminToken = () => 'tok';
     const fetch = async (url, opts) => { this.seen = { url, opts }; return { ok: true }; };
     ${postFn}
     this.result = postRecord('2026-12-29', 2, 'present');
@@ -1641,8 +1641,8 @@ test('حارس الخطة: مسح اليوم null وأدلة الخريطة به
   // تدريب 19:54: توكن مشاهدة قديم يقفل المالك رغم توكن مشرف صالح،
   // ومراجعة 19:54: قصّ/رفض مدة الفترة صامت.
   const fetchBoard = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
-  assert.match(fetchBoard, /\(res\.status === 401 \|\| res\.status === 403\) && adminToken\(\)/, 'جلب اللوحة بلا رجوع لتوكن المشرف عند 401/403');
-  assert.match(fetchBoard, /Authorization: 'Bearer ' \+ adminToken\(\)/, 'رجوع اللوحة لا يرسل توكن المشرف');
+  assert.match(fetchBoard, /\(res\.status === 401 \|\| res\.status === 403\) && apiAdminToken\(\)/, 'جلب اللوحة بلا رجوع لتوكن المشرف عند 401/403');
+  assert.match(fetchBoard, /Authorization: 'Bearer ' \+ apiAdminToken\(\)/, 'رجوع اللوحة لا يرسل توكن المشرف');
   const period = section(appJs, 'const onPeriodChange', "$('showAllBtn')");
   assert.match(period, /المدة لازم رقم صحيح/, 'رفض مدة غير رقمية صامت');
   assert.match(period, /أقصى مدة هنا/, 'قصّ مدة فوق الحد صامت');
@@ -1730,7 +1730,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=33']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=34']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1980,4 +1980,34 @@ test('حارس الخطة: أمر npm test المحلي كامل ورفض قرا
     const resp = await responded;
     assert.equal(resp?.ok, true, `رفض قراءة الكاش كسر ${req.mode} رغم شبكة سليمة`);
   }
+});
+
+test('حارس الخطة: توكن التجريبي معزول عن توكن API وبداية التجريبي نسبية', () => {
+  // تدريب+مراجعة 00:56: توكن أُدخل تحت وعد «مش هيتبعت لخادم» اتبعت
+  // فعليًا بعد رجوع الـAPI، وحارس بداية المبادرة رفض تسجيلًا تجريبيًا
+  // بتاريخ جهاز أسبق من البداية الحقيقية.
+  assert.match(appJs, /DEMO_ADMIN_KEY = 'fajr-board-demo-admin-token'/, 'مفتاح توكن تجريبي منفصل غائب');
+  assert.match(appJs, /tokenKey = state\.mode === 'demo' \? DEMO_ADMIN_KEY : ADMIN_KEY/, 'حفظ التوكن لا يفرّق الوضع');
+  assert.equal((appJs.match(/Authorization: 'Bearer ' \+ apiAdminToken\(\)/g) ?? []).length, 2,
+    'مسار شبكة يرسل توكنًا غير توكن API');
+  assert.doesNotMatch(appJs, /Authorization: 'Bearer ' \+ adminToken\(\)/, 'توكن التجريبي قد يُرسل للخادم');
+  assert.match(appJs, /state\.mode !== 'demo' && entries\.some\(\(e\) => e\.date < INITIATIVE_START\)/,
+    'حارس بداية المبادرة يقيد التجريبي النسبي');
+  assert.match(appJs, /dateInput'\)\.min = state\.mode === 'demo'/, 'حد حقل التاريخ لا يتبع الوضع');
+});
+
+test('حارس الخطة: ألوان أزرار الحالات واحتواء تمرير الجدول وتعطيل زر التاريخ ومعاينة منفصلة', () => {
+  // مراجعة 00:56: ألوان .btn-* خارج حارس الاتفاق، وسحب الجدول قد
+  // يسلّم لرجوع المتصفح، وزر تاريخ معطّل يبدو مفعّلًا، ومعاينة README
+  // من جذر الريبو تعرّض .secrets.local لعملية محلية أخرى.
+  for (const kind of ['present', 'absent', 'missing', 'standing', 'today']) {
+    assert.match(stylesCss, new RegExp(`\\.btn-${kind} \\{ background: var\\(--${kind}-bg\\);`),
+      `زر ${kind} غير مربوط بمتغير لونه`);
+    assert.equal((stylesCss.match(new RegExp(`\\.btn-${kind}\\b`, 'g')) ?? []).length, 1,
+      `محدد .btn-${kind} مكرر/متجاوز`);
+  }
+  assert.match(stylesCss, /\.table-wrap \{[^}]*overscroll-behavior-x: contain/, 'تمرير الجدول بلا احتواء');
+  assert.match(stylesCss, /\.date-cell-btn:disabled \{[^}]*cursor: not-allowed/, 'زر التاريخ المعطّل بلا شكل');
+  assert.match(readmeMd, /--directory \/tmp\/fajr-preview/, 'معاينة README لا تخدم مجلدًا منفصلًا');
+  assert.doesNotMatch(readmeMd, /http\.server 8000 --bind 127\.0\.0\.1\s*(#|$)/m, 'معاينة من جذر الريبو رجعت');
 });

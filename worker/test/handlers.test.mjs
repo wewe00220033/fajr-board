@@ -97,6 +97,9 @@ function fakeDb({ settingsRows = [] } = {}) {
       }
       if (sql.includes('FROM telegram_users')) {
         // صف غير متسق عمدًا: مشاهد ومعه can_edit=1 (طفرة 02:56)
+        if (this.args?.[0] === 444444) {
+          return { telegram_id: 444444, display_name: 'مالك قاعدة', role: 'owner', can_view: 1, can_edit: 1, active: 1 };
+        }
         if (this.args?.[0] === 555) {
           return { telegram_id: 555, display_name: 'مشاهد', role: 'viewer', can_view: 1, can_edit: 1, active: 1 };
         }
@@ -549,7 +552,7 @@ test('حارس الخطة: قائمة فارغة تشرح السبب ورابط 
   const token = 'Ab3+Cd/Ef=Gh';
   await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
-      BOARD_URL: 'https://example.test/board/', ADMIN_TOKEN: token }, fetchFn);
+      BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: token }, fetchFn);
   const rows = sent.at(-1)?.reply_markup?.inline_keyboard ?? [];
   const adminUrl = rows.flat().find((b) => String(b.url ?? '').includes('#admin='))?.url ?? '';
   assert.equal(decodeURIComponent(adminUrl.split('#admin=')[1] ?? ''), token,
@@ -853,7 +856,7 @@ test('حارس الخطة: رابط المشرف في قائمة البوت لل
     await handleUpdate(
       { message: { from: { id: fromId }, chat: { id: fromId, type: 'private' }, text: '/start' } },
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
-        BOARD_URL: 'https://example.test/board/', ADMIN_TOKEN: 'tok-secret-test' },
+        BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: 'tok-secret-test' },
       fetchFn);
     return sent.join('\n');
   };
@@ -879,7 +882,7 @@ test('حارس الخطة: البوت صامت في المحادثات الجم�
   const result = await handleUpdate(
     { message: { from: { id: 999 }, chat: { id: -100999, type: 'supergroup' }, text: '/start' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
-      BOARD_URL: 'https://example.test/board/', ADMIN_TOKEN: 'tok-secret-test' },
+      BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: 'tok-secret-test' },
     fetchFn);
   assert.equal(result.reason, 'group-chat');
   assert.equal(sends, 0, 'البوت رد في محادثة جماعية');
@@ -1750,4 +1753,44 @@ test('حارس الخطة: مجموعة معرّف مغلّفة واسم بسط�
   const urls = (sent.at(-1)?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.url ?? '');
   assert.ok(!urls.some((u) => u.includes('tok-secret') || u.includes('staging.example-board.test')),
     'زر لوحة/مشرف على أصل مختلف عن ALLOWED_ORIGIN سرب التوكن');
+});
+
+test('حارس الخطة: رابط اللوحة فشل مغلق ومسار مثبّت وBOT_USERNAME بصيغة @', async () => {
+  // تدريب+مراجعة 00:56: غياب ALLOWED_ORIGIN كان يسلّم توكن المشرف لأي
+  // أصل، ومسار مشروع شقيق/userinfo/query عدّت خامًا، و@name كسر الأمر.
+  const { safeBoardUrl, handleUpdate } = await import('../src/bot.js');
+  const good = { BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test' };
+  assert.equal(safeBoardUrl(good), 'https://example.test/fajr-board/');
+  assert.equal(safeBoardUrl({ BOARD_URL: good.BOARD_URL }), null, 'غياب ALLOWED_ORIGIN فتح الرابط');
+  assert.equal(safeBoardUrl({ ...good, BOARD_URL: 'https://example.test/other-project/' }), null, 'مسار شقيق استلم الرابط');
+  assert.equal(safeBoardUrl({ ...good, BOARD_URL: 'https://user:pass@example.test/fajr-board/' }), null, 'userinfo عدّى');
+  assert.equal(safeBoardUrl({ ...good, BOARD_URL: 'https://example.test/fajr-board/?view=secret' }), null, 'query عدّت');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser@Fajr_Bot 555301 أحمد admin' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB, BOT_USERNAME: ' @fajr_bot ' }, fetchFn);
+  assert.ok(fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users') && w.args[0] === 555301),
+    'BOT_USERNAME بصيغة @ ومسافات كسر أمرًا موجهًا للبوت نفسه');
+});
+
+test('حارس الخطة: adduser لا يخفّض مالكًا مسجلًا في قاعدة البيانات', async () => {
+  // مراجعة 00:56: زر تغيير الدور محمي من owner و/adduser كان يكتب فوقه.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 444444 مالك قاعدة' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
+    'adduser كتب فوق صف owner');
+  assert.match(sent.at(-1)?.text ?? '', /مالك/, 'الرفض ما سمّاش سبب المالك');
 });

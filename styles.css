@@ -323,7 +323,7 @@ input:focus-visible,
   color: var(--ink);
 }
 
-.table-wrap { overflow-x: auto; margin-top: 12px; }
+.table-wrap { overflow-x: auto; overscroll-behavior-x: contain; margin-top: 12px; } /* سحب بعد نهاية الجدول لا يتحول لرجوع متصفح (مراجعة 00:56) */
 
 table {
   width: 100%;
@@ -373,6 +373,7 @@ tr.row-today.row-selected th { border-inline-start: 6px solid var(--today-bg); }
   text-align: right;
 }
 .date-cell-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.date-cell-btn:disabled { opacity: 0.45; cursor: not-allowed; } /* معطّل أثناء الحفظ لازم يبان معطّلًا (مراجعة 00:56) */
 .date-cell-btn .date-sub { display: block; font-weight: 400; font-size: 0.85rem; color: var(--muted); }
 
 td.cell { font-weight: 800; font-size: 1.02rem; min-width: 5.2em; }

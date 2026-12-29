@@ -193,16 +193,21 @@ const inline = (rows) => ({ inline_keyboard: rows });
 const btn = (text, callbackData) => ({ text, callback_data: callbackData });
 
 // BOARD_URL من سر بيئة قد يخالف قيمة الريبو المحروسة: رابط شايل توكن
-// المشرف لازم وجهته https وأصلها يطابق ALLOWED_ORIGIN عند ضبطه، وإلا
-// يختفي الزر بدل تسليم التوكن لأصل غلط (تدريب 00:26 منفذ).
+// المشرف يتحقق فشلًا مغلقًا — غياب ALLOWED_ORIGIN يعني لا رابط أصلًا،
+// والمسار مثبّت على /fajr-board/ فمشروع شقيق على نفس الأصل لا يستلم
+// التوكن، وuserinfo/query/fragment مرفوضة فلا يتسرب ما نُسخ داخل
+// الرابط للمشاهدين (تدريب ومراجعة 00:56 منفذة).
 export function safeBoardUrl(env) {
   if (!env.BOARD_URL) return null;
   try {
     const url = new URL(env.BOARD_URL);
     if (url.protocol !== 'https:') return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (url.pathname !== '/fajr-board/' && url.pathname !== '/fajr-board') return null;
     const allowed = String(env.ALLOWED_ORIGIN ?? '').trim();
-    if (allowed && url.origin !== new URL(allowed).origin) return null;
-    return env.BOARD_URL;
+    if (!allowed || url.origin !== new URL(allowed).origin) return null;
+    url.pathname = '/fajr-board/';
+    return url.href;
   } catch { return null; }
 }
 
@@ -464,7 +469,10 @@ async function parseAddUser(env, text) {
   // لاحقة @ باسم البوت نفسه صيغة Telegram قياسية (مراجعة 22:56): تُقبل
   // لو طابقت BOT_USERNAME المعلن، وغيره أو غياب الإعلان رفض كالسابق.
   const suffix = text.match(/^\/adduser@(\w+)/i);
-  if (suffix && suffix[1].toLowerCase() !== String(env.BOT_USERNAME ?? '').toLowerCase()) return 'wrong-bot';
+  // BOT_USERNAME بصيغة @name الطبيعية أو بمسافات كان يكسر أمرًا موجهًا
+  // للبوت نفسه (مراجعة 00:56): تطبيع قبل المقارنة.
+  const botUsername = String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '').toLowerCase();
+  if (suffix && suffix[1].toLowerCase() !== botUsername) return 'wrong-bot';
   // محارف غير مرئية في أي موضع (لاحقة بعد الدور خصوصًا) كانت تُسقط
   // admin إلى viewer وتلوّث الاسم (تدريب 22:56): تطبيع النص كله.
   let body = text.replace(/^\/adduser(@\w+)?\s*/i, '')
@@ -534,6 +542,12 @@ async function parseAddUser(env, text) {
     return 'role-ambiguous';
   }
   if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
+  // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
+  // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.
+  const existing = await env.DB.prepare(
+    'SELECT role FROM telegram_users WHERE telegram_id = ?',
+  ).bind(telegramId).first();
+  if (existing?.role === 'owner') return 'owner-exists';
   await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -836,6 +850,8 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الأمر فيه محارف تنسيق غير مرئية حوالين الدور أو الاسم فما اتنفذش عشان ما يمنحش دور غلط. اكتبه يدويًا من غير نسخ: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn);
       } else if (added === 'role-ambiguous') {
         await sendMessage(env, chatId, 'الدور مكتوب بصيغة ملتبسة (لوحده أو ملزوق في ترقيم/أقواس) فما اتنفذش عشان ما يمنحش دور أقل من قصدك. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn);
+      } else if (added === 'owner-exists') {
+        await sendMessage(env, chatId, 'الشخص ده مسجل مالك (owner) في قاعدة البيانات — /adduser ما بيغيّرش دور مالك. لو ده مش مقصود راجع صفّه يدويًا الأول.', undefined, fetchFn);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
       } else if (!added) {
