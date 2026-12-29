@@ -622,7 +622,7 @@ function selectDate(date, scrollToRecord) {
   renderRecord();
   renderTable();
   if (scrollToRecord && state.settings.showRecordCard) {
-    $('recordSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('recordSection').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 }
 
@@ -876,7 +876,7 @@ async function init() {
       // بيتقطع عند أول حرف بره [A-Za-z0-9_-] ويتخزن ناقصًا (تدريب 04:56)
       let token = m[1];
       try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
-      localStorage.setItem(ADMIN_KEY, token);
+      if (!/\s/.test(token)) localStorage.setItem(ADMIN_KEY, token);
       history.replaceState(null, '', location.pathname + location.search);
     }
   } catch (e) { /* تجاهل */ }

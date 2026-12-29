@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 156, `عدد الاختبارات نقص: ${count} < 156`);
+  assert.ok(count >= 157, `عدد الاختبارات نقص: ${count} < 157`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -464,6 +464,7 @@ test('حارس الخطة: تنقل SW شبكة-أولًا مش كاش-أولً�
     addEventListener: (name, fn) => { handlers[name] = fn; },
     skipWaiting: async () => {},
     clients: { claim: async () => {} },
+    registration: { scope: 'https://wewe00220033.github.io/fajr-board/' },
   };
   vm.createContext(sandbox);
   vm.runInContext(serviceWorker, sandbox);
@@ -658,6 +659,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
     addEventListener: (name, fn) => { handlers[name] = fn; },
     skipWaiting: async () => { calls.push('skipWaiting'); },
     clients: { claim: async () => {} },
+    registration: { scope: 'https://wewe00220033.github.io/fajr-board/' },
   };
   vm.createContext(sandbox);
   vm.runInContext(serviceWorker, sandbox);
@@ -844,6 +846,7 @@ test('حارس الخطة: SW ما يكاشش رد خطأ في فرع الكاش
     addEventListener: (name, fn) => { handlers[name] = fn; },
     skipWaiting: async () => {},
     clients: { claim: async () => {} },
+    registration: { scope: 'https://wewe00220033.github.io/fajr-board/' },
   };
   vm.createContext(sandbox);
   vm.runInContext(serviceWorker, sandbox);
@@ -1031,6 +1034,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     addEventListener: (name, fn) => { handlers[name] = fn; },
     skipWaiting: async () => {},
     clients: { claim: async () => {} },
+    registration: { scope: 'https://wewe00220033.github.io/fajr-board/' },
   };
   vm.createContext(sandbox);
   vm.runInContext(serviceWorker, sandbox);
@@ -1357,7 +1361,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.ok((botJs.match(/active = 1/g) ?? []).length >= 2, 'استعلام سجلات بلا قيد نشط');
   assert.doesNotMatch(botJs, /active IN \(0, ?1\)/, 'سجلات غير نشط ترجع في API');
   // تدريب 15:56: تنقل manifest كان يدهس بديل أوفلاين اللوحة.
-  assert.match(serviceWorker, /request\.mode === 'navigate' &&\s*\(url\.pathname\.endsWith\('\/'\)/,
+  assert.match(serviceWorker, /request\.mode === 'navigate' &&\s*\(url\.pathname === scopePath/,
     'أي تنقل يكتب فوق index.html');
   // مراجعة 15:56: موارد خارجية بصيغ اقتباس/srcset/داخلي كانت تعدي.
   const manifest = read('manifest.webmanifest');
@@ -1392,4 +1396,14 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
     ['db:schema:local','db:schema:remote','deploy','dev','test'], 'مفتاح scripts جديد بلا مراجعة');
   assert.equal(existsSync(new URL('.npmrc', root)) || existsSync(new URL('worker/.npmrc', root)), false,
     '.npmrc غير مراجع قد يبدل script-shell');
+  // تقليل الحركة في JS لا CSS: smooth الصريحة تتجاوز media query (بحث 16:26).
+  assert.match(appJs, /prefers-reduced-motion: reduce/, 'تمرير سلس بلا احترام تقليل الحركة');
+  assert.doesNotMatch(appJs, /behavior: 'smooth'/, 'smooth غير مربوطة بفحص تقليل الحركة');
+  // توكن hash ببياض لا يُخزن فيعلق وضع المشرف (تدريب 16:26).
+  assert.match(appJs, /if \(!\/\\s\/\.test\(token\)\) localStorage\.setItem\(ADMIN_KEY, token\)/,
+    'توكن رابط ببياض داخلي يُخزن بلا تحقق الحوار');
+  // تنقل مجلد فرعي لا يدهس هيكل اللوحة: هوية مسار النطاق بالضبط (تدريب 16:26).
+  assert.match(serviceWorker, /url\.pathname === scopePath/, 'تنقل أي مجلد يكتب فوق هيكل اللوحة');
+  // ترتيب مشاركين الواجهة تصاعدي بـsort (طفرة 16:26 تسربت).
+  assert.match(appJs, /\(a\.sort - b\.sort\)/, 'ترتيب المشاركين في الواجهة معكوس');
 });

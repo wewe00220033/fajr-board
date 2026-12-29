@@ -1159,3 +1159,16 @@ test('حارس الخطة: missing/future وتاريخ قبل البداية م�
   assert.equal(await recordStatus(envRec, { date: '2026-12-21', participantId: 1, status: 'present' }), false);
   assert.deepEqual(fake.writes, [], 'recordStatus كتب رغم الحارس');
 });
+
+test('حارس الخطة: يوم بداية المبادرة نفسه قابل للتسجيل واليوم قبله مرفوض', async () => {
+  const fake = fakeDb();
+  const envB = { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', DB: fake.DB };
+  const rec = (date) => worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a' },
+    body: JSON.stringify({ date, participantId: 1, status: 'present' }),
+  }), envB);
+  assert.equal((await rec('2026-12-21')).status, 400, 'قبل البداية لازم يترفض');
+  assert.equal((await rec('2026-12-22')).status, 200, 'يوم البداية نفسه حد شامل (طفرة 16:26)');
+  assert.equal(fake.records['2026-12-22'][1], 'present');
+});

@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v19';
+const CACHE = 'fajr-board-v20';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=19',
-  'app.js?v=19',
+  'styles.css?v=20',
+  'app.js?v=20',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -50,8 +50,9 @@ self.addEventListener('fetch', (event) => {
        'index.html' فيقدَّم مصدر JS بدل اللوحة أول فتح أوفلاين (تدريب 10:56). */
     // تنقّل لملف معروف غير اللوحة (manifest/styles) كان يدهس بديل
     // الأوفلاين بمحتواه (تدريب 15:56): الكتابة فوق index.html لمسار اللوحة بس.
+    const scopePath = new URL(self.registration.scope).pathname;
     const isNavigate = request.mode === 'navigate' &&
-      (url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'));
+      (url.pathname === scopePath || url.pathname === scopePath + 'index.html');
     event.respondWith(
       fetch(request)
         .then(async (response) => {
