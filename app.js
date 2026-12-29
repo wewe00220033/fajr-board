@@ -240,8 +240,9 @@ async function fetchBoardData() {
     // تدوير VIEW_TOKEN قبل تحديث config.js كان يقفل المالك في التجريبي رغم
     // إن الخادم يقبل توكن المشرف للوحة والواجهة ما كانتش تبعته (تدريب 19:54).
     if (res.status === 401 && adminToken()) {
-      // مهلة مستقلة للبديل: مهلة واحدة كانت تلغيه لو الأول رد متأخرًا،
-      // ونجاحه الصامت كان يخفي كسر رابط المشاهدة عن المالك (مراجعة 20:26).
+      // مهلة مستقلة للبديل تشمل قراءة الجسم: مسح المؤقت عند الترويسات
+      // كان يعلّق الصفحة لو الجسم وقف بعدها (تدريب/مراجعة 21:26)،
+      // وسبب الوضع قيمة مرجعة لا أثر جانبي يفلت من حارس تسلسل التحديث.
       const fallback = new AbortController();
       const fallbackTimer = setTimeout(() => fallback.abort(), 12000);
       try {
@@ -249,11 +250,13 @@ async function fetchBoardData() {
           signal: fallback.signal,
           headers: { Accept: 'application/json', Authorization: 'Bearer ' + adminToken() },
         });
+        if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
+        const board = normalizeBoard(await res.json());
+        return { board, reason: '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ' };
       } finally { clearTimeout(fallbackTimer); }
-      if (res.ok) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
-    } else if (res.ok) state.modeReason = '';
+    }
     if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
-    return normalizeBoard(await res.json());
+    return { board: normalizeBoard(await res.json()), reason: '' };
   } finally {
     clearTimeout(timer);
   }
@@ -711,7 +714,9 @@ async function recordMany(entries) {
       showMessage('التسجيل ما وصلش للخادم (' + err.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
     }
     try {
-      applyBoard(await fetchBoardData(), true);
+      const recovered = await fetchBoardData();
+      state.modeReason = recovered.reason;
+      applyBoard(recovered.board, true);
     } catch (e) {
       state.records = snapshot; // الخادم مش بيرد أصلًا: نرجع لما قبل المحاولة
     }
@@ -824,10 +829,16 @@ function wireEvents() {
   $('refreshBtn').addEventListener('click', () => refresh(true));
 
   $('resetDemoBtn').addEventListener('click', () => {
-    try { localStorage.removeItem(DEMO_KEY); } catch (e) { /* تجاهل */ }
+    // نجاح إعادة التعيين يتحقق بقراءة راجعة: فشل المسح مع نجاح القراءة
+    // كان يعرض «رجعنا لأولها» والبيانات القديمة لسه معروضة (مراجعة 21:26).
+    let cleared = false;
+    try { localStorage.removeItem(DEMO_KEY); cleared = localStorage.getItem(DEMO_KEY) === null; } catch (e) { /* يظهر تحت */ }
     enterDemo(state.modeReason);
     renderAll();
-    showMessage('رجعنا البيانات التجريبية لأولها: سلاسل 18 و16 و16 بتواريخ نسبية حول النهاردة.', 'ok');
+    showMessage(cleared
+      ? 'رجعنا البيانات التجريبية لأولها: سلاسل 18 و16 و16 بتواريخ نسبية حول النهاردة.'
+      : 'ما قدرناش نمسح البيانات التجريبية القديمة من الجهاز، فالمعروض قد يكون القديم نفسه.',
+    cleared ? 'ok' : 'error');
   });
 
   /* دخول/خروج المشرف */
@@ -873,13 +884,14 @@ function wireEvents() {
 /* ================= التحديث والبدء ================= */
 
 async function refresh(manual) {
-  const seq = ++state.refreshSeq;
   if (state.mode === 'demo' && state.apiBase && state.viewToken) {
+    const seq = ++state.refreshSeq;
     // فشل API لحظي عند الفتح كان بيعلّق الجلسة في التجريبي للأبد:
     // التحديث اليدوي والدوري لازم يجربا المصدر الحقيقي الأول (تدريب 11:56)
     try {
-      const board = await fetchBoardData();
+      const { board, reason } = await fetchBoardData();
       if (seq !== state.refreshSeq) return; // رد أقدم متأخر لا يدهس أحدث
+      state.modeReason = reason;
       state.mode = 'api';
       applyBoard(board, true);
       renderAll();
@@ -896,11 +908,18 @@ async function refresh(manual) {
     if (manual) showMessage('اتحدثت البيانات التجريبية المحلية.', 'ok');
     return;
   }
-  if (state.mode !== 'api' || state.busy) return;
+  if (state.mode !== 'api') return;
+  if (state.busy) {
+    // حجز رقم التسلسل قبل الخروج كان يبطل جلبًا جاريًا صامتًا (تدريب 21:26)
+    if (manual) showMessage('فيه حفظ جارٍ دلوقتي — التحديث هيحصل بعده تلقائيًا.', '');
+    return;
+  }
+  const seq = ++state.refreshSeq;
   try {
     const wasToday = state.today;
-    const board = await fetchBoardData();
+    const { board, reason } = await fetchBoardData();
     if (seq !== state.refreshSeq) return;
+    state.modeReason = reason;
     applyBoard(board, true);
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
@@ -950,6 +969,7 @@ async function init() {
     try {
       const u = new URL(rawApiBase);
       if (u.search || u.hash || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
+      else if (u.pathname !== '/') apiBaseError = 'إعداد apiBase غلط: فيه مسار بعد اسم المضيف والـworker يقبل الجذر فقط — شيل المسار من config.js.';
       else if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') apiBaseError = 'إعداد apiBase غلط: لازم https (أو localhost للتطوير).';
     } catch (e) { apiBaseError = 'إعداد apiBase غلط: مش رابط صالح في config.js.'; }
     if (apiBaseError) apiBase = '';
@@ -965,7 +985,8 @@ async function init() {
     state.apiBase = apiBase;
     state.viewToken = viewToken;
     try {
-      const board = await fetchBoardData();
+      const { board, reason } = await fetchBoardData();
+      state.modeReason = reason;
       state.mode = 'api';
       applyBoard(board, false);
       renderAll();

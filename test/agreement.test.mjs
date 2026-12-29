@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 179, `عدد الاختبارات نقص: ${count} < 179`);
+  assert.ok(count >= 181, `عدد الاختبارات نقص: ${count} < 181`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -451,6 +451,7 @@ test('حارس الخطة: تنقل SW شبكة-أولًا مش كاش-أولً�
   const sandbox = {
     URL,
     console,
+    setTimeout,
     fetch: async () => fresh,
     caches: {
       open: async () => ({ put: async () => {}, addAll: async () => {} }),
@@ -571,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 470, `عدد المهام نقص: ${tasks.tasks.length} < 470`);
-  assert.ok(Math.max(...ids) >= 470, 'أعلى رقم مهمة نقص عن 470: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 477, `عدد المهام نقص: ${tasks.tasks.length} < 477`);
+  assert.ok(Math.max(...ids) >= 477, 'أعلى رقم مهمة نقص عن 477: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 217, `قواعد مرآة الحارس نقصت: ${rules.length} < 217`);
+  assert.ok(rules.length >= 227, `قواعد مرآة الحارس نقصت: ${rules.length} < 227`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1222,7 +1223,7 @@ test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ 
     [true, true, true], 'غياب الإعدادات أخفى أقسامًا افتراضيًا ظاهرة');
   // مراجعة 12:56 بمحاكاة: رد 500 كان يرجع بدل النسخة المخزنة السليمة.
   const sw = read('sw.js');
-  assert.match(sw, /const cached = await caches\.match\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);\s*return cached \|\| response;/,
+  assert.match(sw, /const cached = await caches\.match\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return cached \|\| response;/,
     'SW ما بيقعش على الكاش عند رد HTTP خطأ');
   // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
   assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
@@ -1296,10 +1297,10 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\))');
   assert.doesNotMatch(allTestSources, trivial, 'تأكيد تافه يفرّغ اختبارًا والعدد ثابت');
   const floors = {
-    'test/agreement.test.mjs': 300,
-    'worker/test/handlers.test.mjs': 142,
-    'worker/test/reminders.test.mjs': 47,
-    'worker/test/streaks.test.mjs': 41,
+    'test/agreement.test.mjs': 427,
+    'worker/test/handlers.test.mjs': 187,
+    'worker/test/reminders.test.mjs': 51,
+    'worker/test/streaks.test.mjs': 46,
   };
   for (const [file, floor] of Object.entries(floors)) {
     const count = (read(file).match(/assert[.]/g) ?? []).length;
@@ -1444,7 +1445,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v26', 'fajr-board-v27', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v27', 'fajr-board-v28', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1462,12 +1463,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=27', 'app.js?v=27',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=28', 'app.js?v=28',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v26'],
+  assert.deepEqual(deleted, ['fajr-board-v27'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1709,8 +1710,9 @@ test('حارس الخطة: بديل المشرف يحذر ومهلته مستق�
     'محاولة البديل تتقاسم مهلة المحاولة الأولى');
   assert.match(appJs, /key\.toLowerCase\(\) === 'view'/,
     '?view= بصيغه لا يُنظف إلا مع رابط المشرف');
-  assert.equal((serviceWorker.match(/ignoreSearch: true/g) ?? []).length, 2,
-    'بديل SW الأوفلاين لا يتجاهل ?v= في الفرعين');
+  // بحث كاش واحد قبل الشبكة يخدم خطأ HTTP والفشل والمهلة معًا (21:26)
+  assert.equal((serviceWorker.match(/ignoreSearch: true/g) ?? []).length, 1,
+    'بديل SW الأوفلاين لا يتجاهل ?v=');
   for (const selector of ['.btn:focus-visible', 'input:focus-visible',
     '.date-cell-btn:focus-visible', '.table-wrap:focus-visible']) {
     assert.ok(stylesCss.includes(selector), `مؤشر تركيز ${selector} غائب`);
@@ -1722,7 +1724,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=27']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=28']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1750,4 +1752,40 @@ test('حارس الخطة: تسلسل التحديث وapiBase وتنظيف view
   assert.match(appJs, /بتوكن المشرف/, 'تحذير بديل المشرف اختفى');
   assert.doesNotMatch(readmeMd, /آخر حالة معروفة/, 'README يدّعي أوفلاين بيانات غير موجود');
   assert.doesNotMatch(readmeMd, /المشترك بين الموقع والبوت/, 'README يدّعي اشتراك سلاسل غير موجود');
+});
+
+test('حارس الخطة: مهلة البديل تشمل الجسم والتسلسل عند الجلب ومفاتيح التخزين عقود', () => {
+  // فحص 21:26: جسم بديل معلّق بعد الترويسات علّق الصفحة (تدريب+مراجعة)،
+  // وحجز refreshSeq قبل خروج busy أبطل جلبًا جاريًا وmodeReason أثر جانبي
+  // بره حارس التسلسل، وإعادة تسمية مفتاح تخزين تيتّم توكن المشرف صامتًا،
+  // واتجاه تقليل الحركة وapiBase بمسار ونجاح إعادة تعيين التجريبي الكاذب
+  // وعناوين مهام مكررة كلها كانت بره البوابة.
+  const fetchBoard = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
+  assert.ok(fetchBoard.indexOf('await res.json()') < fetchBoard.indexOf('clearTimeout(fallbackTimer)'),
+    'مؤقت البديل يتمسح قبل قراءة الجسم فالتعليق بعده بلا مهلة');
+  assert.doesNotMatch(fetchBoard, /state\.modeReason\s*=/,
+    'سبب الوضع أثر جانبي داخل الجلب يفلت من حارس التسلسل');
+  const refreshFn = section(appJs, 'async function refresh(manual)', 'async function init()');
+  assert.ok(refreshFn.indexOf('if (state.busy)') < refreshFn.lastIndexOf('++state.refreshSeq'),
+    'رقم التسلسل يُحجز قبل فحص الانشغال فيبطل جلبًا جاريًا');
+  assert.equal((refreshFn.match(/state\.modeReason = reason/g) ?? []).length, 2,
+    'سبب الوضع لا يطبق بعد فحص التسلسل في الفرعين');
+  for (const [name, value] of [
+    ['DEMO_KEY', 'fajr-board-demo-v1'], ['ADMIN_KEY', 'fajr-board-admin-token'],
+    ['PERIOD_KEY', 'fajr-board-period-v1'], ['SHOW_ALL_KEY', 'fajr-board-show-all-v1'],
+  ]) {
+    assert.ok(appJs.includes(`const ${name} = '${value}';`),
+      `مفتاح تخزين ${name} اتغير بلا ترحيل صريح للقديم`);
+  }
+  assert.match(appJs, /matches \? 'auto' : 'smooth'/,
+    'اتجاه تقليل الحركة مقلوب: المفعّل يحصل على تمرير سلس');
+  assert.match(appJs, /u\.pathname !== '\/'/, 'apiBase بمسار يقبل ثم يفشل كعطل عام');
+  assert.match(appJs, /cleared = localStorage\.getItem\(DEMO_KEY\) === null/,
+    'نجاح إعادة تعيين التجريبي بلا قراءة راجعة');
+  const titles = tasks.tasks.map((task) => task.title.trim());
+  assert.equal(new Set(titles).size, titles.length, 'عنوان مهمة مكرر: فجوة مسجلة مرتين برقمين');
+  assert.match(serviceWorker, /Promise\.race\(\[\s*network,/,
+    'SW بلا مهلة شبكة عند وجود كاش فالتعليق يحبس التنقل');
+  assert.match(readmeMd, /لا تُحفظ أوفلاين بعد \(مهمة 17\)/, 'README ينسب الأوفلاين لمهمة غلط');
+  assert.match(readmeMd, /حسابه المستقل — مهمة 13/, 'README ينسب حساب السلسلة لمهمة غلط');
 });

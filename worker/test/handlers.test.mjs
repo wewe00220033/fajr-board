@@ -1436,3 +1436,57 @@ test('حارس الخطة: هوية ضاغط الزر من callback.from وtg ت
   const boomDb = { prepare() { throw new Error('DB touched'); } };
   await worker.scheduled({ cron: '*/5 * * * *' }, { DB: boomDb }, { waitUntil() { throw new Error('waitUntil'); } });
 });
+
+test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تعديلات المالك وurole يمنح التسجيل فعليًا', async () => {
+  // طفرتا 21:26: INSERT OR REPLACE في البذرة رجّع base_streak والإخفاء
+  // لقيم البذرة عند أي إعادة تطبيق، وcan_edit في urole بقى صفرًا عند
+  // الترقية فالمشرف بالاسم لا يسجل؛ الـfake لا ينفذ SQL فالاتنين تسربا.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  const db = new DatabaseSync(':memory:');
+  db.exec(schema);
+  db.prepare('UPDATE participants SET base_streak = 99, active = 0 WHERE id = 1').run();
+  db.prepare("UPDATE settings SET value = '0' WHERE key = 'showTable'").run();
+  db.exec(schema); // إعادة تطبيق كاملة كما في الاستعادة
+  assert.equal(db.prepare('SELECT base_streak FROM participants WHERE id = 1').get().base_streak, 99,
+    'إعادة تشغيل المخطط مسحت base_streak المعدّل');
+  assert.equal(db.prepare('SELECT active FROM participants WHERE id = 1').get().active, 0,
+    'إعادة تشغيل المخطط أحيت مشاركًا معطّلًا');
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'showTable'").get().value, '0',
+    'إعادة تشغيل المخطط رجّعت إخفاء المالك لظهور');
+  // محول D1 فوق SQLite حقيقي: SQL الـCASE يتنفذ فعلًا لا يُقرأ نصيًا
+  const DB = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...a) { args = a; return this; },
+        async all() { return { results: db.prepare(sql).all(...args) }; },
+        async first() { return db.prepare(sql).get(...args) ?? null; },
+        async run() {
+          const r = db.prepare(sql).run(...args);
+          return { meta: { changes: Number(r.changes) } };
+        },
+      };
+    },
+  };
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (999, 'مالك', 'owner', 1, 1, 1)").run();
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (555, 'مشاهد', 'viewer', 1, 0, 1)").run();
+  const { handleUpdate } = await import('../src/bot.js');
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:secret', DB };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const press = (id) => handleUpdate(
+    { callback_query: { id, from: { id: 999 }, data: 'urole:555',
+      message: { message_id: 7, from: { id: 111, is_bot: true }, chat: { id: 999, type: 'private' } } } },
+    envBot, fetchFn);
+  await press('cb-promote');
+  let row = db.prepare('SELECT role, can_edit FROM telegram_users WHERE telegram_id = 555').get();
+  assert.equal(row.role, 'admin', 'الترقية لـadmin ما حصلتش');
+  assert.equal(row.can_edit, 1, 'admin مترقّي بلا صلاحية تسجيل');
+  await press('cb-demote');
+  row = db.prepare('SELECT role, can_edit FROM telegram_users WHERE telegram_id = 555').get();
+  assert.equal(row.role, 'viewer', 'التخفيض لـviewer ما حصلش');
+  assert.equal(row.can_edit, 0, 'viewer مخفّض لسه يقدر يسجل');
+  db.close();
+});

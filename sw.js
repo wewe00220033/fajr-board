@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v27';
+const CACHE = 'fajr-board-v28';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=27',
-  'app.js?v=27',
+  'styles.css?v=28',
+  'app.js?v=28',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -53,9 +53,13 @@ self.addEventListener('fetch', (event) => {
     const scopePath = new URL(self.registration.scope).pathname;
     const isNavigate = request.mode === 'navigate' &&
       (url.pathname === scopePath || url.pathname === scopePath + 'index.html');
-    event.respondWith(
-      fetch(request)
-        .then(async (response) => {
+    // شبكة معلّقة لا فاشلة كانت تحبس التنقل رغم نسخة مخزنة (مراجعة
+    // 21:26): لو فيه كاش، الشبكة لها مهلة وبعدها الكاش يكسب؛ ولو مفيش
+    // كاش ننتظر الشبكة نفسها بدل إلغائها بلا بديل.
+    event.respondWith((async () => {
+      const cached = await caches.match(isNavigate ? 'index.html' : request, { ignoreSearch: true });
+      const network = fetch(request)
+        .then((response) => {
           if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy));
@@ -63,11 +67,15 @@ self.addEventListener('fetch', (event) => {
           }
           /* رد خطأ HTTP (404/500) مش نجاح: النسخة المخزنة السليمة أولى
              من صفحة خطأ (مراجعة 12:56 بمحاكاة). */
-          const cached = await caches.match(isNavigate ? 'index.html' : request, { ignoreSearch: true });
           return cached || response;
         })
-        .catch(() => caches.match(isNavigate ? 'index.html' : request, { ignoreSearch: true }))
-    );
+        .catch(() => cached);
+      if (!cached) return network;
+      return Promise.race([
+        network,
+        new Promise((resolve) => setTimeout(() => resolve(cached), 3500)),
+      ]);
+    })());
     return;
   }
 
