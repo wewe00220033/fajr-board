@@ -1250,3 +1250,40 @@ test('حارس الخطة: مخطط D1 يقبل base_streak صفر ويرفض ا
     /CHECK/, 'base_streak سالب اتقبل في المخطط');
   db.close();
 });
+
+test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis مربوطة بمفاتيحها', async () => {
+  // طفرة 18:56: حذف catch الـcron تسرب، وبحث 18:56: ابتلاعه يخلي
+  // Cloudflare تسجل التشغيلة الفاشلة نجاحًا؛ فالرفض بعد اللوج هو العقد.
+  let waited;
+  const errors = [];
+  const origError = console.error;
+  console.error = (...args) => errors.push(args.join(' '));
+  try {
+    await worker.scheduled({}, { DB: { prepare() { throw new Error('d1 down'); } } },
+      { waitUntil: (p) => { waited = p; } });
+    await assert.rejects(waited, /d1 down/, 'فشل cron اتبتلع فهيتسجل نجاحًا عند المنصة');
+  } finally {
+    console.error = origError;
+  }
+  assert.ok(errors.some((e) => e.includes('reminders error')), 'فشل cron بلا لوج');
+  // طفرة 18:56: تبديل تسميتي showTable/showRecordCard تسرب.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push({ method: String(url).split('/').pop(), body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { callback_query: { id: 'cb-vis-screen', from: { id: 999 }, data: 'vis',
+      message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  const edit = sent.find((m) => m.method === 'editMessageText');
+  const pairs = edit.body.reply_markup.inline_keyboard.flat()
+    .map((b) => [b.text.split(':')[0], b.callback_data]);
+  assert.deepEqual(pairs.slice(0, 3),
+    [['السلاسل', 'vis:showStreaks'], ['الجدول', 'vis:showTable'],
+      ['بطاقة التسجيل', 'vis:showRecordCard']],
+    'تسمية زر إظهار/إخفاء مش مربوطة بمفتاحها');
+});

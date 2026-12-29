@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 165, `عدد الاختبارات نقص: ${count} < 165`);
+  assert.ok(count >= 167, `عدد الاختبارات نقص: ${count} < 167`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -1489,4 +1489,68 @@ test('حارس الخطة: خطوتا اختبار CI بأمرهما وكاش Ac
     'تحويل الأرقام العربية المشرقية انحرف عن إزاحته');
   // مراجعة 17:56: تسجيل قبل بداية المبادرة من الموقع/التجريبي.
   assert.match(appJs, /e\.date < INITIATIVE_START/, 'حارس ما قبل البداية غائب من recordMany');
+});
+
+test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش SW ووجهة postRecord وتخطي نصي', async () => {
+  // طفرات 18:56 تسربت: orientation landscape، تخفيض configure-pages،
+  // وcache.put('index.html') في فرع cache-first يدهس بديل الأوفلاين.
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.orientation, 'portrait', 'اتجاه PWA مش portrait');
+  assert.equal(manifest.theme_color, '#111111', 'theme_color الـmanifest انحرف');
+  assert.equal(manifest.background_color, '#ffffff', 'background_color الـmanifest انحرف');
+  assert.deepEqual(
+    [...pagesWorkflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]).sort(),
+    ['actions/checkout@v4', 'actions/checkout@v4', 'actions/configure-pages@v5',
+      'actions/deploy-pages@v4', 'actions/setup-node@v4', 'actions/upload-pages-artifact@v3'],
+    'جرد أكشنز CI بإصداراتها اتغير بلا قرار');
+  assert.match(pagesWorkflow, /rm -rf _site\n\s+mkdir -p _site\/icons/,
+    'تجهيز _site بلا تنظيف قبله فملف متعقب زائد يُنشر على نفس الأصل');
+  // تدريب 18:56 منفذ: تخطي بسبب نصي عطّل اختبار دليل والبوابة خضراء.
+  const skipAny = new RegExp('\\{\\s*(skip|todo)\\s*:');
+  assert.doesNotMatch(allTestSources, skipAny, 'تخطي اختبار بأي صيغة قيمة ممنوع');
+  // مراجعة 18:56: مصارف/قدرات بره جرد الحارس.
+  assert.doesNotMatch(appJs, /\bsrcdoc\b|\bDOMParser\b|\blocation\s*=[^=]/,
+    'مصرف DOM جديد بره الجرد');
+  assert.doesNotMatch(appJs, /\bNotification\b|\bPushManager\b|navigator\.credentials/,
+    'قدرة متصفح قوية جديدة بره الجرد');
+  // مراجعة 18:56: وجهة postRecord (حاملة توكن المشرف) سلوكيًا لا نصيًا.
+  const postFn = section(appJs, 'async function postRecord', '/* ================= منطق السجل');
+  const sandbox = { seen: null, result: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const state = { apiBase: 'https://api.test' };
+    const adminToken = () => 'tok';
+    const fetch = async (url, opts) => { this.seen = { url, opts }; return { ok: true }; };
+    ${postFn}
+    this.result = postRecord('2026-12-29', 2, 'present');
+  `, sandbox);
+  await sandbox.result;
+  assert.equal(sandbox.seen.url, 'https://api.test/api/record', 'وجهة postRecord انحرفت');
+  assert.equal(sandbox.seen.opts.headers.Authorization, 'Bearer tok', 'هيدر توكن postRecord انحرف');
+  // SW cache-first: جلب manifest ناجح يكتب بمفتاح الطلب نفسه لا index.html.
+  const handlers = {};
+  const puts = [];
+  const swSandbox = {
+    console, URL,
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+    caches: {
+      match: async () => undefined,
+      open: async () => ({ put: async (k) => { puts.push(k); } }),
+      keys: async () => [], delete: async () => true,
+    },
+  };
+  swSandbox.self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    location: { origin: 'https://example.github.io' },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(swSandbox);
+  vm.runInContext(serviceWorker, swSandbox);
+  const request = { method: 'GET', mode: 'cors', url: 'https://example.github.io/fajr-board/manifest.webmanifest' };
+  let responded;
+  handlers.fetch({ request, respondWith: (p) => { responded = p; }, waitUntil: () => {} });
+  await responded;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(puts, [request], 'فرع cache-first كتب بمفتاح غير الطلب فدهس بديل الأوفلاين');
 });

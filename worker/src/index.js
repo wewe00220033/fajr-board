@@ -200,8 +200,18 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(
       runReminders(env)
-        .then((result) => console.log('reminders:', JSON.stringify(result)))
-        .catch((err) => console.error('reminders error:', err)),
+        .then((result) => {
+          console.log('reminders:', JSON.stringify(result));
+          // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
+          // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
+          if (result.reason === 'no-delivery' || result.failures?.length) {
+            throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
+          }
+        })
+        .catch((err) => {
+          console.error('reminders error:', err);
+          throw err;
+        }),
     );
   },
 };

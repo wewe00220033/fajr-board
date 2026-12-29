@@ -55,6 +55,7 @@ jobs:
       # بننشر ملفات الواجهة بس، مش الريبو كله (فيه worker وملفات إعداد ما تتنشرش)
       - name: Stage frontend files only
         run: |
+          rm -rf _site
           mkdir -p _site/icons
           cp index.html styles.css app.js manifest.webmanifest sw.js _site/
           cp icons/icon.svg _site/icons/
