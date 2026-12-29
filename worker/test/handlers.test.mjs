@@ -71,12 +71,23 @@ function fakeDb() {
       return { results: [] };
     },
     async first() {
-      if (sql.includes('FROM participants')) return this.args?.[0] === 1 ? { id: 1 } : null;
+      if (sql.includes('FROM participants')) {
+        if (this.args?.[0] === 1) return { id: 1 };
+        // مشارك 2 غير نشط: الـfake بيطبّق شرط active = 1 لو موجود في
+        // الـSQL فعليًا، فحذف الشرط من الكود يبان هنا (طفرة 03:26)
+        if (this.args?.[0] === 2) return sql.includes('active = 1') ? null : { id: 2 };
+        return null;
+      }
       if (sql.includes('FROM telegram_users')) {
         // صف غير متسق عمدًا: مشاهد ومعه can_edit=1 (طفرة 02:56)
-        return this.args?.[0] === 555
-          ? { telegram_id: 555, display_name: 'مشاهد', role: 'viewer', can_view: 1, can_edit: 1, active: 1 }
-          : null;
+        if (this.args?.[0] === 555) {
+          return { telegram_id: 555, display_name: 'مشاهد', role: 'viewer', can_view: 1, can_edit: 1, active: 1 };
+        }
+        // admin غير مالك: إدارة المستخدمين/الرؤية للمالك بس (طفرة 03:26)
+        if (this.args?.[0] === 777) {
+          return { telegram_id: 777, display_name: 'مشرف', role: 'admin', can_view: 1, can_edit: 1, active: 1 };
+        }
+        return null;
       }
       return null;
     },
@@ -301,4 +312,79 @@ test('حارس الخطة: مشاهد can_edit ما يسجلش في البوت',
   );
   assert.equal(pressed.reason, 'no-edit');
   assert.equal(fake.writes.length, 0, 'مشاهد كتب تسجيلًا');
+});
+
+test('حارس الخطة: مسح ؟ في البوت يمسح التسجيل مش يكتبه غائب', async () => {
+  // تحويل none لـabsent بدل null كان بيعدّي: زرار «مسح ؟» يكتب غائب #
+  // ويصفّر السلسلة بدل ما يرجّع اليوم ؟ (طفرة 03:26)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const press = (data) =>
+    handleUpdate(
+      {
+        callback_query: {
+          id: 'cb-clear',
+          from: { id: 999 },
+          data,
+          message: { message_id: 8, chat: { id: 999 } },
+        },
+      },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
+      fetchFn,
+    );
+  await press('set:2026-12-28:1:present');
+  assert.equal(fake.records['2026-12-28'][1], 'present');
+  await press('set:2026-12-28:1:none');
+  assert.equal(fake.records['2026-12-28'][1], undefined,
+    'مسح البوت ساب قيمة بدل ما يرجّع اليوم ؟');
+  assert.ok(fake.writes.some((w) => w.sql.startsWith('DELETE FROM records')),
+    'مسح البوت ما عملش DELETE');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO records') && w.args?.includes('absent')),
+    'مسح البوت كتب absent');
+});
+
+test('حارس الخطة: تسجيل مشارك غير نشط مرفوض 404 من غير كتابة', async () => {
+  // حذف AND active = 1 من recordStatus كان بيعدّي: تسجيل غير النشط
+  // ينجح بدل 404 في API والبوت معًا (طفرة 03:26)
+  const fake = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 2, status: 'present' }),
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB });
+  assert.equal(res.status, 404, 'مشارك غير نشط اتسجّل بدل الرفض');
+  assert.equal(fake.writes.length, 0, 'تسجيل غير النشط كتب في القاعدة');
+});
+
+test('حارس الخطة: إدارة مستخدمين البوت للمالك بس مش لأي admin', async () => {
+  // تعطيل isOwner في فرع إدارة المستخدمين/الرؤية كان بيعدّي: أي admin
+  // يحذف مستخدمين ويبدّل صلاحيات وإعدادات رؤية (طفرة 03:26)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const press = (data) =>
+    handleUpdate(
+      {
+        callback_query: {
+          id: 'cb-admin',
+          from: { id: 777 },
+          data,
+          message: { message_id: 9, chat: { id: 777 } },
+        },
+      },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
+      fetchFn,
+    );
+  for (const data of ['udel2:555', 'vis:showStreaks', 'urole:555', 'uactive:555']) {
+    assert.equal((await press(data)).reason, 'owner-only',
+      `admin غير مالك نفّذ ${data}`);
+  }
+  assert.equal(fake.writes.length, 0, 'admin غير مالك كتب في المستخدمين/الإعدادات');
 });

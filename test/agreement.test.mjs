@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
 
 // اختبارات عقد/توصيف لبنود AGREEMENT.md: هدفها إن أي تعديل يكسر بندًا
 // متفقًا عليه يقع هنا قبل النشر، مش إنها تستبدل التجربة الحية على الموقع.
@@ -384,8 +385,8 @@ test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وص
   // الفحص القديم كان يمنع pages: write في job الاختبار بس؛ قلبها read في
   // job النشر كان بيعدّي والنشر يفشل بصلاحيات (طفرة 01:56)
   const deployJob = pagesWorkflow.slice(pagesWorkflow.indexOf('\n  deploy:'));
-  assert.match(deployJob, /permissions:\s*\n\s+contents: read\s*\n\s+pages: write/,
-    'job النشر فقد pages: write فالنشر هيفشل رغم خضرة الاختبارات');
+  assert.match(deployJob, /permissions:\s*\n\s+contents: read\s*\n\s+pages: write\s*\n\s+id-token: write/,
+    'job النشر فقد pages: write أو id-token: write فالنشر هيفشل رغم خضرة الاختبارات (طفرة 03:26)');
   // تكرار اسم اختبار دليل في ملف أسبق يخفي تفريغ الأصل لأن البحث بأول
   // ظهور (تدريب ذاتي 01:56): هوية الدليل لازم تكون فريدة
   const names = [...allTestSources.matchAll(/^test\('([^']+)'/gm)].map((m) => m[1]);
@@ -396,4 +397,62 @@ test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وص
     'مسح توكن المشرف من رابط الصفحة اتشال');
   assert.equal(new Set(names).size, names.length,
     `أسماء اختبارات مكررة: ${names.filter((n, i) => names.indexOf(n) !== i).join('، ')}`);
+});
+
+test('حارس الخطة: أقدم ناقص يرجع أول يوم ناقص مش أحدثه', () => {
+  // عكس اتجاه حلقة findOldestMissing كان بيعدّي: الزرار يودّي لأحدث
+  // ناقص عكس بند الاتفاق «البدء من أقدم ناقص» (طفرة 03:26). سلوكي
+  // باستخراج الدالة وتشغيلها بـstubs، مش فحص نصي لاتجاه الحلقة.
+  const fn = appJs.match(/function findOldestMissing\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fn, 'findOldestMissing مش موجودة في app.js');
+  const missing = new Set(['2026-12-23', '2026-12-27']);
+  const sandbox = {
+    state: { today: '2026-12-28' },
+    searchLowerBound: () => '2026-12-22',
+    isMissingDay: (d) => missing.has(d),
+    addDays: (key, n) => {
+      const d = new Date(`${key}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${fn}; this.result = findOldestMissing();`, sandbox);
+  assert.equal(sandbox.result, '2026-12-23', 'أقدم ناقص رجّع غير أول يوم ناقص');
+});
+
+test('حارس الخطة: تنقل SW شبكة-أولًا مش كاش-أولًا', async () => {
+  // حذف request.mode === 'navigate' كان بيعدّي: التنقل يقع في فرع
+  // الكاش-أولًا فالصفحة القديمة تتعرض بعد أي نشر جديد (طفرة 03:26).
+  const handlers = {};
+  const cached = { tag: 'cached-index', clone() { return this; } };
+  const fresh = { tag: 'fresh-index', ok: true, clone() { return this; } };
+  const sandbox = {
+    URL,
+    console,
+    fetch: async () => fresh,
+    caches: {
+      open: async () => ({ put: async () => {}, addAll: async () => {} }),
+      match: async () => cached,
+      keys: async () => [],
+      delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    location: { origin: 'https://wewe00220033.github.io' },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  assert.equal(typeof handlers.fetch, 'function', 'معالج fetch في SW مش مربوط');
+  let responded;
+  handlers.fetch({
+    request: { method: 'GET', mode: 'navigate', url: 'https://wewe00220033.github.io/fajr-board/' },
+    respondWith: (p) => { responded = p; },
+    waitUntil: () => {},
+  });
+  assert.equal((await responded)?.tag, 'fresh-index',
+    'تنقل SW رجّع الكاش القديم بدل الشبكة فالنشر الجديد مش هيبان');
 });
