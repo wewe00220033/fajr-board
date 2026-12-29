@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v9';
+const CACHE = 'fajr-board-v10';
 const ASSETS = [
   './',
   'index.html',
@@ -45,15 +45,20 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/api/')) return;                 // أي API على نفس الأصل: شبكة بس
 
   if (request.mode === 'navigate' || url.pathname.endsWith('/app.js') || url.pathname.endsWith('/styles.css')) {
-    /* الصفحة نفسها: الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين */
+    /* الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين.
+       مفتاح الكاش هوية المورد نفسه: app.js/styles.css كانا يكتبان فوق
+       'index.html' فيقدَّم مصدر JS بدل اللوحة أول فتح أوفلاين (تدريب 10:56). */
+    const isNavigate = request.mode === 'navigate';
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('index.html', copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy));
+          }
           return response;
         })
-        .catch(() => caches.match('index.html'))
+        .catch(() => caches.match(isNavigate ? 'index.html' : request))
     );
     return;
   }

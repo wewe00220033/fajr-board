@@ -801,3 +801,108 @@ test('حارس الخطة: رد CORS المسموح يحمل Vary Origin', async
   assert.equal(res.headers.get('access-control-allow-origin'), 'https://example.test');
   assert.equal(res.headers.get('vary'), 'Origin', 'Vary: Origin غائب من رد CORS');
 });
+
+test('حارس الخطة: أصل CORS يبدأ بالمسموح ويلحقه نطاق غريب مرفوض', async () => {
+  // طفرة 10:56: startsWith بدل التطابق التام عدّت 113/113، وأصل مثل
+  // المسموح.evil.example كان هياخد Access-Control-Allow-Origin.
+  const envC = { VIEW_TOKEN: 'v-test', ALLOWED_ORIGIN: 'https://example.test' };
+  for (const method of ['GET', 'OPTIONS']) {
+    const res = await worker.fetch(new Request('https://x.test/api/board', {
+      method, headers: { Origin: 'https://example.test.evil.example' },
+    }), envC);
+    assert.equal(res.headers.get('access-control-allow-origin'), null,
+      `أصل بادئة ${method} أخد سماح CORS`);
+  }
+});
+
+test('حارس الخطة: جسم JSON بايظ في التسجيل 400 بلا كتابة', async () => {
+  // طفرة 10:56: رد 200 {ok:true} على جسم بايظ عدّى؛ نجاح وهمي بلا كتابة.
+  const fake = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: '{مش json',
+  }), { ADMIN_TOKEN: 'a-test', DB: fake.DB });
+  assert.equal(res.status, 400);
+  assert.equal(fake.writes.length, 0, 'جسم بايظ كتب في القاعدة');
+});
+
+test('حارس الخطة: رابط المشرف في قائمة البوت للمحرر بس مش للمشاهد', async () => {
+  // طفرة 10:56: ظهور #admin= لـcanView بدل canEdit عدّى، والمشاهد كان
+  // هيستلم توكن المشرف كاملًا في رابط القائمة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const menuOf = async (fromId) => {
+    const fake = fakeDb();
+    const sent = [];
+    const fetchFn = async (url, init) => {
+      sent.push(init.body);
+      return new Response(JSON.stringify({ ok: true, result: {} }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    await handleUpdate(
+      { message: { from: { id: fromId }, chat: { id: fromId, type: 'private' }, text: '/start' } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
+        BOARD_URL: 'https://example.test/board/', ADMIN_TOKEN: 'tok-secret-test' },
+      fetchFn);
+    return sent.join('\n');
+  };
+  const viewerMenu = await menuOf(555);
+  assert.ok(!viewerMenu.includes('#admin=') && !viewerMenu.includes('tok-secret-test'),
+    'قائمة المشاهد فيها رابط/توكن المشرف');
+  assert.ok((await menuOf(999)).includes('#admin=tok-secret-test'),
+    'قائمة المالك فقدت رابط المشرف');
+});
+
+test('حارس الخطة: البوت صامت في المحادثات الجماعية فلا يتسرب رابط المشرف', async () => {
+  // تدريب 10:56: /start من المالك في مجموعة كانت تبعت القائمة برابط
+  // #admin= لكل الأعضاء؛ صلاحية المرسل لا تكفي وجمهور المحادثة أوسع.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  let sends = 0;
+  const fetchFn = async () => {
+    sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const result = await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: -100999, type: 'supergroup' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
+      BOARD_URL: 'https://example.test/board/', ADMIN_TOKEN: 'tok-secret-test' },
+    fetchFn);
+  assert.equal(result.reason, 'group-chat');
+  assert.equal(sends, 0, 'البوت رد في محادثة جماعية');
+});
+
+test('حارس الخطة: اسم adduser أطول من حد العرض مرفوض بلا كتابة', async () => {
+  // تدريب 10:56: اسم 4050 حرفًا اتكتب وتأكيده 8291 حرفًا رفضته Telegram
+  // فكل /users بعدها بايظة؛ الحد عند المنبع قبل الكتابة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }), {
+    headers: { 'content-type': 'application/json' },
+  });
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: `/adduser 123456789 ${'س'.repeat(100)} admin` } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.ok(!fake.writes.some((w) => w.sql.includes('INSERT INTO telegram_users')),
+    'اسم فوق الحد اتكتب في القاعدة');
+});
+
+test('حارس الخطة: تبديل دور مستخدم لا يطال مالكًا مسجلًا في القاعدة', async () => {
+  // طفرة 10:56: حذف AND role != 'owner' من urole عدّى، ومالك DB كان
+  // قابلًا للتخفيض لـviewer بضغطة زر.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }), {
+    headers: { 'content-type': 'application/json' },
+  });
+  await handleUpdate(
+    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:123',
+      message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
+  assert.ok(w?.sql.includes("role != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
+});

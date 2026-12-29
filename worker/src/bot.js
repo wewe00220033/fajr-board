@@ -429,7 +429,7 @@ async function parseAddUser(env, text) {
     role = roleMatch[1].toLowerCase();
     rest = rest.slice(0, roleMatch.index).trim();
   }
-  if (!rest) return null;
+  if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
   await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -454,6 +454,11 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   const fromId = callback?.from?.id ?? update?.message?.from?.id;
   const chatId = message?.chat?.id;
   if (!fromId || !chatId) return { handled: false, reason: 'no-sender' };
+  // البوت خاص: قائمة المشرف فيها رابط #admin= بالتوكن، فأي محادثة جماعية
+  // جمهورها أوسع من المرسل وتسريبها لكل الأعضاء (تدريب 10:56).
+  if (message.chat.type && message.chat.type !== 'private') {
+    return { handled: true, reason: 'group-chat' };
+  }
 
   const ctx = { chatId, messageId: callback ? message.message_id : null };
   const answerCallback = (text) =>

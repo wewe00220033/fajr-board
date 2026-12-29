@@ -333,3 +333,29 @@ test('حارس الخطة: زر فتح اللوحة في التذكير يظهر
   assert.ok(!withoutUrl.some((b) => 'url' in b),
     'زر برابط ظهر من غير BOARD_URL');
 });
+
+test('حارس الخطة: حجز تذكير خسره سباق تشغيلتين لا يرسل تاني', async () => {
+  // طفرة 10:56: تجاهل claim.meta.changes عدّى؛ sentSlots فاضية لكن
+  // INSERT OR IGNORE رجع changes=0 لأن تشغيلة تانية حجزت بين الفحص والحجز.
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const origPrepare = DB.prepare;
+  DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (sql.includes('INSERT OR IGNORE INTO reminder_log')) {
+      stmt.run = async () => ({ success: true, meta: { changes: 0 } });
+    }
+    return stmt;
+  };
+  let sends = 0;
+  const fetchFn = async () => {
+    sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.reason, 'already-sent');
+  assert.equal(sends, 0, 'تذكير اتبعت رغم خسارة حجز السباق');
+});

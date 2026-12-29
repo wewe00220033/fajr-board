@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 113, `عدد الاختبارات نقص: ${count} < 113`);
+  assert.ok(count >= 122, `عدد الاختبارات نقص: ${count} < 122`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -563,13 +563,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 308, `عدد المهام نقص: ${tasks.tasks.length} < 308`);
-  assert.ok(Math.max(...ids) >= 308, 'أعلى رقم مهمة نقص عن 308: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 323, `عدد المهام نقص: ${tasks.tasks.length} < 323`);
+  assert.ok(Math.max(...ids) >= 323, 'أعلى رقم مهمة نقص عن 323: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 122, `قواعد مرآة الحارس نقصت: ${rules.length} < 122`);
+  assert.ok(rules.length >= 127, `قواعد مرآة الحارس نقصت: ${rules.length} < 127`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -985,4 +985,55 @@ test('حارس الخطة: إجراءات CI مثبّتة بإصدار لا فر
   for (const u of uses) {
     assert.match(u, /@v\d+(\.\d+)*$/, `إجراء CI غير مثبّت بإصدار: ${u}`);
   }
+});
+
+test('حارس الخطة: كاش SW مفتاحه هوية المورد وبديل التنقل لا يكتبه أصل', async () => {
+  // تدريب 10:56: فرع الشبكة-أولًا كان يكتب رد app.js/styles.css تحت
+  // 'index.html' فأول فتح أوفلاين يقدّم مصدر JS بدل اللوحة.
+  const handlers = {};
+  const puts = [];
+  const store = new Map();
+  const sandbox = {
+    URL,
+    console,
+    fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; } }),
+    caches: {
+      open: async () => ({
+        put: async (key, res) => { puts.push(key); store.set(key?.url ?? key, res); },
+        addAll: async () => {},
+      }),
+      match: async (key) => store.get(key?.url ?? key),
+      keys: async () => [],
+      delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    location: { origin: 'https://wewe00220033.github.io' },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  const fire = async (request) => {
+    let responded;
+    handlers.fetch({ request, respondWith: (p) => { responded = p; }, waitUntil: () => {} });
+    await responded;
+    await new Promise((r) => setImmediate(r));
+  };
+  const base = 'https://wewe00220033.github.io/fajr-board/';
+  await fire({ method: 'GET', mode: 'navigate', url: base });
+  await fire({ method: 'GET', mode: 'no-cors', url: `${base}app.js?v=10` });
+  assert.equal(store.get('index.html')?.tag, base,
+    'بديل index.html الأوفلاين اتكتب فوقه أصل تاني');
+  assert.ok(puts.some((k) => k?.url?.includes('app.js')),
+    'app.js ما اتكاش بمفتاحه هو');
+});
+
+test('حارس الخطة: فشل تسجيل وفشل إعادة جلب يرجّع لقطة ما قبل المحاولة', () => {
+  // طفرة 10:56: حذف استعادة snapshot عدّى، والقيم التفاؤلية كانت تفضل
+  // معروضة رغم رسالة «رجعنا لآخر نسخة معروفة».
+  const body = section(appJs, 'async function recordMany', '\n}\n');
+  assert.match(body, /catch \(e\) \{\s*state\.records = snapshot;/,
+    'استعادة لقطة ما قبل المحاولة غائبة من مسار فشل إعادة الجلب');
 });
