@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 71, `عدد الاختبارات نقص: ${count} < 71`);
+  assert.ok(count >= 76, `عدد الاختبارات نقص: ${count} < 76`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,13 +562,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 205, `عدد المهام نقص: ${tasks.tasks.length} < 205`);
-  assert.ok(Math.max(...ids) >= 205, 'أعلى رقم مهمة نقص عن 205: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 218, `عدد المهام نقص: ${tasks.tasks.length} < 218`);
+  assert.ok(Math.max(...ids) >= 218, 'أعلى رقم مهمة نقص عن 218: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 88, `قواعد مرآة الحارس نقصت: ${rules.length} < 88`);
+  assert.ok(rules.length >= 94, `قواعد مرآة الحارس نقصت: ${rules.length} < 94`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -628,4 +628,58 @@ test('حارس الخطة: تفعيل SW يسيطر على الصفحات الم
   handlers.activate({ waitUntil: (p) => { waited = p; } });
   await waited;
   assert.equal(claimed, 1, 'clients.claim ما اتندهتش في التفعيل فالنسخة الجديدة ما سيطرتش');
+});
+
+test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة فورًا بـskipWaiting بعد الكاش', async () => {
+  // حذف skipWaiting عدّى 71/71: النسخة الجديدة تفضل منتظرة لحد ما كل
+  // التبويبات تقفل فإصلاح منشور ما يوصلش لتبويب مفتوح (طفرة 07:26)
+  const handlers = {};
+  const calls = [];
+  const sandbox = {
+    URL, console,
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+    caches: {
+      open: async () => ({ put: async () => {}, addAll: async () => { calls.push('addAll'); } }),
+      match: async () => undefined,
+      keys: async () => [],
+      delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    location: { origin: 'https://wewe00220033.github.io' },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => { calls.push('skipWaiting'); },
+    clients: { claim: async () => {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  assert.equal(typeof handlers.install, 'function', 'معالج install في SW مش مربوط');
+  let waited;
+  handlers.install({ waitUntil: (p) => { waited = p; } });
+  await waited;
+  assert.deepEqual(calls, ['addAll', 'skipWaiting'],
+    'skipWaiting ما اتندهتش مرة واحدة بعد تجهيز الكاش');
+});
+
+test('حارس الخطة: جلب اللوحة يرمّز توكن المشاهدة كاملًا في الرابط', async () => {
+  // حذف encodeURIComponent عن viewToken عدّى 71/71: توكن فيه & أو #
+  // أو مسافة يتقصّ فالمصادقة تفشل بلا سبب واضح (طفرة 07:26)
+  const fetchFn = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
+  const sandbox = {
+    AbortController, setTimeout, clearTimeout, seenUrl: null, result: null,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const state = { apiBase: 'https://api.test', viewToken: 'a&b#c d' };
+    const normalizeBoard = (data) => data;
+    const fetch = async (url) => {
+      this.seenUrl = url;
+      return { ok: true, json: async () => ({ ok: 1 }) };
+    };
+    ${fetchFn}
+    this.result = fetchBoardData();
+  `, sandbox);
+  await sandbox.result;
+  assert.equal(sandbox.seenUrl, 'https://api.test/api/board?view=a%26b%23c%20d',
+    'توكن المشاهدة ما اترمّزش كاملًا في رابط جلب اللوحة');
 });

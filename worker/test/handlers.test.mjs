@@ -103,6 +103,11 @@ function fakeDb({ settingsRows = [] } = {}) {
         if (this.args?.[0] === 777) {
           return { telegram_id: 777, display_name: 'مشرف', role: 'admin', can_view: 1, can_edit: 1, active: 1 };
         }
+        // admin معطّل: حذف فحص active من getBotUser كان بيعدّي ويرجّع
+        // له التسجيل بصلاحياته القديمة (طفرة 07:26)
+        if (this.args?.[0] === 888) {
+          return { telegram_id: 888, display_name: 'معطّل', role: 'admin', can_view: 1, can_edit: 1, active: 0 };
+        }
         return null;
       }
       return null;
@@ -606,4 +611,71 @@ test('حارس الخطة: ردود API نوع محتواها JSON بترميز 
   assert.equal(badRequest.status, 400);
   assert.match(badRequest.headers.get('content-type') ?? '',
     /^application\/json;\s*charset=utf-8$/, 'رد 400 نوع محتواه مش JSON');
+});
+
+test('حارس الخطة: مستخدم بوت معطّل مرفوض و/adduser الافتراضي مشاهد', async () => {
+  // حذف !row.active من getBotUser عدّى 71/71: admin معطّل يرجع يسجّل.
+  // وتحويل افتراضي parseAddUser لـadmin عدّى كمان: أي إضافة بلا دور
+  // تصعيد صلاحية بـcan_edit=1 (طفرتا 07:26)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const disabled = await handleUpdate(
+    { callback_query: { id: 'cb-off', from: { id: 888 }, data: 'set:2026-12-28:1:present',
+      message: { message_id: 11, chat: { id: 888 } } } },
+    envBot, fetchFn);
+  assert.equal(disabled.reason, 'refused', 'مستخدم بوت معطّل ما اترفضش');
+  assert.equal(fake.writes.length, 0, 'مستخدم بوت معطّل كتب تسجيلًا');
+
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999 }, text: '/adduser 999001 اسم تجريبي' } },
+    envBot, fetchFn);
+  const added = fake.writes.find((w) => w.sql.startsWith('INSERT INTO telegram_users'));
+  assert.deepEqual(added?.args, [999001, 'اسم تجريبي', 'viewer', 0],
+    '/adduser بلا دور ما بقاش مشاهدًا بلا تسجيل');
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999 }, text: '/adduser 999002 اسم تاني admin' } },
+    envBot, fetchFn);
+  const addedAdmin = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1);
+  assert.deepEqual(addedAdmin?.args, [999002, 'اسم تاني', 'admin', 1],
+    '/adduser بدور admin صريح ما اداش admin/can_edit');
+});
+
+test('حارس الخطة: تبديل إظهار المالك يكتب عكس القيمة الحالية', async () => {
+  // عكس bind التبديل عدّى 71/71: vis: يكتب نفس القيمة فالزرار بلا أثر
+  // صامتًا، والاختبار القديم كان بيبعت vis: من admin غير مالك بس (طفرة 07:26)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  for (const [stored, expected] of [['1', '0'], ['0', '1']]) {
+    const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: stored }] });
+    await handleUpdate(
+      { callback_query: { id: 'cb-vis', from: { id: 999 }, data: 'vis:showStreaks',
+        message: { message_id: 12, chat: { id: 999 } } } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+    const write = fake.writes.find((w) => w.sql.startsWith('INSERT INTO settings'));
+    assert.deepEqual(write?.args, ['showStreaks', expected],
+      `تبديل showStreaks من ${stored} ما كتبش ${expected}`);
+  }
+});
+
+test('حارس الخطة: سر فارغ في الإعداد ما يفتحش اللوحة ولا التسجيل', async () => {
+  // حذف !a || !b من safeEqual عدّى 71/71: VIEW_TOKEN فارغ بالغلط مع
+  // ?view= فارغ يفتح اللوحة (طفرة 07:26)
+  const fake = fakeDb();
+  const board = await worker.fetch(new Request('https://x.test/api/board?view='),
+    { VIEW_TOKEN: '', ADMIN_TOKEN: '', DB: fake.DB });
+  assert.equal(board.status, 401, 'سر مشاهدة فارغ فتح اللوحة');
+  const record = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: '', ADMIN_TOKEN: '', DB: fake.DB });
+  assert.equal(record.status, 401, 'سر مشرف فارغ فتح التسجيل');
+  assert.equal(fake.writes.length, 0, 'سر فارغ كتب في القاعدة');
 });
