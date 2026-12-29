@@ -1794,3 +1794,50 @@ test('حارس الخطة: adduser لا يخفّض مالكًا مسجلًا ف�
     'adduser كتب فوق صف owner');
   assert.match(sent.at(-1)?.text ?? '', /مالك/, 'الرفض ما سمّاش سبب المالك');
 });
+
+test('حارس الخطة: تسجيل النهاردة مسموح وبكرة مرفوض وhttp وALLOWED_ORIGIN موحّدان', async () => {
+  // طفرة 01:26: date >= النهاردة رفضت تسجيل اليوم نفسه وعدّت خضرا،
+  // وhttp في BOARD_URL عدّى، وALLOWED_ORIGIN بشرطة أخيرة كسر CORS
+  // بينما زر البوت شغال (تدريب ومراجعة 01:26).
+  const { cairoNowParts, safeBoardUrl } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envT = { VIEW_TOKEN: 'view-secret', ADMIN_TOKEN: 'admin-secret', DB: fake.DB,
+    ALLOWED_ORIGIN: 'https://example.test/', BOARD_URL: 'https://example.test/fajr-board/' };
+  const today = cairoNowParts().date;
+  const tomorrow = new Date(Date.parse(today + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+  const post = (date) => worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + 'admin-secret', origin: 'https://example.test' },
+    body: JSON.stringify({ date, participantId: 1, status: 'present' }),
+  }), envT);
+  const okRes = await post(today);
+  assert.equal(okRes.status, 200, 'تسجيل النهاردة اترفض');
+  assert.equal(okRes.headers.get('access-control-allow-origin'), 'https://example.test',
+    'شرطة ALLOWED_ORIGIN الأخيرة كسرت CORS');
+  assert.equal((await post(tomorrow)).status, 400, 'تسجيل بكرة عدّى');
+  assert.equal(safeBoardUrl({ ...envT, BOARD_URL: 'http://example.test/fajr-board/' }), null,
+    'رابط لوحة http عدّى لزر البوت');
+  assert.equal(safeBoardUrl({ BOARD_URL: 'http://localhost/fajr-board/', ALLOWED_ORIGIN: 'http://localhost' }), null,
+    'رابط لوحة http على localhost عدّى بتوكن المشرف');
+  assert.equal(safeBoardUrl({ ...envT, ALLOWED_ORIGIN: 'https://example.test/fajr-board/' }), null,
+    'ALLOWED_ORIGIN بمسار عدّى عند البوت ويرفضه CORS');
+  const pre = await worker.fetch(new Request('https://x.test/api/board', {
+    method: 'OPTIONS', headers: { origin: 'https://example.test' },
+  }), { ...envT, ALLOWED_ORIGIN: 'https://example.test/fajr-board/' });
+  assert.equal(pre.status, 403, 'ALLOWED_ORIGIN بمسار عدّى عند CORS');
+});
+
+test('حارس الخطة: كلمة دور غير أخيرة واسم ترقيم في adduser بلا كتابة', async () => {
+  // مراجعة 01:26 منفذة: قصد admin واضح اتبتلع viewer واسم --- منح admin.
+  const { handleUpdate } = await import('../src/bot.js');
+  for (const text of ['/adduser 555401 أحمد admin شكرًا', '/adduser 555402 admin أحمد',
+    '/adduser 555403 --- admin']) {
+    const fake = fakeDb();
+    const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+    await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+    assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
+      `adduser كتب رغم الغموض: ${text}`);
+  }
+});

@@ -294,7 +294,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipPattern, 'تخطي اختبار قرار صريح بمهمة مفتوحة مش تعديل صامت');
   // التخطي بخيارات الاختبار بيخرج بصفر والتعريف محسوب في الحد الأدنى
   // (مراجعة 00:56 بتحقق فعلي)؛ النص ده نفسه لازم ما يطابقش النمط.
-  const skipOption = new RegExp('\\{\\s*(skip|todo)\\s*:\\s*true');
+  const skipOption = new RegExp('\\{\\s*[\\u0022\\u0027\\u0060\\[]?\\s*(skip|todo)\\s*[\\u0022\\u0027\\u0060\\]]?\\s*:\\s*true');
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   // only يُسكت بقية ملفه وعدّ التعريفات ثابت (مراجعة 14:26)
   const onlyPattern = new RegExp('(?:test|describe|it)' + '\\s*\\.\\s*only\\s*\\(');
@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 199, `عدد الاختبارات نقص: ${count} < 199`);
+  assert.ok(count >= 203, `عدد الاختبارات نقص: ${count} < 203`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -572,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 504, `عدد المهام نقص: ${tasks.tasks.length} < 504`);
-  assert.ok(Math.max(...ids) >= 504, 'أعلى رقم مهمة نقص عن 504: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 512, `عدد المهام نقص: ${tasks.tasks.length} < 512`);
+  assert.ok(Math.max(...ids) >= 512, 'أعلى رقم مهمة نقص عن 512: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 256, `قواعد مرآة الحارس نقصت: ${rules.length} < 256`);
+  assert.ok(rules.length >= 270, `قواعد مرآة الحارس نقصت: ${rules.length} < 270`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -752,6 +752,7 @@ test('حارس الخطة: اليوم الحالي غير المسجل لا يُ
     const state = { today: '2026-12-29', records: { '2026-12-28': { 1: 'present' } } };
     const statusOn = (d, id) => (state.records[d] && state.records[d][id]) || null;
     const knownStart = () => '2026-12-28';
+    const dayUnit = () => 'يوم';
     const addDays = (key, n) => {
       const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
       return d.toISOString().slice(0, 10);
@@ -1466,12 +1467,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=34', 'app.js?v=34',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=35', 'app.js?v=35',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v31'],
+  assert.deepEqual(deleted, ['fajr-board-v31', 'fajr-board-v34'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1516,7 +1517,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   assert.match(pagesWorkflow, /rm -rf _site\n\s+mkdir -p _site\/icons/,
     'تجهيز _site بلا تنظيف قبله فملف متعقب زائد يُنشر على نفس الأصل');
   // تدريب 18:56 منفذ: تخطي بسبب نصي عطّل اختبار دليل والبوابة خضراء.
-  const skipAny = new RegExp('\\{\\s*(skip|todo)\\s*:');
+  const skipAny = new RegExp('\\{\\s*[\\u0022\\u0027\\u0060\\[]?\\s*(skip|todo)\\s*[\\u0022\\u0027\\u0060\\]]?\\s*:');
   assert.doesNotMatch(allTestSources, skipAny, 'تخطي اختبار بأي صيغة قيمة ممنوع');
   // مراجعة 18:56: مصارف/قدرات بره جرد الحارس.
   assert.doesNotMatch(appJs, /\bsrcdoc\b|\bDOMParser\b|\blocation\s*=[^=]/,
@@ -1730,7 +1731,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=34']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=35']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2010,4 +2011,28 @@ test('حارس الخطة: ألوان أزرار الحالات واحتواء �
   assert.match(stylesCss, /\.date-cell-btn:disabled \{[^}]*cursor: not-allowed/, 'زر التاريخ المعطّل بلا شكل');
   assert.match(readmeMd, /--directory \/tmp\/fajr-preview/, 'معاينة README لا تخدم مجلدًا منفصلًا');
   assert.doesNotMatch(readmeMd, /http\.server 8000 --bind 127\.0\.0\.1\s*(#|$)/m, 'معاينة من جذر الريبو رجعت');
+});
+
+test('حارس الخطة: اتجاه إخفاء الأقسام وتفرد متغيرات CSS وصيغ جمع اليوم', () => {
+  // مراجعة 01:26: قلب ! في إخفاء الأقسام الثلاثة ونسخة --paper/--ink
+  // لاحقة في آخر styles.css عدّيا خضر. بحث 01:26: جمع عربي بثنائية.
+  for (const [section, setting] of [['streakSection', 'showStreaks'],
+    ['recordSection', 'showRecordCard'], ['tableSection', 'showTable']]) {
+    assert.match(appJs, new RegExp(`section\\.hidden = !state\\.settings\\.${setting};`),
+      `اتجاه إخفاء ${section} انقلب`);
+  }
+  const defs = [...stylesCss.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]);
+  const counts = {};
+  for (const d of defs) counts[d] = (counts[d] ?? 0) + 1;
+  // تعريف فاتح + غامق فقط: ثالث يعني تجاوز cascade لاحق يعمّي ثيمًا.
+  assert.deepEqual(Object.entries(counts).filter(([, n]) => n > 2), [],
+    'متغير CSS معرّف أكتر من مرتين (فاتح/غامق)');
+  const fn = appJs.match(/const dayPlural[\s\S]*?function dayUnit\(n\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fn, 'dayUnit غائبة');
+  const sandbox = { r: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`${fn}; this.r = [0,1,2,3,10,11,99,100,102,103,111].map(dayUnit);`, sandbox);
+  assert.deepEqual([...sandbox.r],
+    ['يوم', 'يوم', 'يومين', 'أيام', 'أيام', 'يوم', 'يوم', 'يوم', 'يوم', 'أيام', 'يوم'],
+    'حدود جمع اليوم انحرفت عن CLDR');
 });

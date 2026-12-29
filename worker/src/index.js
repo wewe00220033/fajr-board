@@ -20,6 +20,7 @@
 import {
   cairoNowParts,
   getBoardData,
+  allowedOrigin,
   handleUpdate,
   INITIATIVE_START,
   isValidDateString,
@@ -40,7 +41,7 @@ function safeEqual(a, b) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get('Origin');
-  const allowed = (env.ALLOWED_ORIGIN ?? '').trim();
+  const allowed = allowedOrigin(env) ?? '';
   if (!origin || !allowed) return {};
   // ALLOWED_ORIGIN أصل واحد مضبوط من المالك (مثل https://example.pages.dev).
   // لا نعكس أي Origin جاي من المتصفح، ولا نستخدم * مع بيانات محمية بتوكن.
@@ -264,7 +265,7 @@ export default {
           console.log('reminders:', JSON.stringify(result));
           // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
           // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
-          if (result.reason === 'no-delivery' || result.failures?.length) {
+          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.failures?.length) {
             throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
           }
         })

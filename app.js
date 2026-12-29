@@ -130,6 +130,16 @@ function adminToken() {
 }
 function isAdmin() { return adminToken() !== ''; }
 
+// صيغ الجمع العربية ست (CLDR) وحدودها ترجع كل مائة: ثنائية مفرد/جمع
+// كانت تعرض «2 يوم» و«5 يوم» في أهم رقم باللوحة (بحث 01:26).
+const dayPlural = new Intl.PluralRules('ar-EG');
+function dayUnit(n) {
+  const cat = dayPlural.select(n);
+  if (cat === 'two') return 'يومين';
+  if (cat === 'few') return 'أيام';
+  return 'يوم';
+}
+
 /* ================= تطبيع بيانات اللوحة ================= */
 
 function normalizeBoard(data) {
@@ -393,7 +403,7 @@ function computeStreak(p) {
   const provisional = gapBefore || gapAfter;
   const parts = [];
   if (baseIncluded > 0 && run > 0) parts.push(baseIncluded + ' قبل فترة العرض + ' + run + ' مسجل');
-  else if (run > 0) parts.push(run + ' يوم حضور متتالي مسجل');
+  else if (run > 0) parts.push(run + ' ' + dayUnit(run) + ' حضور متتالي مسجل');
   if (gapBefore) parts.push('فيه يوم ناقص ؟ قبل الحضور — لو طلع غياب السلسلة هتتغير');
   if (gapAfter) parts.push('فيه يوم ناقص ؟ بعد آخر حضور — لو طلع غياب السلسلة هتتغير');
   else if (latestPresent < today && !statusOn(today, p.id)) parts.push('النهاردة لسه ما اتسجلش ؟');
@@ -467,7 +477,7 @@ function renderStreaks() {
     const row = el('div', 'streak-row');
     row.appendChild(el('bdi', 'streak-name', p.name));
     row.appendChild(el('span', 'streak-count', String(streak.count)));
-    row.appendChild(el('span', 'streak-unit', streak.count === 1 ? 'يوم' : 'يوم ورا بعض'));
+    row.appendChild(el('span', 'streak-unit', streak.count === 1 ? 'يوم' : streak.count === 2 ? 'يومين ورا بعض' : dayUnit(streak.count) + ' ورا بعض'));
     if (streak.provisional) row.appendChild(badge('provisional', '✓ مؤقت'));
     if (streak.note) row.appendChild(el('span', 'streak-detail', streak.note));
     list.appendChild(row);
@@ -603,7 +613,7 @@ function renderTable() {
     'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
     (state.showAll
       ? ' — كل السجل المعروف.'
-      : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' أيام جاية.') +
+      : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
     (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '');
 
   const head = $('boardHead');

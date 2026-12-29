@@ -53,7 +53,9 @@ export function reminderTimesForDate(dateStr) {
         prev = offset;
       }
     } else {
-      let next = null;
+      // حد المرساة نفسه جزء من السلسلة: بدء next بـnull كرر ساعة
+      // 2025-12-31 مع يوم المرساة (مراجعة 01:26 منفذة).
+      let next = raw(ANCHOR);
       for (let ms = toMs(ANCHOR) - dayMs; ms >= toMs(dateStr); ms -= dayMs) {
         offset = raw(toStr(ms));
         if (offset === next) offset = (offset + 1) % span;
@@ -136,6 +138,11 @@ export async function reminderRecipients(env) {
 export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   const { date, hour } = cairoNowParts(now);
   const { participants, records } = await getBoardData(env);
+  // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
+  // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
+  if (!participants.length) {
+    return { sent: false, date, hour, reason: 'no-participants', times: reminderTimesForDate(date) };
+  }
   const { complete } = dayCompleteness(participants, records[date]);
 
   const { results: sentRows } = await env.DB.prepare(

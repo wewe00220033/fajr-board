@@ -197,6 +197,21 @@ const btn = (text, callbackData) => ({ text, callback_data: callbackData });
 // والمسار مثبّت على /fajr-board/ فمشروع شقيق على نفس الأصل لا يستلم
 // التوكن، وuserinfo/query/fragment مرفوضة فلا يتسرب ما نُسخ داخل
 // الرابط للمشاهدين (تدريب ومراجعة 00:56 منفذة).
+// ALLOWED_ORIGIN قيمة واحدة يستهلكها CORS وزر البوت: تطبيع واحد عند
+// الكل فشرطة أخيرة تشتغل في الطرفين ومسار/استعلام يُرفض في الطرفين،
+// بدل مستهلك متسامح يخفي كسر مستهلك صارم (تدريب ومراجعة 01:26 منفذة).
+export function allowedOrigin(env) {
+  const raw = String(env.ALLOWED_ORIGIN ?? '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.hostname !== 'localhost') return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (url.pathname !== '/' && url.pathname !== '') return null;
+    return url.origin;
+  } catch { return null; }
+}
+
 export function safeBoardUrl(env) {
   if (!env.BOARD_URL) return null;
   try {
@@ -204,8 +219,8 @@ export function safeBoardUrl(env) {
     if (url.protocol !== 'https:') return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/fajr-board/' && url.pathname !== '/fajr-board') return null;
-    const allowed = String(env.ALLOWED_ORIGIN ?? '').trim();
-    if (!allowed || url.origin !== new URL(allowed).origin) return null;
+    const allowed = allowedOrigin(env);
+    if (!allowed || url.origin !== allowed) return null;
     url.pathname = '/fajr-board/';
     return url.href;
   } catch { return null; }
@@ -541,6 +556,15 @@ async function parseAddUser(env, text) {
     // (تدريب ومراجعة 23:26): توضيح ولا كتابة بدل منح خاطئ صامت.
     return 'role-ambiguous';
   }
+  // كلمة دور في غير آخر الأمر (أحمد admin شكرًا / admin أحمد) كانت
+  // تُبتلع في الاسم ويُمنح viewer رغم قصد admin واضح (مراجعة 01:26):
+  // توضيح ولا كتابة. الاسم «مشاهد» مع دور أخير صريح يفضل شغالًا.
+  if (!roleMatch && rest.split(/\s+/).length > 1
+    && rest.split(/\s+/).some((w) => /^(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(w))) {
+    return 'role-ambiguous';
+  }
+  // اسم علامات ترقيم فقط (--- admin) كان يُقبل ويمنح admin (مراجعة 01:26)
+  if (!/[\p{L}\p{N}]/u.test(rest)) return 'role-ambiguous';
   if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
   // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
   // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.

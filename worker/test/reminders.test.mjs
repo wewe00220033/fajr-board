@@ -442,3 +442,19 @@ test('حارس الخطة: ساعة كل خانة تختلف عن أمس على 
     prev = t;
   }
 });
+
+test('حارس الخطة: صفر مشاركين مش اكتمال وحد المرساة ما يكررش ساعة', async () => {
+  // تدريب 01:26: every على [] أوقفت التذكير كيوم مكتمل صامتًا.
+  // مراجعة 01:26: 2025-12-31 كررت ساعة يوم المرساة 2026-01-01.
+  const a = reminderTimesForDate('2025-12-31');
+  const b = reminderTimesForDate('2026-01-01');
+  assert.notEqual(a.morning.hour, b.morning.hour, 'صباحي حد المرساة كرر');
+  assert.notEqual(a.evening.hour, b.evening.hour, 'مسائي حد المرساة كرر');
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x',
+    DB: { prepare: () => ({ bind() { return this; },
+      async all() { return { results: [] }; }, async first() { return null; } }) } };
+  const r = await runReminders(env, new Date('2026-12-29T09:00:00Z'),
+    async () => { throw new Error('ما يبعتش'); });
+  assert.equal(r.reason, 'no-participants', 'صفر مشاركين اتصنف اكتمالًا');
+  assert.equal(r.sent, false);
+});
