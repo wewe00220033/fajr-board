@@ -1183,6 +1183,10 @@ test('حارس الخطة: توكن المشرف في ?view= مرفوض وعنو
   const db = { prepare: () => ({ async all() { return { results: [{ key: 'title', value: '' }] }; } }) };
   assert.equal((await getSettings({ DB: db })).title, 'مبادرة رجال الفجر',
     'عنوان فارغ من القاعدة عدى كما هو');
+  // عنوان مسافات فقط كان يفرّغ العنوان في البوت ويرجع للافتراضي في الموقع (17:26).
+  const dbSpaces = { prepare: () => ({ async all() { return { results: [{ key: 'title', value: '   ' }] }; } }) };
+  assert.equal((await getSettings({ DB: dbSpaces })).title, 'مبادرة رجال الفجر',
+    'عنوان مسافات من القاعدة عدى كما هو');
 });
 
 test('حارس الخطة: /adduser يرفض رقم البوت نفسه بلا كتابة', async () => {

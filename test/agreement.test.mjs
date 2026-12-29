@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 160, `عدد الاختبارات نقص: ${count} < 160`);
+  assert.ok(count >= 161, `عدد الاختبارات نقص: ${count} < 161`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -577,7 +577,7 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 173, `قواعد مرآة الحارس نقصت: ${rules.length} < 173`);
+  assert.ok(rules.length >= 183, `قواعد مرآة الحارس نقصت: ${rules.length} < 183`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1409,4 +1409,24 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.match(serviceWorker, /url\.pathname === scopePath/, 'تنقل أي مجلد يكتب فوق هيكل اللوحة');
   // ترتيب مشاركين الواجهة تصاعدي بـsort (طفرة 16:26 تسربت).
   assert.match(appJs, /\(a\.sort - b\.sort\)/, 'ترتيب المشاركين في الواجهة معكوس');
+});
+
+test('حارس الخطة: حقول جسم API وقيمة المهلة ومحتوى viewport وصلاحيات CI وحفظ التوكن', () => {
+  // طفرات 17:26 تسربت: participant_id بدل participantId، مهلة 120000،
+  // maximum-scale في viewport — الوجود كان محروسًا والقيمة لا.
+  assert.match(appJs, /body: JSON\.stringify\(\{ date, participantId: Number\(participantId\), status \}\)/,
+    'حقول جسم POST /api/record انحرفت عن عقد الـworker');
+  assert.match(workerIndex, /participantId/, 'الـworker لا يقرأ participantId');
+  assert.match(appJs, /setTimeout\(\(\) => controller\.abort\(\), 12000\)/, 'مهلة جلب اللوحة اتغيرت بلا قرار');
+  assert.match(indexHtml, /<meta name="viewport" content="width=device-width, initial-scale=1">/,
+    'محتوى viewport اتغير');
+  assert.doesNotMatch(indexHtml, /maximum-scale|user-scalable=no/, 'منع تكبير الشاشة يكسر الوصولية');
+  // بحث 17:26: صلاحيات GITHUB_TOKEN موجودة بلا حارس؛ حذفها يرجع لافتراضي الريبو.
+  assert.match(pagesWorkflow, /^permissions:\n  contents: read$/m, 'كتلة صلاحيات CI العليا غائبة أو موسعة');
+  assert.doesNotMatch(pagesWorkflow, /write-all|read-all/, 'صلاحيات CI شاملة');
+  assert.equal((pagesWorkflow.match(/: write$/gm) ?? []).length, 2, 'نطاقات كتابة CI غير صفحات/id-token فقط');
+  // مراجعة 17:26: نجاح كاذب عند فشل حفظ التوكن، ورفض صامت لتوكن الرابط، وسلسلة سالبة.
+  assert.match(appJs, /localStorage\.getItem\(ADMIN_KEY\) !== token/, 'فشل حفظ توكن المشرف يُبتلع');
+  assert.match(appJs, /adminLinkError = 'رابط المشرف/, 'توكن رابط مرفوض بلا رسالة');
+  assert.match(appJs, /Math\.max\(0, Math\.trunc\(Number\(p\.baseStreak\)\)\)/, 'baseStreak سالب/كسري يمر للعرض');
 });

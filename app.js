@@ -127,7 +127,7 @@ function normalizeBoard(data) {
     .map((p, i) => ({
       id: String(p.id),
       name: String(p.name),
-      baseStreak: Number.isFinite(Number(p.baseStreak)) ? Number(p.baseStreak) : 0,
+      baseStreak: Number.isFinite(Number(p.baseStreak)) ? Math.max(0, Math.trunc(Number(p.baseStreak))) : 0, // سالب/كسري من مصدر شاذ كان يعرض سلسلة مستحيلة (مراجعة 17:26)
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
     }))
     .sort((a, b) => (a.sort - b.sort) || (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name, 'ar'));
@@ -820,7 +820,9 @@ function wireEvents() {
     // هيدر Authorization لازم ASCII: توكن عربي/إيموجي يتخزن ثم كل تسجيل
     // يقع قبل الخادم بلا 401 يمسحه (تدريب+مراجعة 16:56)
     if (!token || /[^\x21-\x7E]/.test(token)) { showMessage('التوكن لازم يكون حروفًا وأرقامًا إنجليزية ورموزًا بس، من غير مسافات أو عربي — انسخه من جديد.', 'error'); return; }
-    try { localStorage.setItem(ADMIN_KEY, token); } catch (err) { /* تجاهل */ }
+    // فشل الحفظ كان يُبتلع والرسالة تعلن التفعيل كذبًا (مراجعة 17:26، قاعدة 31)
+    try { localStorage.setItem(ADMIN_KEY, token); } catch (err) { /* يتحقق تحت */ }
+    if (localStorage.getItem(ADMIN_KEY) !== token) { showMessage('التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.', 'error'); return; }
     dialog.close();
     renderAll();
     showMessage(
@@ -870,6 +872,7 @@ async function refresh(manual) {
 }
 
 async function init() {
+  let adminLinkError = '';
   /* دخول المشرف من رابط البوت الخاص: #admin=TOKEN يتحفظ في الجلسة ويتمسح من الرابط */
   try {
     const m = location.hash.match(/admin=([^&\s]+)/);
@@ -879,6 +882,7 @@ async function init() {
       let token = m[1];
       try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
       if (/^[\x21-\x7E]+$/.test(token)) localStorage.setItem(ADMIN_KEY, token);
+      else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
       // ?view= في العنوان ما يفضلش بعد استهلاك رابط المشرف (مراجعة 16:56)
       const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
@@ -911,6 +915,7 @@ async function init() {
     }
   }
 
+  if (adminLinkError) showMessage(adminLinkError, 'error');
   /* النهاردة بيتنقل بالتاريخ، وبيانات الخادم بتتحدث كل دقيقة */
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;

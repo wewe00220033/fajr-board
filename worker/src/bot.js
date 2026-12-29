@@ -68,7 +68,7 @@ export async function getSettings(env) {
   const bool = (key) =>
     raw[key] === undefined ? SETTING_DEFAULTS[key] : raw[key] === '1' || raw[key] === 'true';
   return {
-    title: raw.title || SETTING_DEFAULTS.title,
+    title: (typeof raw.title === 'string' && raw.title.trim()) || SETTING_DEFAULTS.title, // عنوان مسافات كان يفرّغ العنوان (تدريب+مراجعة 17:26)
     showStreaks: bool('showStreaks'),
     showTable: bool('showTable'),
     showRecordCard: bool('showRecordCard'),
