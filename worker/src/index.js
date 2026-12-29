@@ -97,6 +97,9 @@ async function handleRecord(request, env) {
   if (!isValidDateString(date)) {
     return json(request, env, { error: 'التاريخ لازم يكون YYYY-MM-DD صالح.' }, 400);
   }
+  if (date > cairoNowParts().date) {
+    return json(request, env, { error: 'ما ينفعش تسجيل يوم لسه جاي.' }, 400);
+  }
   if (!Number.isInteger(participantId) || participantId <= 0) {
     return json(request, env, { error: 'participantId لازم يكون رقمًا صحيحًا.' }, 400);
   }

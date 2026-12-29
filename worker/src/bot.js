@@ -112,6 +112,9 @@ export async function getBoardData(env) {
  * يرجع false لو المشارك مش موجود/غير نشط.
  */
 export async function recordStatus(env, { date, participantId, status, updatedBy }) {
+  // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
+  // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
+  if (date > cairoNowParts().date) return false;
   const participant = await env.DB.prepare(
     'SELECT id FROM participants WHERE id = ? AND active = 1',
   )
@@ -524,6 +527,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         const status = rawStatus === 'none' ? null : rawStatus;
         if (
           !isValidDateString(date) ||
+          date > cairoNowParts().date ||
           !Number.isInteger(Number(pid)) ||
           Number(pid) <= 0 ||
           !['present', 'absent', 'none'].includes(rawStatus)
@@ -546,7 +550,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const date = args[0];
-        if (!isValidDateString(date)) {
+        if (!isValidDateString(date) || date > cairoNowParts().date) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }

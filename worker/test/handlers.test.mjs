@@ -1044,3 +1044,33 @@ test('حارس الخطة: رد Telegram بلا ok يرمي وpreflight المر
   }), env);
   assert.equal(denied.status, 403, 'preflight من أصل مرفوض ما رجعش 403');
 });
+
+test('حارس الخطة: إعدادات إظهار بقيم غير 1/true مخفية وتسجيل المستقبل مرفوض', async () => {
+  // طفرة 13:26 تسربت: raw !== '0' كانت هتظهر ما أخفاه المالك عند أي
+  // قيمة تالفة. التنفيذ سلوكي بقاعدة وهمية مش نصي.
+  const { getSettings } = await import('../src/bot.js');
+  const db = { prepare: () => ({ async all() { return { results: [
+    { key: 'showStreaks', value: 'false' },
+    { key: 'showTable', value: 'garbage' },
+    { key: 'showRecordCard', value: '1' },
+  ] }; } }) };
+  const settings = await getSettings({ DB: db });
+  assert.deepEqual(
+    [settings.showStreaks, settings.showTable, settings.showRecordCard],
+    [false, false, true], 'قيمة إظهار غير 1/true ظهرت للمشاهدين');
+  // ملحوظة طفرات 13:26: الخادم كان بيقبل تسجيل يوم لسه جاي.
+  const future = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret' },
+    body: JSON.stringify({ date: '2999-01-01', participantId: 1, status: 'present' }),
+  }), env);
+  assert.equal(future.status, 400, 'تسجيل مستقبلي من API اتقبل');
+});
+
+test('حارس الخطة: حالة غير معروفة ما تضخّمش السلسلة كحاضر مؤقت', async () => {
+  // مراجعة 13:26 بالتنفيذ: 'presnet' كانت بتتحسب +1 مؤقت زي الفجوة.
+  const { computeStreak } = await import('../../shared/streaks.js');
+  const r = computeStreak(5, ['present', 'presnet', 'present']);
+  assert.equal(r.streak, 7, 'قيمة مجهولة ضخّمت السلسلة');
+  assert.equal(r.provisional, true, 'قيمة مجهولة ما اتعلمتش مؤقتة');
+});

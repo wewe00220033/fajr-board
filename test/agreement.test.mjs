@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 142, `عدد الاختبارات نقص: ${count} < 142`);
+  assert.ok(count >= 146, `عدد الاختبارات نقص: ${count} < 146`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -1213,4 +1213,38 @@ test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ 
   // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
   assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
     'نهايات الأسطر مش مثبّتة في الريبو');
+});
+
+test('حارس الخطة: aria-pressed لأزرار التسجيل وبيئة نشر Pages مثبّتة', () => {
+  // طفرتا 13:26 تسربتا: قلب aria-pressed لزر حاضر، وتغيير اسم بيئة
+  // النشر من github-pages لغيرها عدّيا خضراء.
+  assert.match(appJs, /presentBtn\.setAttribute\('aria-pressed', String\(status === 'present'\)\)/,
+    'aria-pressed زر حاضر مش مربوط بالحالة الحالية');
+  assert.match(appJs, /absentBtn\.setAttribute\('aria-pressed', String\(status === 'absent'\)\)/,
+    'aria-pressed زر غائب مش مربوط بالحالة الحالية');
+  assert.match(pagesWorkflow, /environment:\s*\n\s*name: github-pages/,
+    'بيئة نشر Pages مش مثبّتة على github-pages');
+  // مراجعة 13:26: صف النهاردة المختار كان بيخسر شريطه البينك.
+  assert.match(stylesCss, /tr\.row-today\.row-selected th \{ border-inline-start: 6px solid var\(--today-bg\); \}/,
+    'شريط النهاردة بيضيع لما الصف مختار');
+});
+
+test('حارس الخطة: لا تصادم مسارات بحالة الأحرف ولا خروج شبكة من الاختبارات', () => {
+  // تدريب 13:26: readme.md جنب README.md عدّى على Linux وبيخبط على
+  // Windows، واختبار fetch حقيقي للإنترنت عدّى أخضر من بوابة النشر.
+  const skip = new Set(['.git', 'node_modules']);
+  const walk = (dir) => readdirSync(new URL(dir ? `${dir}/` : './', root), { withFileTypes: true })
+    .filter((e) => !skip.has(e.name))
+    .flatMap((e) => (e.isDirectory() ? walk(dir ? `${dir}/${e.name}` : e.name) : [dir ? `${dir}/${e.name}` : e.name]));
+  const seen = new Map();
+  const collisions = [];
+  for (const f of walk('')) {
+    const key = f.toLowerCase();
+    if (seen.has(key)) collisions.push(`${seen.get(key)} <> ${f}`);
+    seen.set(key, f);
+  }
+  assert.deepEqual(collisions, [], `مسارات متصادمة بحالة الأحرف: ${collisions.join(', ')}`);
+  const egress = new RegExp('(?<![\\w.])fetch' + '\\s*\\(\\s*[\'"]https?://(?!localhost|127\\.)');
+  assert.doesNotMatch(allTestSources, egress,
+    'اختبار بينده شبكة حقيقية: العزل فرض مش اتفاق');
 });

@@ -70,6 +70,10 @@ export function computeStreak(baseStreak, statuses) {
       provisionalDays = 0;
     } else if (status === STATUS.PRESENT) {
       streak += 1;
+    } else if (raw !== null && raw !== undefined && String(raw).trim() !== '' && status === null) {
+      // قيمة غير معروفة غير فارغة (غلطة/فساد مصدر) مش فجوة: ما تضخّمش
+      // السلسلة كحاضر مؤقت، وتتعلم مؤقتة لحد ما تتصلح (مراجعة 13:26).
+      provisionalDays += 1;
     } else {
       // missing أو فجوة (null): ✓ مؤقت
       streak += 1;
