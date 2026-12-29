@@ -750,3 +750,25 @@ test('حارس الخطة: سلاسل مخفية ما تظهرش لغير الم
   assert.ok(!texts.some((t) => t.includes('السلسلة:')),
     'السلاسل المخفية ظهرت لغير المالك في البوت');
 });
+
+test('حارس الخطة: أزرار تبديل صلاحيات مستخدم البوت تكتب عكس القيمة', async () => {
+  // طفرة 08:56: can_edit = can_edit خلّى زرار سحب صلاحية التسجيل
+  // بلا أثر والمستخدم يفضل يقدر يسجّل، والاختبارات خضراء.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envT = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  for (const [action, column] of [['uedit', 'can_edit'], ['uview', 'can_view'], ['uactive', 'active']]) {
+    await handleUpdate({
+      callback_query: {
+        id: 'cb-t', from: { id: 999 }, data: `${action}:555`,
+        message: { message_id: 5, chat: { id: 999 } },
+      },
+    }, envT, fetchFn);
+    const w = fake.writes.filter((x) => x.sql.includes('UPDATE telegram_users')).at(-1);
+    assert.ok(w?.sql.includes(`${column} = 1 - ${column}`),
+      `تبديل ${column} بقى بلا أثر: ${w?.sql}`);
+    assert.deepEqual(w.args, [555]);
+  }
+});

@@ -11,6 +11,10 @@ import {
 
 test('normalizeStatus يوحد الصيغ العربية والرموز', () => {
   assert.equal(normalizeStatus('present'), STATUS.PRESENT);
+  // طفرة 08:56: حذف toLowerCase خلّى الصيغ الكبيرة «؟ مؤقت» بدل معناها
+  assert.equal(normalizeStatus(' Present '), STATUS.PRESENT);
+  assert.equal(normalizeStatus('ABSENT'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('Upcoming'), STATUS.FUTURE);
   assert.equal(normalizeStatus('حاضر'), STATUS.PRESENT);
   assert.equal(normalizeStatus('✓'), STATUS.PRESENT);
   assert.equal(normalizeStatus('absent'), STATUS.ABSENT);

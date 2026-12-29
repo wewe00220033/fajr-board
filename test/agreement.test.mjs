@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 92, `عدد الاختبارات نقص: ${count} < 92`);
+  assert.ok(count >= 96, `عدد الاختبارات نقص: ${count} < 96`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,13 +562,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 242, `عدد المهام نقص: ${tasks.tasks.length} < 242`);
-  assert.ok(Math.max(...ids) >= 242, 'أعلى رقم مهمة نقص عن 242: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 264, `عدد المهام نقص: ${tasks.tasks.length} < 264`);
+  assert.ok(Math.max(...ids) >= 264, 'أعلى رقم مهمة نقص عن 264: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 103, `قواعد مرآة الحارس نقصت: ${rules.length} < 103`);
+  assert.ok(rules.length >= 108, `قواعد مرآة الحارس نقصت: ${rules.length} < 108`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -809,4 +809,57 @@ test('حارس الخطة: متغيرات ألوان الحالات معرّفة
     const defs = stylesCss.match(new RegExp(`${name}\\s*:`, 'g')) ?? [];
     assert.equal(defs.length, 1, `${name} معرّف ${defs.length} مرة؛ تجاوز cascade ممكن`);
   }
+});
+
+test('حارس الخطة: SW ما يكاشش رد خطأ في فرع الكاش-أولًا', async () => {
+  // طفرة 08:56: if (true) بدل response.ok خزّنت 404 لأصل واجهة
+  // وقدّمته بعدين كأنه الأصل السليم، والاختبارات فضلت خضراء.
+  const handlers = {};
+  const puts = [];
+  const sandbox = {
+    URL, console,
+    fetch: async () => ({ ok: false, status: 404, clone() { return this; } }),
+    caches: {
+      open: async () => ({ put: async (...a) => { puts.push(a); }, addAll: async () => {} }),
+      match: async () => undefined,
+      keys: async () => [],
+      delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    location: { origin: 'https://wewe00220033.github.io' },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  let responded;
+  handlers.fetch({
+    request: { method: 'GET', mode: 'cors', url: 'https://wewe00220033.github.io/fajr-board/manifest.webmanifest' },
+    respondWith: (p) => { responded = p; },
+  });
+  await responded;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(puts, [], 'SW كاش رد خطأ فهيقدّمه بعدين كأصل سليم');
+});
+
+test('حارس الخطة: عنوان workers.dev مفتوح وحقل توكن المشرف مخفي', () => {
+  // طفرتا 08:56: workers_dev=false يقفل عنوان الـworker مع أول نشر
+  // بلا custom domain، وtype=text يكشف التوكن أثناء الكتابة.
+  assert.match(wranglerToml, /^workers_dev = true$/m,
+    'workers_dev اتقفل فالنشر الجاي يموّت عنوان الـworker');
+  assert.match(indexHtml, /<input type="password" id="adminTokenInput" autocomplete="off"/,
+    'توكن المشرف بقى مكشوفًا أثناء الكتابة أو بإكمال تلقائي');
+});
+
+test('حارس الخطة: رفض 401 عند التسجيل يمسح توكن المشرف من المخزنين', () => {
+  // طفرة 08:56: 401 بقت 404 في recordMany فتوكن بايظ فضل محفوظًا
+  // ووضع المشرف شغال وكل تسجيل يفشل؛ فحص المسح القديم كان مقيدًا
+  // بمعالج زر المشرف بس.
+  const rec = section(appJs, 'async function recordMany', '/* ================= أحداث الواجهة');
+  assert.match(rec, /err\.status === 401 \|\| err\.status === 403/,
+    'فرع رفض التوكن عند التسجيل اتغيّر');
+  assert.match(rec, /localStorage\.removeItem\(ADMIN_KEY\); sessionStorage\.removeItem\(ADMIN_KEY\)/,
+    'رفض التوكن ما بيمسحوش من المخزنين');
 });
