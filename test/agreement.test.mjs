@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 131, `عدد الاختبارات نقص: ${count} < 131`);
+  assert.ok(count >= 138, `عدد الاختبارات نقص: ${count} < 138`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -565,13 +565,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 338, `عدد المهام نقص: ${tasks.tasks.length} < 338`);
-  assert.ok(Math.max(...ids) >= 338, 'أعلى رقم مهمة نقص عن 338: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 346, `عدد المهام نقص: ${tasks.tasks.length} < 346`);
+  assert.ok(Math.max(...ids) >= 346, 'أعلى رقم مهمة نقص عن 346: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 132, `قواعد مرآة الحارس نقصت: ${rules.length} < 132`);
+  assert.ok(rules.length >= 137, `قواعد مرآة الحارس نقصت: ${rules.length} < 137`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1137,4 +1137,53 @@ test('حارس الخطة: أسماء المشاركين معزولة الاتج
   assert.match(appJs, /el\('bdi', 'streak-name', p\.name\)/, 'اسم السلسلة بلا عزل اتجاه');
   assert.match(appJs, /el\('bdi', 'record-name', p\.name\)/, 'اسم التسجيل بلا عزل اتجاه');
   assert.match(appJs, /th\.appendChild\(el\('bdi', '', p\.name\)\)/, 'اسم عمود الجدول بلا عزل اتجاه');
+});
+
+test('حارس الخطة: اتجاه شرط الرؤية والتجريبي يجرب الـAPI قبل الاستسلام', () => {
+  // طفرة 11:56: قلب !== إلى === عدّت فالتحديث الدوري بقى للمخفية بس؛
+  // وتدريب 11:56: التجريبي بعد فشل لحظي ما كانش بيجرب الـAPI تاني أبدًا.
+  assert.match(appJs, /document\.visibilityState !== 'visible'/, 'شرط رؤية التحديث الدوري مقلوب أو غائب');
+  const refreshFn = section(appJs, 'async function refresh(manual)', 'async function init()');
+  assert.ok(refreshFn.indexOf('fetchBoardData()') < refreshFn.indexOf('loadDemoData()'),
+    'التحديث في التجريبي لا يجرب المصدر الحقيقي أولًا');
+  assert.match(refreshFn, /state\.mode = 'api'/, 'نجاح إعادة المحاولة لا يخرج من التجريبي');
+  assert.match(appJs, /else if \(state\.apiBase \|\|/, 'المؤقت الدوري لا يعيد محاولة الـAPI في التجريبي');
+});
+
+test('حارس الخطة: بنود الاتفاق لا تُعلَّم منجزة في الريبو بلا دليل حي', () => {
+  // طفرة 11:56: تعليم البنود الثمانية [x] عدّى؛ الإنجاز يثبت في سجل
+  // الشغل بالدليل، والخانات تبقى فارغة حتى لا يبان الاتفاق منجزًا زورًا.
+  assert.doesNotMatch(agreement, /^- \[x\]/m, 'بند اتفاق معلَّم منجزًا في الريبو');
+});
+
+test('حارس الخطة: cron التذكير مربوط بـwaitUntil واستدعاءات الإقلاع مثبتة', () => {
+  // طفرة/مراجعة 11:56: حذف ctx.waitUntil عدّى، وحذف wireEvents() أو
+  // ربط DOMContentLoaded كان سيعدي لأن التعريفات وحدها مثبتة.
+  assert.match(workerIndex, /ctx\.waitUntil\(\s*runReminders\(env\)/, 'التذكير غير مربوط بـwaitUntil');
+  assert.match(appJs, /^\s*wireEvents\(\);/m, 'استدعاء wireEvents غائب');
+  assert.match(appJs, /^\s*registerServiceWorker\(\);/m, 'استدعاء تسجيل SW غائب');
+  assert.match(appJs, /document\.addEventListener\('DOMContentLoaded', init\)/, 'ربط init بالإقلاع غائب');
+});
+
+test('حارس الخطة: لا ملف اختبار شارد في أي مجلد بالريبو', () => {
+  // مراجعة 11:56: جرد الشوارد كان محصورًا في مجلدي الاختبار، فملف
+  // shared/streaks.test.mjs كان سيختفي من CI والحارس معًا.
+  const skip = new Set(['node_modules', '.git']);
+  const walk = (dir) => readdirSync(new URL(dir ? `${dir}/` : './', root), { withFileTypes: true })
+    .filter((e) => !skip.has(e.name))
+    .flatMap((e) => (e.isDirectory() ? walk(dir ? `${dir}/${e.name}` : e.name) : [dir ? `${dir}/${e.name}` : e.name]));
+  const stray = walk('')
+    .filter((f) => /\.(test|spec)\.[cm]?[jt]s$/.test(f))
+    .filter((f) => !/^(test|worker\/test)\/[^/]+\.test\.mjs$/.test(f));
+  assert.deepEqual(stray, [], `ملفات اختبار خارج مشغّل CI: ${stray.join(', ')}`);
+});
+
+test('حارس الخطة: أقرب ناقص من المستقبل وفترة فارغة وبانر الوضع المعلن', () => {
+  // مراجعة 11:56: رسالة اكتمال كاذبة من يوم مستقبلي، ومسح حقل الفترة
+  // يحفظ صفرًا، وبانر التجريبي بلا إعلان لقارئ الشاشة.
+  assert.match(appJs, /state\.selected >= state\.today && findOldestMissing\(\)/,
+    'حارس رسالة الاكتمال من يوم مستقبلي غائب');
+  assert.match(appJs, /v === '' \? prev/, 'حقل فترة فارغ لا يحتفظ بالقيمة السابقة');
+  assert.match(indexHtml, /id="modeBanner" role="status" aria-live="polite"/,
+    'بانر الوضع بلا منطقة حية');
 });

@@ -8,14 +8,14 @@
   <title>مبادرة رجال الفجر</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
   <!--
     config.js غير موجود في الريبو عمدًا: انسخ config.example.js إلى config.js
     وحط فيه apiBase وviewToken. لو الملف مش موجود الصفحة بتشتغل بوضع تجريبي محلي.
     توكن المشرف ما بيتحطش هنا أبدًا؛ بيتدخل من زرار «دخول المشرف» وبيتخزن sessionStorage بس.
   -->
   <script src="config.js" defer></script>
-  <script src="app.js?v=11" defer></script>
+  <script src="app.js?v=12" defer></script>
 </head>
 <body>
   <div class="page">
@@ -25,7 +25,7 @@
       <h1 id="boardTitle">مبادرة رجال الفجر</h1>
       <p class="today-line" id="todayLine">جاري التحميل…</p>
 
-      <div class="mode-banner" id="modeBanner" hidden></div>
+      <div class="mode-banner" id="modeBanner" role="status" aria-live="polite" hidden></div>
 
       <div class="admin-bar">
         <span class="admin-state" id="adminState">وضع المشاهدة — التسجيل للمشرف بس</span>

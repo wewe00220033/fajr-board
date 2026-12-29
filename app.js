@@ -711,6 +711,10 @@ function wireEvents() {
     if (next) {
       selectDate(next, true);
       showMessage('واقف هنا ◎ على أقرب يوم ناقص بعد اليوم اللي كنت عليه: ' + formatDate(next), '');
+    } else if (state.selected >= state.today && findOldestMissing()) {
+      // واقف على النهاردة/بكرة وفيه ناقص قبله: «مفيش ناقص» كانت
+      // بتتقرأ اكتمالًا والسجل ناقص فعلًا (مراجعة 11:56)
+      showMessage('فيه يوم ناقص لحد النهاردة قبل اليوم اللي واقف عليه — استخدم «البدء من أقدم ناقص».', 'error');
     } else {
       showMessage('مفيش يوم ناقص بعد اليوم ده لحد النهاردة ✓', 'ok');
     }
@@ -727,9 +731,14 @@ function wireEvents() {
   });
 
   const onPeriodChange = () => {
+    // مسح الحقل للكتابة من جديد كان بيحفظ صفرًا فورًا (مراجعة 11:56)
+    const keep = (id, prev, max) => {
+      const v = $(id).value.trim();
+      return v === '' ? prev : clamp(Number(v) || 0, 0, max);
+    };
     state.period = {
-      before: clamp(Number($('periodBefore').value) || 0, 0, 730),
-      after: clamp(Number($('periodAfter').value) || 0, 0, 90),
+      before: keep('periodBefore', state.period.before, 730),
+      after: keep('periodAfter', state.period.after, 90),
     };
     try { localStorage.setItem(PERIOD_KEY, JSON.stringify(state.period)); } catch (e) { /* تجاهل */ }
     renderTable();
@@ -807,6 +816,18 @@ function wireEvents() {
 /* ================= التحديث والبدء ================= */
 
 async function refresh(manual) {
+  if (state.mode === 'demo' && state.apiBase && state.viewToken) {
+    // فشل API لحظي عند الفتح كان بيعلّق الجلسة في التجريبي للأبد:
+    // التحديث اليدوي والدوري لازم يجربا المصدر الحقيقي الأول (تدريب 11:56)
+    try {
+      const board = await fetchBoardData();
+      state.mode = 'api';
+      applyBoard(board, true);
+      renderAll();
+      showMessage('رجع الاتصال بالخادم ✓ دي البيانات الحقيقية دلوقتي.', 'ok');
+      return;
+    } catch (err) { /* لسه واقع: نكمل تجريبي تحت */ }
+  }
   if (state.mode === 'demo') {
     const wasToday = state.today;
     state.today = todayLocalKey();
@@ -873,7 +894,7 @@ async function init() {
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (state.mode === 'api') refresh(false);
-    else if (todayLocalKey() !== state.today) refresh(false);
+    else if (state.apiBase || todayLocalKey() !== state.today) refresh(false);
   }, 60000);
 }
 

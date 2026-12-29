@@ -457,6 +457,11 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // البوت خاص: قائمة المشرف فيها رابط #admin= بالتوكن، فأي محادثة جماعية
   // جمهورها أوسع من المرسل وتسريبها لكل الأعضاء (تدريب 10:56).
   if (message.chat.type && message.chat.type !== 'private') {
+    // زر قديم في مجموعة: رد فارغ يوقف مؤشر التحميل من غير أي محتوى
+    // أو أسرار، فالصمت يبان قرارًا لا تعليقًا (مراجعة 11:56)
+    if (callback) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
+    }
     return { handled: true, reason: 'group-chat' };
   }
 
@@ -644,13 +649,13 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         mainMenu(env, user),
         fetchFn,
       );
-    } else if (/^\/board(@\w+)?\b/i.test(text)) {
+    } else if (/^\/board(@\w+)?\s*$/i.test(text)) {
       if (!canView(user)) {
         await sendMessage(env, chatId, 'مش مسموح لك تشوف اللوحة.', undefined, fetchFn);
       } else {
         await sendMessage(env, chatId, await boardText(env, user), mainMenu(env, user), fetchFn);
       }
-    } else if (/^\/today(@\w+)?\b/i.test(text)) {
+    } else if (/^\/today(@\w+)?\s*$/i.test(text)) {
       if (!canEdit(user)) {
         await sendMessage(env, chatId, 'مش مسموح لك تسجّل.', undefined, fetchFn);
       } else {
@@ -681,7 +686,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           fetchFn,
         );
       }
-    } else if (/^\/users(@\w+)?\b/i.test(text)) {
+    } else if (/^\/users(@\w+)?\s*$/i.test(text)) {
       if (!isOwner(user)) {
         await sendMessage(env, chatId, 'إدارة المستخدمين صلاحية المالك بس.', undefined, fetchFn);
       } else {

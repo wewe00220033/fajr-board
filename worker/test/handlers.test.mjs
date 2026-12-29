@@ -942,3 +942,51 @@ test('حارس الخطة: /adduser لا يصنع مالكًا', async () => {
   assert.ok(!added || added.args[2] !== 'owner',
     `/adduser صنع مالكًا: ${JSON.stringify(added?.args)}`);
 });
+
+test('حارس الخطة: إعادة إضافة مستخدم تفعّله وزر المجموعة يُرد عليه فارغًا', async () => {
+  // طفرة 11:56: active=0 في ON CONFLICT عدّت فإعادة الإضافة تعطّل بدل
+  // التفعيل؛ ومراجعة 11:56: زر مجموعة بلا answerCallbackQuery يعلق.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const calls = [];
+  const fetchFn = async (url, opts) => {
+    calls.push({ url: String(url), body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 555001 مشاهد viewer' } }, envBot, fetchFn);
+  const upsert = fake.writes.find((w) => w.sql.includes('telegram_users'));
+  assert.ok(upsert, 'كتابة إضافة المستخدم غائبة');
+  assert.match(upsert.sql, /ON CONFLICT[\s\S]*active = 1/, 'إعادة الإضافة لا تفعّل المستخدم');
+  assert.doesNotMatch(upsert.sql, /active = 0/, 'إعادة الإضافة تعطّل المستخدم');
+
+  calls.length = 0;
+  const res = await handleUpdate(
+    { callback_query: { id: 'cb-group', from: { id: 999 }, data: 'menu',
+      message: { message_id: 7, chat: { id: -100, type: 'supergroup' } } } },
+    envBot, fetchFn);
+  assert.equal(res.reason, 'group-chat');
+  assert.equal(calls.length, 1, 'زر المجموعة لم يتلق ردًا واحدًا فارغًا');
+  assert.ok(calls[0].url.endsWith('/answerCallbackQuery'));
+  assert.equal(calls[0].body.text, undefined, 'رد زر المجموعة يحمل نصًا');
+});
+
+test('حارس الخطة: أوامر البوت ترفض وسائط زائدة بدل تجاهلها', async () => {
+  // مراجعة 11:56: /today <تاريخ> كان يفتح النهاردة فيُسجَّل على يوم
+  // غير المقصود؛ الأمر بوسيط زائد يقع لقائمة الاختيار لا لشاشة تسجيل.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/today 2026-12-28' } }, envBot, fetchFn);
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0].text, /سجّل|حاضر/, '/today بوسيط فتح شاشة تسجيل');
+});
