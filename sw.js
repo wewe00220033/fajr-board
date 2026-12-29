@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v13';
+const CACHE = 'fajr-board-v14';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=13',
-  'app.js?v=13',
+  'styles.css?v=14',
+  'app.js?v=14',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -51,12 +51,16 @@ self.addEventListener('fetch', (event) => {
     const isNavigate = request.mode === 'navigate';
     event.respondWith(
       fetch(request)
-        .then((response) => {
+        .then(async (response) => {
           if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy));
+            return response;
           }
-          return response;
+          /* رد خطأ HTTP (404/500) مش نجاح: النسخة المخزنة السليمة أولى
+             من صفحة خطأ (مراجعة 12:56 بمحاكاة). */
+          const cached = await caches.match(isNavigate ? 'index.html' : request);
+          return cached || response;
         })
         .catch(() => caches.match(isNavigate ? 'index.html' : request))
     );

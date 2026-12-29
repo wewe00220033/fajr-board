@@ -1027,3 +1027,20 @@ test('حارس الخطة: بداية النهاردة وحد اسم 64 ومسا
   assert.equal(cors.headers.get('access-control-allow-origin'), 'https://example.pages.dev',
     'مسافة حول ALLOWED_ORIGIN عطّلت CORS');
 });
+
+test('حارس الخطة: رد Telegram بلا ok يرمي وpreflight المرفوض 403', async () => {
+  // طفرتا 12:56 تسربتا: !data?.ok ← data?.ok===false عدّى ردًا فارغًا
+  // كنجاح، و204 بدل 403 للـOPTIONS المرفوض عدّى لأن CORS اتفحص بالهيدرز بس.
+  const { tg } = await import('../src/bot.js');
+  const emptyFetch = async () => new Response('<html>proxy</html>', { status: 200 });
+  await assert.rejects(() => tg({ BOT_TOKEN: 'x' }, 'sendMessage', {}, emptyFetch),
+    /failed/, 'رد Telegram غير JSON اتحسب نجاحًا');
+  const noOkFetch = async () => new Response(JSON.stringify({ result: {} }), {
+    headers: { 'content-type': 'application/json' } });
+  await assert.rejects(() => tg({ BOT_TOKEN: 'x' }, 'sendMessage', {}, noOkFetch),
+    /failed/, 'رد Telegram بلا ok اتحسب نجاحًا');
+  const denied = await worker.fetch(new Request('https://x.test/api/board', {
+    method: 'OPTIONS', headers: { Origin: 'https://evil.example' },
+  }), env);
+  assert.equal(denied.status, 403, 'preflight من أصل مرفوض ما رجعش 403');
+});

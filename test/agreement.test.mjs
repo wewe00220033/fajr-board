@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 139, `عدد الاختبارات نقص: ${count} < 139`);
+  assert.ok(count >= 142, `عدد الاختبارات نقص: ${count} < 142`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -565,13 +565,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 346, `عدد المهام نقص: ${tasks.tasks.length} < 346`);
+  assert.ok(tasks.tasks.length >= 375, `عدد المهام نقص: ${tasks.tasks.length} < 375`);
   assert.ok(Math.max(...ids) >= 346, 'أعلى رقم مهمة نقص عن 346: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 137, `قواعد مرآة الحارس نقصت: ${rules.length} < 137`);
+  assert.ok(rules.length >= 147, `قواعد مرآة الحارس نقصت: ${rules.length} < 147`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1191,4 +1191,26 @@ test('حارس الخطة: أقرب ناقص من المستقبل وفترة ف
   assert.match(appJs, /v === '' \? prev/, 'حقل فترة فارغ لا يحتفظ بالقيمة السابقة');
   assert.match(indexHtml, /id="modeBanner" role="status" aria-live="polite"/,
     'بانر الوضع بلا منطقة حية');
+});
+
+test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ HTTP ونهايات الأسطر', () => {
+  // طفرة 12:56: showStreaks !== false ← === true عدّت؛ غياب الإعدادات
+  // كان هيخفي السلاسل بدل الافتراضي «ظاهرة». تنفيذ فعلي للدالة المستخرجة.
+  const start = appJs.indexOf('function normalizeBoard(data)');
+  const end = appJs.indexOf('function applyBoard', start);
+  assert.ok(start >= 0 && end > start, 'normalizeBoard مش موجودة');
+  const ctx = { isValidKey: (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) };
+  vm.createContext(ctx);
+  vm.runInContext(appJs.slice(start, end) + ';this.normalizeBoard = normalizeBoard;', ctx);
+  const board = ctx.normalizeBoard({ participants: [{ id: 1, name: 'سليم' }] });
+  assert.deepEqual(
+    [board.settings.showStreaks, board.settings.showTable, board.settings.showRecordCard],
+    [true, true, true], 'غياب الإعدادات أخفى أقسامًا افتراضيًا ظاهرة');
+  // مراجعة 12:56 بمحاكاة: رد 500 كان يرجع بدل النسخة المخزنة السليمة.
+  const sw = read('sw.js');
+  assert.match(sw, /const cached = await caches\.match\(isNavigate \? 'index\.html' : request\);\s*return cached \|\| response;/,
+    'SW ما بيقعش على الكاش عند رد HTTP خطأ');
+  // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
+  assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
+    'نهايات الأسطر مش مثبّتة في الريبو');
 });

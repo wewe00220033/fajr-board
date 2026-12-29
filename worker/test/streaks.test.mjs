@@ -137,3 +137,9 @@ test('حارس الخطة: أساس سلسلة سالب يتقص لصفر مش �
   assert.equal(computeStreak(-3, ['present']).streak, 1);
   assert.equal(computeStreak(-3, []).streak, 0);
 });
+
+test('حارس الخطة: أساس سلسلة كسري يتقص مش يتقرب لفوق', () => {
+  // طفرة 12:56: Math.trunc ← Math.round عدّت؛ 17.6 كانت هتبقى 18.
+  assert.equal(computeStreak(17.6, []).streak, 17);
+  assert.equal(computeStreak(17.6, ['present']).streak, 18);
+});
