@@ -679,3 +679,49 @@ test('حارس الخطة: سر فارغ في الإعداد ما يفتحش ا�
   assert.equal(record.status, 401, 'سر مشرف فارغ فتح التسجيل');
   assert.equal(fake.writes.length, 0, 'سر فارغ كتب في القاعدة');
 });
+
+test('حارس الخطة: فشل تعديل رسالة البوت غير «not modified» يبعت رسالة جديدة', async () => {
+  // طفرة 07:56: ابتلاع أي خطأ تعديل عدّى؛ زر على رسالة اتمسحت بلا رد.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const methods = [];
+  const fetchFn = async (url) => {
+    const method = String(url).split('/').pop();
+    methods.push(method);
+    if (method === 'editMessageText') {
+      return new Response(JSON.stringify({ ok: false, description: 'Bad Request: message to edit not found' }),
+        { headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { callback_query: { id: 'cb-edit-fail', from: { id: 999 }, data: 'menu',
+      message: { message_id: 11, chat: { id: 999 } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.ok(methods.includes('sendMessage'),
+    `فشل التعديل اتبتلع بلا رسالة بديلة: ${methods}`);
+});
+
+test('حارس الخطة: /adduser يرفض رقم تيليجرام قصيرًا بلا كتابة', async () => {
+  // طفرة 07:56: تخفيف \d{5,} إلى \d{1,} عدّى وقبل أرقامًا غير صالحة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999 }, text: '/adduser 123 أحمد' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, 0,
+    'رقم قصير اتكتب مستخدم بوت');
+});
+
+test('حارس الخطة: Bearer يقبل مسافتين أو Tab بعد الكلمة', async () => {
+  // طفرة 07:56: مسافة واحدة بالضبط رفضت توكنًا صحيحًا 401 بصمت.
+  for (const authorization of ['Bearer  admin-secret', 'Bearer\tadmin-secret']) {
+    const res = await worker.fetch(new Request('https://x.test/api/board', {
+      headers: { authorization },
+    }), { ...env, DB: fakeDb().DB });
+    assert.equal(res.status, 200, `Bearer بمسافة بيضاء مختلفة اترفض: ${JSON.stringify(authorization)}`);
+  }
+});

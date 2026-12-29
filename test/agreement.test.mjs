@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 76, `عدد الاختبارات نقص: ${count} < 76`);
+  assert.ok(count >= 81, `عدد الاختبارات نقص: ${count} < 81`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,13 +562,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 218, `عدد المهام نقص: ${tasks.tasks.length} < 218`);
-  assert.ok(Math.max(...ids) >= 218, 'أعلى رقم مهمة نقص عن 218: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 231, `عدد المهام نقص: ${tasks.tasks.length} < 231`);
+  assert.ok(Math.max(...ids) >= 231, 'أعلى رقم مهمة نقص عن 231: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 94, `قواعد مرآة الحارس نقصت: ${rules.length} < 94`);
+  assert.ok(rules.length >= 98, `قواعد مرآة الحارس نقصت: ${rules.length} < 98`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -682,4 +682,65 @@ test('حارس الخطة: جلب اللوحة يرمّز توكن المشاه�
   await sandbox.result;
   assert.equal(sandbox.seenUrl, 'https://api.test/api/board?view=a%26b%23c%20d',
     'توكن المشاهدة ما اترمّزش كاملًا في رابط جلب اللوحة');
+});
+
+test('حارس الخطة: لا مصارف DOM خطرة في الواجهة المنشورة', () => {
+  // بحث 07:56: CSP طبقة ثانية؛ refactor لقالب innerHTML يحوّل اسمًا
+  // مخزّنًا في D1 لـstored XSS في متصفح المشرف بلا أي بوابة توقّعه.
+  assert.doesNotMatch(appJs, /\b(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|document\.write|eval)\b|\bFunction\s*\(/,
+    'مصرف DOM خطر ظهر في app.js؛ العرض بـtextContent/createElement فقط');
+});
+
+test('حارس الخطة: معرّفات عناصر index.html فريدة', () => {
+  // مراجعة 07:56: getElementById يرجع أول تطابق، فتكرار id يربط
+  // الأحداث بعنصر ويترك الثاني ميتًا والاختبارات خضراء.
+  const ids = [...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, `id مكرر في index.html: ${ids}`);
+});
+
+test('حارس الخطة: صلاحيات workflow العليا قراءة فقط حرفيًا', () => {
+  // طفرة 07:56: contents: write على المستوى الأعلى عدّت؛ الاختبار
+  // القديم كان يحرس بلوك وظيفة النشر فقط.
+  assert.match(pagesWorkflow, /^permissions:\n {2}contents: read\n/m,
+    'صلاحيات المستوى الأعلى في pages.yml اتوسعت عن contents: read');
+  assert.doesNotMatch(pagesWorkflow, /contents: write/, 'contents: write ظهرت في pages.yml');
+});
+
+test('حارس الخطة: normalizeBoard يسقط حالة missing ولا يبقيها سجلًا', () => {
+  // طفرة 07:56: قبول missing أبقاها قيمة صادقة فاليوم الناقص بان مكتملًا.
+  const fn = section(appJs, 'function normalizeBoard(data)', 'function applyBoard');
+  const sandbox = { result: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = (k) => /^\\d{4}-\\d{2}-\\d{2}$/.test(k);
+    ${fn}
+    this.result = normalizeBoard({
+      participants: [{ id: 1, name: 'سليم' }],
+      records: { '2026-12-28': { 1: 'missing' }, '2026-12-29': { 1: 'present' } },
+      settings: {}, serverDate: '2026-12-29',
+    });
+  `, sandbox);
+  assert.deepEqual(Object.keys(sandbox.result.records), ['2026-12-29'],
+    'حالة missing اتحفظت سجلًا بدل إسقاطها');
+});
+
+test('حارس الخطة: اليوم الحالي غير المسجل لا يُحسب فجوة بعد آخر حضور', () => {
+  // طفرة 07:56: d <= today جعلت النهاردة فجوة ناقصة فالسلسلة مؤقتة.
+  const fn = section(appJs, 'function computeStreak(p)', '/* ================= العرض');
+  const sandbox = { result: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const state = { today: '2026-12-29', records: { '2026-12-28': { 1: 'present' } } };
+    const statusOn = (d, id) => (state.records[d] && state.records[d][id]) || null;
+    const knownStart = () => '2026-12-28';
+    const addDays = (key, n) => {
+      const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    ${fn}
+    this.result = computeStreak({ id: '1', baseStreak: 0 });
+  `, sandbox);
+  assert.equal(sandbox.result.provisional, false,
+    'النهاردة غير المسجل اتحسب فجوة ناقصة بعد آخر حضور');
+  assert.match(sandbox.result.note, /النهاردة لسه ما اتسجلش/);
 });
