@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 172, `عدد الاختبارات نقص: ${count} < 172`);
+  assert.ok(count >= 176, `عدد الاختبارات نقص: ${count} < 176`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -571,13 +571,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 465, `عدد المهام نقص: ${tasks.tasks.length} < 465`);
-  assert.ok(Math.max(...ids) >= 465, 'أعلى رقم مهمة نقص عن 465: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 470, `عدد المهام نقص: ${tasks.tasks.length} < 470`);
+  assert.ok(Math.max(...ids) >= 470, 'أعلى رقم مهمة نقص عن 470: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 212, `قواعد مرآة الحارس نقصت: ${rules.length} < 212`);
+  assert.ok(rules.length >= 217, `قواعد مرآة الحارس نقصت: ${rules.length} < 217`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1222,7 +1222,7 @@ test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ 
     [true, true, true], 'غياب الإعدادات أخفى أقسامًا افتراضيًا ظاهرة');
   // مراجعة 12:56 بمحاكاة: رد 500 كان يرجع بدل النسخة المخزنة السليمة.
   const sw = read('sw.js');
-  assert.match(sw, /const cached = await caches\.match\(isNavigate \? 'index\.html' : request\);\s*return cached \|\| response;/,
+  assert.match(sw, /const cached = await caches\.match\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);\s*return cached \|\| response;/,
     'SW ما بيقعش على الكاش عند رد HTTP خطأ');
   // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
   assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
@@ -1444,7 +1444,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v24', 'fajr-board-v25', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v25', 'fajr-board-v26', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1462,12 +1462,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=25', 'app.js?v=25',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=26', 'app.js?v=26',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v24'],
+  assert.deepEqual(deleted, ['fajr-board-v25'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1639,4 +1639,79 @@ test('حارس الخطة: مسح اليوم null وأدلة الخريطة به
   const period = section(appJs, 'const onPeriodChange', "$('showAllBtn')");
   assert.match(period, /المدة لازم رقم صحيح/, 'رفض مدة غير رقمية صامت');
   assert.match(period, /أقصى مدة هنا/, 'قصّ مدة فوق الحد صامت');
+});
+
+test('حارس الخطة: هوية wrangler وبذرة الإعدادات ومفاتيح JSON المكررة', () => {
+  // طفرات/تدريب 20:26: تخفيض compatibility_date وبذرة showStreaks=0
+  // وname/binding/database_name غلط كلها عدّت والبوابة خضراء، ومفتاح
+  // JSON مكرر في tasks.json ابتلعه JSON.parse صامتًا (قاعدة 79 على
+  // الحارس نفسه). تغيير أي قيمة هنا قرار صريح يعدّل الاختبار معاه.
+  assert.match(wranglerToml, /^name = "fajr-board"$/m, 'اسم الـworker اتغير');
+  assert.match(wranglerToml, /^main = "src\/index\.js"$/m, 'مدخل الـworker اتغير');
+  assert.match(wranglerToml, /^compatibility_date = "2025-06-01"$/m,
+    'compatibility_date اتغيرت بلا قرار');
+  assert.match(wranglerToml, /^binding = "DB"$/m, 'binding قاعدة D1 اتغير');
+  assert.match(wranglerToml, /^database_name = "fajr-board"$/m,
+    'اسم قاعدة D1 اتغير');
+  for (const [key, value] of [
+    ['title', 'مبادرة رجال الفجر'], ['showStreaks', '1'], ['showTable', '1'],
+    ['showRecordCard', '1'], ['start_date', ''],
+  ]) {
+    assert.ok(schemaSql.includes(`('${key}',`) &&
+      new RegExp(`\\('${key}',\\s*'${value}'\\)`).test(schemaSql),
+      `بذرة إعداد ${key} مش ${value || 'فارغة'}`);
+  }
+  // مسح نصي: مفتاح مكرر داخل نفس الكائن في أي JSON يقرأه الحارس.
+  const dupKeys = (text) => {
+    const stack = [];
+    const dups = [];
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '"') {
+        let j = i + 1;
+        let raw = '';
+        while (text[j] !== '"') {
+          if (text[j] === '\\') { raw += text[j + 1]; j += 2; }
+          else { raw += text[j]; j += 1; }
+        }
+        let k = j + 1;
+        while (/\s/.test(text[k] ?? '')) k += 1;
+        const top = stack.at(-1);
+        if (text[k] === ':' && top?.type === 'obj') {
+          if (top.keys.has(raw)) dups.push(raw);
+          top.keys.add(raw);
+        }
+        i = j + 1;
+      } else if (ch === '{') { stack.push({ type: 'obj', keys: new Set() }); i += 1; }
+      else if (ch === '[') { stack.push({ type: 'arr' }); i += 1; }
+      else if (ch === '}' || ch === ']') { stack.pop(); i += 1; }
+      else i += 1;
+    }
+    return dups;
+  };
+  for (const path of ['سجل-الشغل/tasks.json', 'test/agreement-coverage.json',
+    'worker/package.json', 'manifest.webmanifest']) {
+    assert.deepEqual(dupKeys(read(path)), [], `مفاتيح مكررة في ${path}`);
+  }
+  assert.deepEqual(dupKeys('{"a":1,"a":2}'), ['a'], 'كاشف المفاتيح المكررة أعمى');
+});
+
+test('حارس الخطة: بديل المشرف يحذر ومهلته مستقلة وSW يتجاهل الاستعلام وتركيز الجدول', () => {
+  // مراجعة 20:26: نجاح بديل توكن المشرف أخفى كسر viewToken، ومهلة
+  // واحدة ألغت البديل، وبديل SW الأوفلاين فشل عند اختلاف ?v=، ومنطقة
+  // الجدول القابلة للتركيز بره قائمة :focus-visible، و?view= بقى في
+  // العنوان بلا رابط مشرف.
+  const fetchBoard = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
+  assert.match(fetchBoard, /رابط المشاهدة مكسور/, 'نجاح البديل لا يحذر من كسر رابط المشاهدة');
+  assert.match(fetchBoard, /const fallback = new AbortController\(\)/,
+    'محاولة البديل تتقاسم مهلة المحاولة الأولى');
+  assert.match(appJs, /else if \(location\.search\.includes\('view='\)\)/,
+    '?view= لا يُنظف إلا مع رابط المشرف');
+  assert.equal((serviceWorker.match(/ignoreSearch: true/g) ?? []).length, 2,
+    'بديل SW الأوفلاين لا يتجاهل ?v= في الفرعين');
+  for (const selector of ['.btn:focus-visible', 'input:focus-visible',
+    '.date-cell-btn:focus-visible', '.table-wrap:focus-visible']) {
+    assert.ok(stylesCss.includes(selector), `مؤشر تركيز ${selector} غائب`);
+  }
 });

@@ -1363,3 +1363,46 @@ test('حارس الخطة: رقم البوت مالكًا مرفوض وأمر ب
   assert.ok(sent.some((m) => String(m.text ?? '').includes('بوت تاني')),
     'رفض أمر البوت الآخر بلا رسالة واضحة');
 });
+
+test('حارس الخطة: upsert التسجيل والمستخدم يحدّث كل الحقول وnot-modified صامت', async () => {
+  // طفرات 20:26 الست تسربت: حذف updated_by من upsert السجل يسيب «مين
+  // سجّل» قديمًا، وحذف role من upsert المستخدم يتجاهل تخفيض admin
+  // صامتًا ورسالة النجاح تكذب، وحذف رجوع not-modified يكرر الرسالة.
+  const { handleUpdate, recordStatus } = await import('../src/bot.js');
+  const fake = fakeDb();
+  assert.equal(await recordStatus({ DB: fake.DB },
+    { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'telegram:999' }), true);
+  const recWrite = fake.writes.find((w) => w.sql.startsWith('INSERT INTO records'));
+  for (const field of ['status', 'updated_by', 'updated_at']) {
+    assert.ok(recWrite.sql.includes(`${field} = excluded.${field}`),
+      `upsert السجل لا يحدّث ${field} عند التعارض`);
+  }
+  const methods = [];
+  const fetchFn = async (url) => {
+    const method = String(url).split('/').pop();
+    methods.push(method);
+    if (method === 'editMessageText') {
+      return new Response(JSON.stringify(
+        { ok: false, description: 'Bad Request: message is not modified' }),
+        { headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: '/adduser 999003 اسم تجريبي viewer' } }, envBot, fetchFn);
+  const userWrite = fake.writes.find((w) => w.sql.includes('INSERT INTO telegram_users'));
+  for (const field of ['display_name', 'role', 'can_edit']) {
+    assert.ok(userWrite.sql.includes(`${field} = excluded.${field}`),
+      `upsert المستخدم لا يحدّث ${field} عند إعادة الإضافة`);
+  }
+  assert.ok(userWrite.sql.includes('active = 1'), 'إعادة إضافة مستخدم لا تفعّله');
+  methods.length = 0;
+  await handleUpdate(
+    { callback_query: { id: 'cb-same', from: { id: 999 }, data: 'menu',
+      message: { message_id: 12, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.ok(!methods.includes('sendMessage'),
+    `ضغطة تعيد نفس الشاشة بعتت رسالة مكررة: ${methods}`);
+});

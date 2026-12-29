@@ -374,3 +374,22 @@ test('حارس الخطة: مالك صفر وصف البوت نفسه بره م�
     { OWNER_TELEGRAM_ID: '0', BOT_TOKEN: '424242424:test-secret', DB });
   assert.deepEqual(recipients, [111]);
 });
+
+test('حارس الخطة: نص التذكير المرسل يسمي اللي لسه ما اتسجلوش', async () => {
+  // طفرة 20:26: حذف سطر الأسماء من نص التذكير عدّى لأن missingNames
+  // مختبرة لوحدها وربطها بالنص المرسل لأ.
+  const { DB } = reminderDb([]);
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.sent, true);
+  assert.ok(sent[0]?.text?.includes('سليم'),
+    `نص التذكير لا يسمي الناقص: ${sent[0]?.text}`);
+});

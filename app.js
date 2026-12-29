@@ -239,11 +239,18 @@ async function fetchBoardData() {
     // تدوير VIEW_TOKEN قبل تحديث config.js كان يقفل المالك في التجريبي رغم
     // إن الخادم يقبل توكن المشرف للوحة والواجهة ما كانتش تبعته (تدريب 19:54).
     if (res.status === 401 && adminToken()) {
-      res = await fetch(url, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json', Authorization: 'Bearer ' + adminToken() },
-      });
-    }
+      // مهلة مستقلة للبديل: مهلة واحدة كانت تلغيه لو الأول رد متأخرًا،
+      // ونجاحه الصامت كان يخفي كسر رابط المشاهدة عن المالك (مراجعة 20:26).
+      const fallback = new AbortController();
+      const fallbackTimer = setTimeout(() => fallback.abort(), 12000);
+      try {
+        res = await fetch(url, {
+          signal: fallback.signal,
+          headers: { Accept: 'application/json', Authorization: 'Bearer ' + adminToken() },
+        });
+      } finally { clearTimeout(fallbackTimer); }
+      if (res.ok) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
+    } else if (res.ok) state.modeReason = '';
     if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
     return normalizeBoard(await res.json());
   } finally {
@@ -411,7 +418,7 @@ function renderHeader() {
   } else {
     banner.className = 'mode-banner api';
     banner.appendChild(el('strong', '', 'متصل بالخادم'));
-    banner.append('البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.');
+    banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.');
   }
   }
 
@@ -909,9 +916,13 @@ async function init() {
       try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
       if (/^[\x21-\x7E]+$/.test(token)) localStorage.setItem(ADMIN_KEY, token);
       else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
-      // ?view= في العنوان ما يفضلش بعد استهلاك رابط المشرف (مراجعة 16:56)
       const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
+    } else if (location.search.includes('view=')) {
+      // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
+      // الواجهة لا تستهلكه أصلًا (مراجعة 20:26).
+      const clean = new URL(location.href); clean.searchParams.delete('view');
+      history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
     }
   } catch (e) { /* تجاهل */ }
   wireEvents();
