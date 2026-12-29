@@ -451,6 +451,10 @@ async function parseAddUser(env, text) {
   // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
   const match = body.match(/^(\d{5,15})\s+(.+)$/s);
   if (!match) return null;
+  // رقم موبايل مصري (01...) بدل معرّف Telegram كان يسقط صفره بالتحويل
+  // الرقمي ويمنح صاحب معرّف مصادف admin وتوكن المشرف (تدريب 22:26):
+  // معرّف Telegram لا يبدأ بصفر أبدًا فالصفر البادئ رفض صريح.
+  if (match[1].startsWith('0')) return 'leading-zero';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -458,9 +462,11 @@ async function parseAddUser(env, text) {
   if (botId > 0 && telegramId === botId) return 'bot-self';
   let rest = match[2].trim();
   let role = 'viewer';
-  const roleMatch = rest.match(/\s+(admin|viewer)$/i);
+  // الدور بالعربي «مشرف/مشاهد» كان يُبتلع في الاسم ويُمنح viewer صامتًا
+  // (تدريب 22:26): كلمات دور لغة المستخدم تُقبل صراحة لا تُبتلع.
+  const roleMatch = rest.match(/\s+(admin|viewer|مشرف|مشاهد)$/i);
   if (roleMatch) {
-    role = roleMatch[1].toLowerCase();
+    role = { admin: 'admin', 'مشرف': 'admin' }[roleMatch[1].toLowerCase()] ?? 'viewer';
     rest = rest.slice(0, roleMatch.index).trim();
   }
   if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
@@ -692,7 +698,10 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     }
 
     // رسائل نصية / أوامر
-    const text = String(update.message?.text ?? '').trim();
+    // علامة اتجاه/محرف غير مرئي منسوخ قبل الأمر (RLM من نص عربي) كانت
+    // تُسكت التنفيذ ويرد البوت بالقائمة كأن شيئًا لم يحدث (تدريب 22:26).
+    const text = String(update.message?.text ?? '')
+      .replace(/^[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]+/, '').trim();
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
       await sendMessage(
         env,
@@ -722,6 +731,8 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
       const added = await parseAddUser(env, text);
       if (added === 'wrong-bot') {
         await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn);
+      } else if (added === 'leading-zero') {
+        await sendMessage(env, chatId, 'الرقم ده بيبدأ بصفر فده شكله رقم موبايل، مش رقم Telegram — رقم Telegram ما بيبدأش بصفر. هات رقم الشخص من حسابه (يبعتهولك أو يبعت /start هنا بعد ما تضيفه برقمه الصح).', undefined, fetchFn);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
       } else if (!added) {

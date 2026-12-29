@@ -1526,3 +1526,36 @@ test('حارس الخطة: /board بوسائط مرفوض ومسح الناقص 
   await handleUpdate({ message: { from: { id: 424242 }, chat: { id: 424242, type: 'private' }, text: '/start' } }, envBot, fetchFn);
   assert.match(sent[0].body.text, /\/start/, 'رسالة الرفض لا تقول إعادة /start بعد الإضافة');
 });
+
+test('حارس الخطة: /adduser يرفض رقم موبايل ويقبل الدور بالعربي والأمر بعد علامة اتجاه', async () => {
+  // تدريب 22:26 منفذ: رقم موبايل مصري سقط صفره ومنح معرّفًا مصادفًا
+  // admin وتوكن المشرف؛ و«مشرف» بالعربي ابتُلع في الاسم ومنح viewer؛
+  // وعلامة RLM قبل الأمر أسكتت التنفيذ برد قائمة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
+  const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } });
+  await handleUpdate(msg('/adduser 01001234567 أحمد admin'), envBot, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, 0,
+    'رقم موبايل اتكتب مستخدمًا بصلاحية');
+  assert.ok(sent.some((m) => String(m.text).includes('رقم موبايل')),
+    'رفض رقم الموبايل بلا رسالة صريحة');
+  sent.length = 0;
+  await handleUpdate(msg('/adduser 555010 أحمد مشرف'), envBot, fetchFn);
+  const arabicRole = fake.writes.find((w) => w.sql.includes('telegram_users'));
+  assert.ok(arabicRole, 'إضافة بدور عربي ما اتكتبتش');
+  assert.deepEqual(arabicRole.args.slice(0, 3), [555010, 'أحمد', 'admin'],
+    'الدور العربي «مشرف» ابتُلع في الاسم أو منح دورًا أقل');
+  sent.length = 0;
+  await handleUpdate(msg('\u200F/adduser 555011 سليم مشاهد'), envBot, fetchFn);
+  const rlm = fake.writes.filter((w) => w.sql.includes('telegram_users')).at(-1);
+  assert.deepEqual(rlm.args.slice(0, 3), [555011, 'سليم', 'viewer'],
+    'أمر بعد علامة اتجاه غير مرئية ما اتنفذش');
+});

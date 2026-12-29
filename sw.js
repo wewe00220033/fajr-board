@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v29';
+const CACHE = 'fajr-board-v30';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=29',
-  'app.js?v=29',
+  'styles.css?v=30',
+  'app.js?v=30',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -62,7 +62,13 @@ self.addEventListener('fetch', (event) => {
       // نسخة أصل قديمة (?v= أقدم) بديل فشل شبكة بس، مش بديل بطء: تقديمها
       // بعد المهلة يخلط HTML جديد بـJS/CSS قديمين (مراجعة 21:56)
       const exactCached = isNavigate ? cached : await caches.match(request);
-      const network = fetch(request)
+      // شبكة معلّقة لا فاشلة مع غياب النسخة الدقيقة ووجود أقدم كانت تحبس
+      // الصفحة بلا مهلة أصلًا (مراجعة 22:26): سقف مطلق 12 ثانية بعده
+      // الإلغاء يحوّل التعليق لفشل فتكسب النسخة الأقدم كبديل فشل (قاعدة
+      // 229: لا بديل بطء قصير، لكن لا تعليق أبدي).
+      const hangGuard = cached && !exactCached ? new AbortController() : null;
+      const hangTimer = hangGuard ? setTimeout(() => hangGuard.abort(), 12000) : null;
+      const network = fetch(hangGuard ? new Request(request, { signal: hangGuard.signal }) : request)
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
@@ -73,7 +79,8 @@ self.addEventListener('fetch', (event) => {
              من صفحة خطأ (مراجعة 12:56 بمحاكاة). */
           return cached || response;
         })
-        .catch(() => cached);
+        .catch(() => cached)
+        .finally(() => { if (hangTimer) clearTimeout(hangTimer); });
       if (!exactCached) return network;
       return Promise.race([
         network,

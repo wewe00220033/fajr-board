@@ -239,7 +239,7 @@ async function fetchBoardData() {
     let res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
     // تدوير VIEW_TOKEN قبل تحديث config.js كان يقفل المالك في التجريبي رغم
     // إن الخادم يقبل توكن المشرف للوحة والواجهة ما كانتش تبعته (تدريب 19:54).
-    if (res.status === 401 && adminToken()) {
+    if ((res.status === 401 || res.status === 403) && adminToken()) { // 403 وسيط/حماية على ?view= كان يمنع تجربة توكن المشرف الصالح (مراجعة 22:26)
       // مهلة مستقلة للبديل تشمل قراءة الجسم: مسح المؤقت عند الترويسات
       // كان يعلّق الصفحة لو الجسم وقف بعدها (تدريب/مراجعة 21:26)،
       // وسبب الوضع قيمة مرجعة لا أثر جانبي يفلت من حارس تسلسل التحديث.
@@ -293,7 +293,10 @@ function knownStart() {
   // مسح أول يوم كله كان يحرّك بداية الجدول وبحث الناقص ومرساة baseStreak
   // لليوم اللي بعده صامتًا (مراجعة 19:26): بداية المبادرة ثابتة في وضع API،
   // والتجريبي تواريخه نسبية فبدايته أول سجل فيه.
-  if (state.mode === 'api' && dates[0] > INITIATIVE_START) return INITIATIVE_START;
+  // وسجل قبل البداية (استيراد/تصحيح يدوي) كان يجرّ الجدول و«أقدم ناقص»
+  // لأيام ممنوع تسجيلها فيعلق الاستدراك (مراجعة 22:26): البداية ثابتة
+  // حدًّا في الاتجاهين في وضع API.
+  if (state.mode === 'api') return INITIATIVE_START;
   return dates[0];
 }
 function isBeforeStart(date) {
@@ -414,8 +417,8 @@ function renderHeader() {
     banner.appendChild(el('strong', '', 'وضع تجريبي محلي — دي مش البيانات الحقيقية'));
     banner.append(
       state.modeReason + ' ' +
-      'المشاركون سليم وأحمد وكارما بسلاسل قبل فترة العرض 17 و15 و15، ' +
-      'و«يوم 27» في الورقة متسجل حاضر للكل بتاريخ نسبي (امبارح) فالسلاسل 18 و16 و16. ' +
+      'المشاركون سليم وأحمد وكارما ببيانات مثال وتواريخ نسبية، ' +
+      'والأرقام المعروضة بتتغير مع أي تعديل تجريبي هنا. ' +
       'التواريخ هنا نسبية حول النهاردة ومش تاريخ بداية حقيقي. ' +
       'أي تسجيل هنا بيتحفظ في متصفحك بس (localStorage) ومش بيروح لأي خادم.'
     );
@@ -524,6 +527,12 @@ function renderRecord() {
     btn.hidden = !admin;
     btn.disabled = future || state.busy;
   });
+  // زرارا الكل حاضر/مسح اليوم كانا يبقيان مفعّلين بلا حاجة والضغط رسالة
+  // فقط (مراجعة 22:26): تعطيل عند اكتمال اليوم/فراغه زي مسح الفردي.
+  if (admin && !future && !state.busy) {
+    $('allPresentBtn').disabled = state.participants.every((p) => statusOn(state.selected, p.id) === 'present');
+    $('clearDayBtn').disabled = state.participants.every((p) => !statusOn(state.selected, p.id));
+  }
   $('nextMissingBtn').disabled = state.busy;
   $('oldestMissingBtn').disabled = state.busy;
   // التنقل أثناء حفظ جارٍ كان بيخلي رسالة النجاح تنطبق ظاهريًا على يوم
@@ -955,7 +964,7 @@ async function init() {
       else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
       const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
-    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search)) {
+    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;])view(?:=|&|;|$)/i.test(location.hash)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
       // أو بعد ; كانت تفلت (مراجعة 20:56).
@@ -964,6 +973,9 @@ async function init() {
         if (key.toLowerCase() === 'view') clean.searchParams.delete(key);
       }
       clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
+      // #view=TOKEN في الـfragment كان يفضل في العنوان والسجل (مراجعة 22:26)
+      clean.hash = clean.hash.replace(/(^#|[#&;])view(?:=[^&;]*)?/gi, (m, p) => (p === '#' ? '#' : ''))
+        .replace(/^#$/, '');
       history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
     }
   } catch (e) { /* تجاهل */ }

@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 183, `عدد الاختبارات نقص: ${count} < 183`);
+  assert.ok(count >= 185, `عدد الاختبارات نقص: ${count} < 185`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -572,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 484, `عدد المهام نقص: ${tasks.tasks.length} < 484`);
-  assert.ok(Math.max(...ids) >= 484, 'أعلى رقم مهمة نقص عن 484: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 487, `عدد المهام نقص: ${tasks.tasks.length} < 487`);
+  assert.ok(Math.max(...ids) >= 487, 'أعلى رقم مهمة نقص عن 487: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 233, `قواعد مرآة الحارس نقصت: ${rules.length} < 233`);
+  assert.ok(rules.length >= 239, `قواعد مرآة الحارس نقصت: ${rules.length} < 239`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -705,6 +705,9 @@ test('حارس الخطة: لا مصارف DOM خطرة في الواجهة ال
     'مؤقت بنص في app.js: كود من نص');
   assert.doesNotMatch(appJs, /\blocation\s*\.\s*(?:href\s*=|assign\s*\(|replace\s*\()/,
     'تنقل location من قيمة في app.js');
+  // مراجعة 22:26: setHTML وتعيين href/src/action بخصائص مصارف غير محروسة.
+  assert.doesNotMatch(appJs, /\.setHTML\s*\(|setAttribute\(\s*['"](?:href|src|action|formaction)['"]|\.(?:href|src|action|formaction)\s*=(?!=)/,
+    'مصرف DOM عبر setHTML أو تعيين href/src/action ظهر في app.js');
 });
 
 test('حارس الخطة: معرّفات عناصر index.html فريدة', () => {
@@ -1445,7 +1448,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v28', 'fajr-board-v29', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v29', 'fajr-board-v30', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1463,12 +1466,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=29', 'app.js?v=29',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=30', 'app.js?v=30',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v28'],
+  assert.deepEqual(deleted, ['fajr-board-v29'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1483,6 +1486,9 @@ test('حارس الخطة: خطوتا اختبار CI بأمرهما وكاش Ac
   assert.equal((appJs.match(/\bfetch\(/g) ?? []).length, 3, 'طلب fetch جديد في الواجهة بره الجرد'); // الثالث رجوع توكن المشرف 19:54
   assert.doesNotMatch(appJs, /sendBeacon|WebSocket|XMLHttpRequest/,
     'قناة خروج شبكي جديدة في الواجهة بره الجرد');
+  // مراجعة 22:26: الجرد كان أعمى عن قنوات خروج برمجية أخرى.
+  assert.doesNotMatch(appJs, /\bimport\s*\(|\bnew\s+(?:Image|Worker|EventSource)\s*\(/,
+    'قناة خروج برمجية (import/Image/Worker/EventSource) ظهرت بره الجرد');
   // مراجعة 17:56: لفّ مجموعة اختبارات بشرط ثابت يفرّغها والعدد النصي ثابت.
   const deadBranch = new RegExp('if\\s*\\(\\s*' + 'false' + '\\s*\\)');
   assert.doesNotMatch(allTestSources, deadBranch, 'تسجيل اختبارات مشروط بفرع ميت');
@@ -1593,7 +1599,7 @@ test('حارس الخطة: مرساة بداية ثابتة وتباين صف ا
 test('حارس الخطة: مسح اليوم null وأدلة الخريطة بهويتها وختم السجل وفهرس التاريخ', () => {
   // طفرات 19:54 تسربت 4/6: مسح اليوم بقى absent، تبديل أدلة الخريطة،
   // ختم tasks.updated رجع للوراء، حذف فهرس records(date) — كلها خضراء.
-  const clearHandler = section(appJs, "$('clearDayBtn')", "$('nextMissingBtn')");
+  const clearHandler = section(appJs, "$('clearDayBtn').addEventListener", "$('nextMissingBtn').addEventListener");
   assert.match(clearHandler, /status: null/, 'مسح اليوم لا يبني status:null');
   assert.doesNotMatch(clearHandler, /'absent'/, 'مسح اليوم يتحول لغياب');
   // هوية الدليل: كل بند دليله الآلي لازم يحمل كلمة البند نفسه، فالتبديل يقع.
@@ -1635,7 +1641,7 @@ test('حارس الخطة: مسح اليوم null وأدلة الخريطة به
   // تدريب 19:54: توكن مشاهدة قديم يقفل المالك رغم توكن مشرف صالح،
   // ومراجعة 19:54: قصّ/رفض مدة الفترة صامت.
   const fetchBoard = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
-  assert.match(fetchBoard, /res\.status === 401 && adminToken\(\)/, 'جلب اللوحة بلا رجوع لتوكن المشرف');
+  assert.match(fetchBoard, /\(res\.status === 401 \|\| res\.status === 403\) && adminToken\(\)/, 'جلب اللوحة بلا رجوع لتوكن المشرف عند 401/403');
   assert.match(fetchBoard, /Authorization: 'Bearer ' \+ adminToken\(\)/, 'رجوع اللوحة لا يرسل توكن المشرف');
   const period = section(appJs, 'const onPeriodChange', "$('showAllBtn')");
   assert.match(period, /المدة لازم رقم صحيح/, 'رفض مدة غير رقمية صامت');
@@ -1724,7 +1730,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=29']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=30']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1809,4 +1815,27 @@ test('حارس الخطة: مهلة SW مثبّتة ونسخة الأصل الد
     'تلميح المشاهد يعد بجدول قد يكون مخفيًا');
   assert.match(appJs, /state\.settings\.showRecordCard \? ' دوس على تاريخ/,
     'سطر المدى يعد ببطاقة تسجيل قد تكون مخفية');
+});
+
+test('حارس الخطة: بداية ثابتة في الاتجاهين و#view ينظف وسقف تعليق SW وبانر تجريبي صادق', () => {
+  // مراجعة 22:26: سجل قبل 22/12 جرّ الجدول و«أقدم ناقص» لأيام ممنوعة،
+  // و#view=TOKEN فضل في العنوان، وشبكة معلّقة بلا نسخة دقيقة حبست
+  // الصفحة بلا مهلة، وبانر التجريبي ادّعى سلاسل ثابتة بعد تعديلها،
+  // وزرارا الكل حاضر/مسح اليوم بقيا مفعّلين بلا حاجة.
+  const fn = appJs.match(/function knownStart\(\) \{[\s\S]*?\n\}/)?.[0];
+  const run = (mode, dates) => vm.runInNewContext(
+    `${fn}; knownStart()`,
+    { state: { mode }, INITIATIVE_START: '2026-12-22', recordDates: () => dates },
+  );
+  assert.equal(run('api', ['2026-12-01', '2026-12-22']), '2026-12-22',
+    'سجل قبل البداية جرّ بداية الجدول للوراء');
+  assert.match(appJs, /\(\?:\^#\|\[#&;\]\)view/, '#view= في الـfragment لا يُنظَّف');
+  assert.match(serviceWorker, /setTimeout\(\(\) => hangGuard\.abort\(\), 12000\)/,
+    'سقف تعليق شبكة SW عند غياب النسخة الدقيقة غائب أو اتغير');
+  assert.doesNotMatch(appJs, /السلاسل 18 و16 و16/,
+    'بانر التجريبي يدّعي سلاسل ثابتة بعد تعديل البيانات');
+  assert.match(appJs, /\$\('allPresentBtn'\)\.disabled = state\.participants\.every/,
+    'زر الكل حاضر لا يُعطَّل عند اكتمال اليوم');
+  assert.match(appJs, /\$\('clearDayBtn'\)\.disabled = state\.participants\.every/,
+    'زر مسح اليوم لا يُعطَّل عند فراغ اليوم');
 });
