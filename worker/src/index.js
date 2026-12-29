@@ -89,6 +89,11 @@ async function handleBoard(request, env, url) {
 }
 
 async function handleRecord(request, env) {
+  // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
+  // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
+  if (env.ADMIN_TOKEN && env.VIEW_TOKEN && safeEqual(env.ADMIN_TOKEN, env.VIEW_TOKEN)) {
+    return json(request, env, { error: 'إعداد التوكنات غلط: توكن المشاهدة هو نفسه توكن المشرف.' }, 503);
+  }
   if (!safeEqual(bearerToken(request), env.ADMIN_TOKEN)) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
   }

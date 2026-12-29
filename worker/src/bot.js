@@ -436,7 +436,9 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
 async function parseAddUser(env, text) {
   // /adduser 123456789 الاسم بالكامل admin|viewer   (الدور اختياري، الافتراضي viewer)
   const body = text.replace(/^\/adduser(@\w+)?\s*/i, '').trim();
-  const match = body.match(/^(\d{5,})\s+(.+)$/s);
+  // حد أعلى 15 خانة: أطول من كده Number بيقرّب صامتًا لرقم شخص آخر
+  // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
+  const match = body.match(/^(\d{5,15})\s+(.+)$/s);
   if (!match) return null;
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات

@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 167, `عدد الاختبارات نقص: ${count} < 167`);
+  assert.ok(count >= 170, `عدد الاختبارات نقص: ${count} < 170`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -571,13 +571,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 409, `عدد المهام نقص: ${tasks.tasks.length} < 409`);
-  assert.ok(Math.max(...ids) >= 409, 'أعلى رقم مهمة نقص عن 409: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 458, `عدد المهام نقص: ${tasks.tasks.length} < 458`);
+  assert.ok(Math.max(...ids) >= 458, 'أعلى رقم مهمة نقص عن 458: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 183, `قواعد مرآة الحارس نقصت: ${rules.length} < 183`);
+  assert.ok(rules.length >= 206, `قواعد مرآة الحارس نقصت: ${rules.length} < 206`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1394,8 +1394,11 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   // خطافات npm: مفاتيح scripts مثبتة ولا .npmrc يبدل shell.
   assert.deepEqual(Object.keys(workerPackage.scripts).sort(),
     ['db:schema:local','db:schema:remote','deploy','dev','test'], 'مفتاح scripts جديد بلا مراجعة');
-  assert.equal(existsSync(new URL('.npmrc', root)) || existsSync(new URL('worker/.npmrc', root)), false,
-    '.npmrc غير مراجع قد يبدل script-shell');
+  // تهدئة اعتماديات (بحث 19:26): worker/.npmrc قائمة سماح حرفية بسطر
+  // min-release-age=3 بس، وأي مفتاح تاني (script-shell/registry/توكن) ممنوع.
+  assert.equal(existsSync(new URL('.npmrc', root)), false, '.npmrc في الجذر غير مراجع');
+  assert.equal(read('worker/.npmrc'), 'min-release-age=3\n',
+    'worker/.npmrc اتغير عن تهدئة الاعتماديات المراجعة');
   // تقليل الحركة في JS لا CSS: smooth الصريحة تتجاوز media query (بحث 16:26).
   assert.match(appJs, /prefers-reduced-motion: reduce/, 'تمرير سلس بلا احترام تقليل الحركة');
   assert.doesNotMatch(appJs, /behavior: 'smooth'/, 'smooth غير مربوطة بفحص تقليل الحركة');
@@ -1441,7 +1444,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v22', 'fajr-board-v23', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v23', 'fajr-board-v24', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1459,12 +1462,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=23', 'app.js?v=23',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=24', 'app.js?v=24',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v22'],
+  assert.deepEqual(deleted, ['fajr-board-v23'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1553,4 +1556,35 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   await responded;
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(puts, [request], 'فرع cache-first كتب بمفتاح غير الطلب فدهس بديل الأوفلاين');
+});
+
+test('حارس الخطة: مرساة بداية ثابتة وتباين صف النهاردة وشارة مكتمل في الثيمين', () => {
+  // مسح أول يوم كله حرّك knownStart فاختفى اليوم من الجدول وبحث الناقص
+  // واتحسب baseStreak من مرساة غلط (مراجعة 19:26). استخراج الدالة فعليًا:
+  const fn = appJs.match(/function knownStart\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fn, 'knownStart مش موجودة');
+  const run = (mode, dates) => vm.runInNewContext(
+    `${fn}; knownStart()`,
+    { state: { mode }, INITIATIVE_START: '2026-12-22', recordDates: () => dates },
+  );
+  assert.equal(run('api', ['2026-12-23', '2026-12-24']), '2026-12-22',
+    'مسح 22/12 حرّك بداية الجدول');
+  assert.equal(run('api', ['2026-12-22']), '2026-12-22');
+  assert.equal(run('demo', ['2026-12-28']), '2026-12-28', 'التجريبي بدايته أول سجل نسبي');
+  assert.equal(run('api', []), null, 'صفر سجلات اخترع بداية');
+  // طفرة --today-row الغامق لبينك فاتح عدّت بتباين 1.03:1 (طفرة 19:26)،
+  // وشارة مكتمل في الغامق كانت 3.04:1 (مراجعة 19:26، مهمة 69).
+  const darkBlock = stylesCss.match(/html\[data-theme="dark"\] \{([^}]*)\}/)?.[1] ?? '';
+  const darkVar = (name) => darkBlock.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1];
+  assert.ok(contrastRatio(cssVariable('ink'), cssVariable('today-row')) >= 4.5,
+    'تباين حبر صف النهاردة في الفاتح أقل من 4.5');
+  assert.ok(contrastRatio(darkVar('ink'), darkVar('today-row')) >= 4.5,
+    'تباين حبر صف النهاردة في الغامق أقل من 4.5');
+  const badgeDark = stylesCss.match(
+    /html\[data-theme="dark"\] \.badge-complete \{ color: (#[0-9a-f]{6})/i)?.[1];
+  assert.ok(badgeDark, 'شارة مكتمل بلا تجاوز غامق');
+  assert.ok(contrastRatio(badgeDark, darkVar('paper')) >= 4.5,
+    'تباين شارة مكتمل في الغامق أقل من 4.5');
+  assert.ok(contrastRatio(cssVariable('present-bg'), cssVariable('paper')) >= 4.5,
+    'تباين شارة مكتمل في الفاتح أقل من 4.5');
 });

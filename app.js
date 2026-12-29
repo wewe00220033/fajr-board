@@ -270,7 +270,12 @@ function recordDates() {
 }
 function knownStart() {
   const dates = recordDates();
-  return dates.length ? dates[0] : null;
+  if (!dates.length) return null;
+  // مسح أول يوم كله كان يحرّك بداية الجدول وبحث الناقص ومرساة baseStreak
+  // لليوم اللي بعده صامتًا (مراجعة 19:26): بداية المبادرة ثابتة في وضع API،
+  // والتجريبي تواريخه نسبية فبدايته أول سجل فيه.
+  if (state.mode === 'api' && dates[0] > INITIATIVE_START) return INITIATIVE_START;
+  return dates[0];
 }
 function isBeforeStart(date) {
   const start = knownStart();

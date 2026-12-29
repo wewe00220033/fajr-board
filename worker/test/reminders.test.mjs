@@ -203,10 +203,13 @@ test('حارس الخطة: فشل التذكير للجميع يفك الحجز 
   const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), failingFetch);
   assert.equal(result.sent, false);
   assert.equal(result.reason, 'no-delivery');
-  assert.ok(
-    writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
-    'حجز التذكير ما اتفكش بعد فشل الإرسال للجميع',
-  );
+  // حذف شرط slot كان بيمسح حجز النافذتين ويسيب bind بقيمتين على
+  // placeholder واحد وعدّى 167/167 (طفرة 19:26): SQL ووسائط بالحرف.
+  const release = writes.find((w) => w.sql.startsWith('DELETE FROM reminder_log'));
+  assert.equal(release?.sql, 'DELETE FROM reminder_log WHERE date = ? AND slot = ?',
+    'فك حجز التذكير مش مقيد بالنافذة');
+  assert.deepEqual(release?.args, ['2026-12-29', 'morning'],
+    'وسائط فك حجز التذكير مش [التاريخ، النافذة]');
 });
 
 test('حارس الخطة: ساعات التذكير تغطي النافذتين كاملتين وزر التذكير مربوط بالتاريخ', async () => {

@@ -1287,3 +1287,50 @@ test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis م�
       ['بطاقة التسجيل', 'vis:showRecordCard']],
     'تسمية زر إظهار/إخفاء مش مربوطة بمفتاحها');
 });
+
+test('حارس الخطة: توكن مزاح +128 لكل حرف مرفوض وتساوي توكني المشاهدة والمشرف يقفل التسجيل', async () => {
+  // طفرة safeEqual بـ%128 عدّت 167/167: حرف +128 يطابق الأصلي في المقارنة
+  // المكسورة (طفرة 19:26). التوكنات هنا ASCII فالإزاحة بره ASCII.
+  const shift = (s) => [...s].map((c) => String.fromCharCode(c.charCodeAt(0) + 128)).join('');
+  const board = await worker.fetch(
+    new Request(`https://x.test/api/board?view=${encodeURIComponent(shift(env.VIEW_TOKEN))}`), env);
+  assert.equal(board.status, 401, 'توكن مشاهدة مزاح +128 اتقبل');
+  const record = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${shift(env.ADMIN_TOKEN)}` },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), env);
+  assert.equal(record.status, 401, 'توكن مشرف مزاح +128 اتقبل');
+  // تدريب 19:26 منفذ: VIEW_TOKEN=ADMIN_TOKEN خلّى توكن المشاهدة المنشور
+  // يسجّل بـ200. الفشل المغلق 503 وصفر كتابات.
+  const fake = fakeDb();
+  const same = { VIEW_TOKEN: 'same-secret', ADMIN_TOKEN: 'same-secret', DB: fake.DB };
+  const blocked = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer same-secret' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), same);
+  assert.equal(blocked.status, 503, 'تساوي التوكنين ما قفلش التسجيل');
+  assert.equal(fake.writes.length, 0, 'تساوي التوكنين كتب تسجيلًا');
+});
+
+test('حارس الخطة: /adduser يرفض رقم تيليجرام 16 خانة بلا كتابة', async () => {
+  // تدريب 19:26 منفذ: 9007199254740993 اتخزن 9007199254740992 مع رسالة
+  // نجاح، فالشخص الحقيقي يترفض للأبد والتذكير يروح لرقم غلط.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: '/adduser 9007199254740993 سليم admin' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, 0,
+    'رقم 16 خانة اتكتب مقربًا لشخص آخر');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('الصيغة')),
+    'رفض الرقم الطويل بلا رسالة صيغة واضحة');
+});
