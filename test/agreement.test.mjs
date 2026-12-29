@@ -565,13 +565,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 375, `عدد المهام نقص: ${tasks.tasks.length} < 375`);
+  assert.ok(tasks.tasks.length >= 385, `عدد المهام نقص: ${tasks.tasks.length} < 385`);
   assert.ok(Math.max(...ids) >= 346, 'أعلى رقم مهمة نقص عن 346: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 147, `قواعد مرآة الحارس نقصت: ${rules.length} < 147`);
+  assert.ok(rules.length >= 151, `قواعد مرآة الحارس نقصت: ${rules.length} < 151`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
