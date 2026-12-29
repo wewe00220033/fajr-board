@@ -61,6 +61,49 @@ function json(request, env, body, status = 200) {
   });
 }
 
+// مفاتيح JSON مكررة غموض عقد: المحلّل يبقي الأخير صامتًا فطلب يبدأ
+// بمشارك غائب يكتب مشاركًا آخر حاضرًا (تدريب 23:26). مسح نصي قبل
+// التحليل يرفض التكرار في أي مستوى، وفك هروب المفاتيح بالمقارنة بعد
+// JSON.parse لكل مفتاح فالصيغة المهربية نفس المفتاح دلاليًا.
+function hasDuplicateJsonKeys(text) {
+  const stack = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length) {
+        if (text[j] === '\\') j += 2;
+        else if (text[j] === '"') break;
+        else j++;
+      }
+      const top = stack[stack.length - 1];
+      if (top?.keys && top.expectKey) {
+        let key;
+        try { key = JSON.parse(text.slice(i, j + 1)); } catch { return false; }
+        if (top.keys.has(key)) return true;
+        top.keys.add(key);
+        top.expectKey = false;
+      }
+      i = j + 1;
+    } else if (ch === '{') { stack.push({ keys: new Set(), expectKey: true }); i++; }
+    else if (ch === '[') { stack.push({}); i++; }
+    else if (ch === '}' || ch === ']') { stack.pop(); i++; }
+    else if (ch === ',') {
+      const top = stack[stack.length - 1];
+      if (top?.keys) top.expectKey = true;
+      i++;
+    } else i++;
+  }
+  return false;
+}
+
+async function readJsonBody(request) {
+  const text = await request.text();
+  if (hasDuplicateJsonKeys(text)) return { duplicate: true };
+  return { value: JSON.parse(text) };
+}
+
 function bearerToken(request) {
   const header = request.headers.get('Authorization') ?? '';
   const match = header.match(/^Bearer\s+(.+)$/i);
@@ -103,7 +146,11 @@ async function handleRecord(request, env) {
   }
   let body;
   try {
-    body = await request.json();
+    const parsed = await readJsonBody(request);
+    if (parsed.duplicate) {
+      return json(request, env, { error: 'جسم الطلب فيه مفتاح مكرر.' }, 400);
+    }
+    body = parsed.value;
   } catch {
     return json(request, env, { error: 'جسم الطلب مش JSON صالح.' }, 400);
   }
@@ -158,7 +205,9 @@ async function handleWebhook(request, env) {
   }
   let update;
   try {
-    update = await request.json();
+    const parsed = await readJsonBody(request);
+    if (parsed.duplicate) return new Response('bad request', { status: 400 });
+    update = parsed.value;
   } catch {
     return new Response('bad request', { status: 400 });
   }

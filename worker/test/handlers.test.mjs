@@ -1596,3 +1596,68 @@ test('حارس الخطة: adduser يرفض موبايل دولي ومجموعا
   const zwsp = await run('/add\u200Buser 123456782 حسين viewer');
   assert.equal(zwsp.writes.length, 1, 'محرف غير مرئي داخل اسم الأمر أسكته');
 });
+
+test('حارس الخطة: دور ملتبس ومحارف تنسيق وأرقام عربية ومفاتيح JSON مكررة وwebhook فاسد', async () => {
+  // تدريب ومراجعة وطفرات 23:26 منفذة: admin. و(admin) ومشرف وحده ومشرفًا
+  // ابتُلعت في الاسم ومنحت viewer، ومحارف تنسيق أسقطت الدور، ومعرّف
+  // بأرقام عربية فشل برسالة عامة، ومفاتيح JSON مكررة كتبت مشاركًا آخر،
+  // وwebhook بجسم فاسد كان يرجع 200 بطفرة تسربت.
+  const { handleUpdate } = await import('../src/bot.js');
+  const run = async (text) => {
+    const fake = fakeDb(); const sent = [];
+    const fetchFn = async (url, opts) => {
+      sent.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ ok: true, result: {} }),
+        { headers: { 'content-type': 'application/json' } });
+    };
+    await handleUpdate(
+      { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+    return { writes: fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')), sent };
+  };
+  for (const bad of ['/adduser 123456789 أحمد admin.', '/adduser 123456790 سليم (admin)',
+    '/adduser 123456791 مشرف', '/adduser 123456792 أحمد مشرفًا',
+    '/adduser 123456793 أحمد \u061Cadmin', '/adduser 123456794 أحمد adm\u00ADin',
+    '/adduser +201012345678 أحمد admin', '/adduser 00201012345678 أحمد admin']) {
+    const r = await run(bad);
+    assert.equal(r.writes.length, 0, `صيغة ملتبسة كتبت مستخدمًا بدور غلط: ${bad}`);
+    assert.ok(r.sent.some((s) => /ما اتنفذش|ملتبسة|تنسيق|موبايل/.test(s.text ?? '')),
+      `رفض بلا رسالة تسمي السبب: ${bad}`);
+  }
+  const arabicDigits = await run('/adduser ١٢٣٤٥٦٧٨٩ أحمد admin');
+  assert.equal(arabicDigits.writes.length, 1, 'معرّف بأرقام عربية مشرقية رُفض');
+  assert.deepEqual(arabicDigits.writes[0].args.slice(0, 3), [123456789, 'أحمد', 'admin'],
+    'تطبيع الأرقام العربية غيّر قيمة المعرّف أو الدور');
+  const almPrefix = await run('\u061C/adduser 123456795 حسين viewer');
+  assert.equal(almPrefix.writes.length, 1, 'علامة ALM قبل الأمر أسكته');
+  // مفاتيح مكررة في جسم التسجيل: 400 وصفر كتابات، والمهرب نفس المفتاح.
+  const fake = fakeDb();
+  const envDup = { VIEW_TOKEN: 'view-secret', ADMIN_TOKEN: 'admin-secret', DB: fake.DB };
+  for (const raw of [
+    '{"date":"2026-12-28","participantId":1,"status":"absent","participantId":2,"status":"present"}',
+    '{"date":"2026-12-28","participantId":1,"status":"present","\\u0073tatus":"absent"}',
+  ]) {
+    const res = await worker.fetch(new Request('https://x.test/api/record', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret' },
+      body: raw,
+    }), envDup);
+    assert.equal(res.status, 400, 'مفتاح JSON مكرر عدّى وكتب آخر قيمة صامتًا');
+  }
+  assert.equal(fake.writes.filter((w) => w.sql.includes('records')).length, 0,
+    'طلب بمفاتيح مكررة كتب سجلًا رغم الرفض');
+  // webhook: جسم فاسد بسر صحيح 400، وبسر غلط 403، ومفاتيح مكررة 400.
+  const hookEnv = { WEBHOOK_SECRET: 'hook-secret', DB: fakeDb().DB };
+  const badJson = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
+    body: 'not-json{',
+  }), hookEnv);
+  assert.equal(badJson.status, 400, 'webhook بجسم فاسد رجع غير 400 فاختفى عن المراقبة');
+  const dupHook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
+    body: '{"update_id":1,"update_id":2}',
+  }), hookEnv);
+  assert.equal(dupHook.status, 400, 'webhook بمفاتيح مكررة عدّى');
+});

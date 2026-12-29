@@ -290,7 +290,7 @@ test('حارس الخطة: نشر الـworker اليدوي مربوط بالا�
 test('حارس الخطة: مفيش اختبار متخطي وعدد الاختبارات ما ينقصش', () => {
   // جسم مليان assert بس متخطي بيعدّي أخضر (طفرة تدريب ذاتي 23:56):
   // الخضراء من غير عدّ اللي اشتغل فعلًا مش دليل.
-  const skipPattern = new RegExp('test' + '\\.(skip|todo)\\(');
+  const skipPattern = new RegExp('(?:test|it|describe|suite)' + '\\.(skip|todo|only)\\('); // it/describe todo كانت تسكت الدليل أخضر (مراجعة 23:26)
   assert.doesNotMatch(allTestSources, skipPattern, 'تخطي اختبار قرار صريح بمهمة مفتوحة مش تعديل صامت');
   // التخطي بخيارات الاختبار بيخرج بصفر والتعريف محسوب في الحد الأدنى
   // (مراجعة 00:56 بتحقق فعلي)؛ النص ده نفسه لازم ما يطابقش النمط.
@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 187, `عدد الاختبارات نقص: ${count} < 187`);
+  assert.ok(count >= 189, `عدد الاختبارات نقص: ${count} < 189`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -572,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 489, `عدد المهام نقص: ${tasks.tasks.length} < 489`);
-  assert.ok(Math.max(...ids) >= 489, 'أعلى رقم مهمة نقص عن 489: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 491, `عدد المهام نقص: ${tasks.tasks.length} < 491`);
+  assert.ok(Math.max(...ids) >= 491, 'أعلى رقم مهمة نقص عن 491: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 244, `قواعد مرآة الحارس نقصت: ${rules.length} < 244`);
+  assert.ok(rules.length >= 250, `قواعد مرآة الحارس نقصت: ${rules.length} < 250`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1300,8 +1300,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\))');
   assert.doesNotMatch(allTestSources, trivial, 'تأكيد تافه يفرّغ اختبارًا والعدد ثابت');
   const floors = {
-    'test/agreement.test.mjs': 427,
-    'worker/test/handlers.test.mjs': 187,
+    'test/agreement.test.mjs': 457,
+    'worker/test/handlers.test.mjs': 213,
     'worker/test/reminders.test.mjs': 51,
     'worker/test/streaks.test.mjs': 46,
   };
@@ -1383,7 +1383,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   const helperSources = ['test', 'worker/test'].flatMap(walkTestFiles)
     .filter((f) => /\.[cm]?js$/.test(f)).map((f) => read(f)).join('\n');
   assert.doesNotMatch(helperSources, /import\s*\{[^}]*\btest\s+as\s+\w+/, 'استيراد test باسم مستعار يخفي skip/only');
-  assert.doesNotMatch(helperSources, /\b\w+\.(skip|only)\s*\(/, 'skip/only في ملف مساعد');
+  assert.doesNotMatch(helperSources, /\b\w+\.(skip|only|todo)\s*\(/, 'skip/only/todo في ملف مساعد');
   // حالات المهام مفردات مثبتة في الاختبار لا في البيانات وحدها.
   assert.deepEqual(tasks.states, ['مفتوح','شغال','متأجل','اتعمل-دلوقتي','محتاج-تأكيد-بعد-24-ساعة','مقفول'],
     'مفردات حالات المهام اتغيرت بلا قرار');
@@ -1448,7 +1448,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v30', 'fajr-board-v31', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v31', 'fajr-board-v32', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1466,12 +1466,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=31', 'app.js?v=31',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=32', 'app.js?v=32',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v30'],
+  assert.deepEqual(deleted, ['fajr-board-v31'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1730,7 +1730,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=31']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=32']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1862,4 +1862,88 @@ test('حارس الخطة: بديل اللوحة بلا view مكسور وفشل
     ['worker/src/bot.js', botJs], ['worker/src/index.js', workerIndex]]) {
     assert.ok(!bidi.test(src), `محرف اتجاه حرفي خفي في ${name}`);
   }
+});
+
+test('حارس الخطة: سمة مكررة ووسم el وكاش SW الأول وألوان حالة بلا تجاوز ومدى جدول غير معكوس', async () => {
+  // مراجعة وطفرات 23:26: سمة src مكررة يقرأها المتصفح أولًا والحارس
+  // آخرًا، وel('script') يفلت من جرد المصارف، وفرع كاش SW الأول بلا
+  // دليل، ومحدد أعلى أولوية يقلب لون حالة، ومدى جدول ينعكس بتاريخ قديم.
+  for (const tag of indexHtml.matchAll(/<([a-zA-Z][^>\s]*)([^>]*)>/g)) {
+    const attrs = tag[2].replace(/"[^"]*"|'[^']*'/g, '""');
+    const names = [...attrs.matchAll(/([a-zA-Z][a-zA-Z0-9-]*)\s*(?:=|\s|$)/g)]
+      .map((m) => m[1].toLowerCase());
+    assert.equal(new Set(names).size, names.length,
+      `سمة مكررة في وسم ${tag[1]}: المتصفح يأخذ الأولى والحارس يرى الأخيرة`);
+  }
+  const elFn = appJs.match(/function el\(tag, className, text\) \{[\s\S]*?\n\}/)?.[0];
+  const elRun = (tag) => vm.runInNewContext(`${elFn}; el(${JSON.stringify(tag)}, 'x', 'نص')`,
+    { document: { createElement: (t) => ({ tag: t }) } });
+  assert.equal(elRun('div').tag, 'div', 'el رفض وسمًا مشروعًا');
+  assert.throws(() => elRun('script'), /غير مسموح/, 'el يقبل script فيحوّل اسمًا مخزّنًا لكود');
+  const elTags = [...new Set([...appJs.matchAll(/\bel\('([a-z]+)'/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(elTags, ['bdi', 'button', 'div', 'span', 'strong', 'td', 'th', 'tr'],
+    'وسم el جديد بره قائمة السماح');
+  // كل محدد يذكر كلاس حالة لازم يكون المحدد المعتمد حرفيًا، و!important
+  // الوحيد في قاعدة الطباعة، فلا تجاوز بأولوية أعلى يقلب لونًا متفقًا عليه.
+  const allowedSel = new Set(['.badge-present', '.badge-absent', '.badge-missing',
+    '.badge-standing', '.badge-today', '.badge-upcoming', '.badge-provisional',
+    '.badge-complete', '.badge-before', 'html[data-theme="dark"] .badge-complete',
+    'td.cell-present', 'td.cell-absent', 'td.cell-missing', 'td.cell-upcoming', 'td.cell-before']);
+  for (const line of stylesCss.split('\n')) {
+    if (!/\.(badge|cell)-/.test(line) || !line.includes('{')) continue;
+    const sel = line.slice(0, line.indexOf('{')).trim();
+    assert.ok(allowedSel.has(sel), `محدد حالة غير معتمد يتجاوز اللون المتفق عليه: ${sel}`);
+  }
+  assert.equal((stylesCss.match(/!important/g) ?? []).length, 1,
+    '!important جديد قد يقلب لون حالة بره المحددات المعتمدة');
+  // بوابة محارف الاتجاه على كل مصدر منفذ/مهيئ متعقب لا ستة ملفات فقط،
+  // وبمجموعة أوسع (ALM وLRM/RLM ونطاق 206A-206F) — مراجعة 23:26.
+  const bidiWide = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u206A-\u206F\u2028\u2029]/;
+  for (const path of ['app.js', 'sw.js', 'index.html', 'styles.css', 'shared/streaks.js',
+    'worker/src/bot.js', 'worker/src/index.js', 'worker/src/reminders.js',
+    'worker/schema.sql', 'config.example.js', 'manifest.webmanifest',
+    '.github/workflows/pages.yml']) {
+    assert.ok(!bidiWide.test(read(path)), `محرف اتجاه حرفي خفي في ${path}`);
+  }
+  // مدى الجدول بتاريخ خادم قبل البداية لا ينعكس.
+  const rangeFn = appJs.match(/function tableRange\(\) \{[\s\S]*?\n\}/)?.[0];
+  const range = vm.runInNewContext(`${rangeFn}; tableRange()`, {
+    state: { today: '2026-12-01', period: { after: 7 } },
+    knownStart: () => '2026-12-22',
+    addDays: (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); },
+    recordDates: () => [],
+  });
+  assert.deepEqual({ ...range }, { start: '2026-12-22', end: '2026-12-22' },
+    'مدى الجدول انعكس بتاريخ خادم قبل بداية المبادرة');
+  // فرع الكاش-أولًا في SW: كاش موجود وشبكة معلقة يرجع الكاش فورًا
+  // (طفرة return network تسربت 94/94+93/93 في فحص 23:26).
+  const handlers = {};
+  const cachedResp = { ok: true, body: 'cached-manifest' };
+  const sandbox = {
+    console, URL, setTimeout, clearTimeout,
+    fetch: () => new Promise(() => {}), // شبكة معلقة لا فاشلة
+    caches: {
+      match: async () => cachedResp,
+      open: async () => ({ put: async () => {} }),
+      keys: async () => [], delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    location: { origin: 'https://example.github.io' },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  let responded;
+  handlers.fetch({
+    request: { method: 'GET', mode: 'cors', url: 'https://example.github.io/fajr-board/manifest.webmanifest' },
+    respondWith: (p) => { responded = p; },
+  });
+  const winner = await Promise.race([
+    responded,
+    new Promise((resolve) => setTimeout(() => resolve('hung'), 200)),
+  ]);
+  assert.equal(winner, cachedResp, 'فرع الكاش-أولًا في SW حبس الأصل على شبكة معلقة رغم وجود كاش');
 });

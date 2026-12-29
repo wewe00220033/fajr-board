@@ -69,6 +69,11 @@ function formatDate(key, style) {
 }
 
 function el(tag, className, text) {
+  // قائمة سماح وسوم: وسم script كان يفلت من جرد مصارف DOM ويحوّل اسم
+  // مشارك مخزّن لكود في متصفح المشرف (مراجعة 23:26).
+  if (!['bdi', 'button', 'div', 'span', 'strong', 'td', 'th', 'tr'].includes(tag)) {
+    throw new Error('وسم غير مسموح في el: ' + tag);
+  }
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
@@ -565,7 +570,10 @@ function tableRange() {
   const start = ks || state.today;
   const defEnd = addDays(state.today, state.period.after);
   const dates = recordDates();
-  const end = dates.length && dates[dates.length - 1] > defEnd ? dates[dates.length - 1] : defEnd;
+  const rawEnd = dates.length && dates[dates.length - 1] > defEnd ? dates[dates.length - 1] : defEnd;
+  // تاريخ خادم قبل البداية بأكثر من الفترة كان يعكس المدى (نهاية قبل
+  // البداية) وجدول فارغ بلا تنبيه (مراجعة 23:26).
+  const end = rawEnd < start ? start : rawEnd;
   return { start, end };
 }
 

@@ -451,8 +451,20 @@ async function parseAddUser(env, text) {
   if (suffix && suffix[1].toLowerCase() !== String(env.BOT_USERNAME ?? '').toLowerCase()) return 'wrong-bot';
   // محارف غير مرئية في أي موضع (لاحقة بعد الدور خصوصًا) كانت تُسقط
   // admin إلى viewer وتلوّث الاسم (تدريب 22:56): تطبيع النص كله.
-  const body = text.replace(/^\/adduser(@\w+)?\s*/i, '')
+  let body = text.replace(/^\/adduser(@\w+)?\s*/i, '')
     .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, '').trim();
+  // محارف تنسيق بره مجموعة التطبيع (ALM/واصلة ناعمة/علامة تباين) ملاصقة
+  // لكلمة دور كانت تُسقط admin إلى viewer وتلوث الاسم (مراجعة 23:26):
+  // توضيح ولا كتابة، أأمن من تطبيع صامت قد يمس اسمًا مشروعًا.
+  if (/[\u061C\u00AD\u034F\uFE0F\u206A-\u206F\u180E]/.test(body)) return 'format-chars';
+  // معرّف بأرقام عربية مشرقية/فارسية كان يفشل برسالة صيغة عامة مضللة
+  // (تدريب 23:26): تطبيع خانات المعرّف الأول فقط إلى ASCII، والقيمة نفسها.
+  body = body.replace(/^[+0-9\u0660-\u0669\u06F0-\u06F9]+/, (tok) => tok
+    .replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660)
+    .replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6f0));
+  // موبايل بصيغة +20/0020 الدولية كان يسقط في رسالة الصيغة العامة
+  // (تدريب 23:26): رفض هاتف صريح زي بقية صيغ الهاتف.
+  if (/^\+/.test(body) || /^0020(10|11|12|15)\d{8}\b/.test(body)) return 'phone-plus';
   // حد أعلى 15 خانة: أطول من كده Number بيقرّب صامتًا لرقم شخص آخر
   // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
   const match = body.match(/^(\d{5,15})\s+(.+)$/s);
@@ -480,6 +492,12 @@ async function parseAddUser(env, text) {
   if (roleMatch) {
     role = { admin: 'admin', 'مشرف': 'admin', 'مشرفة': 'admin', 'أدمن': 'admin' }[roleMatch[1].toLowerCase()] ?? 'viewer';
     rest = rest.slice(0, roleMatch.index).trim();
+  } else if (/^(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(rest)
+    || /(?:^|\s)\(?(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)(?:ًا)?[.!؟،)]*$/i.test(rest)) {
+    // دور وحده بلا اسم، أو ملتصق بترقيم/أقواس/تنوين (admin. / (admin) /
+    // مشرفًا) كان يُبتلع في الاسم ويُمنح viewer رغم قصد admin واضح
+    // (تدريب ومراجعة 23:26): توضيح ولا كتابة بدل منح خاطئ صامت.
+    return 'role-ambiguous';
   }
   if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
   await env.DB.prepare(
@@ -716,10 +734,10 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     // علامة اتجاه/محرف غير مرئي منسوخ قبل الأمر (RLM من نص عربي) كانت
     // تُسكت التنفيذ ويرد البوت بالقائمة كأن شيئًا لم يحدث (تدريب 22:26).
     const text = String(update.message?.text ?? '')
-      .replace(/^[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]+/, '').trim()
+      .replace(/^[\u061C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]+/, '').trim()
       // محرف غير مرئي داخل اسم الأمر نفسه (/add\u200Buser) كان يُسكته
       // (مراجعة 22:56): تنظيف رمز الأمر الأول فقط لا الاسم كله.
-      .replace(/^\S+/, (tok) => tok.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, ''));
+      .replace(/^\S+/, (tok) => tok.replace(/[\u061C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, ''));
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
       await sendMessage(
         env,
@@ -755,6 +773,12 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بكود الدولة (20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn);
       } else if (added === 'grouped-id') {
         await sendMessage(env, chatId, 'الاسم بيبدأ برقم، فشكل رقم Telegram مكتوب بمجموعات ومسافات — ما اتنفذش عشان ما نمنحش شخصًا غلط. ابعت الرقم كتلة واحدة من غير مسافات.', undefined, fetchFn);
+      } else if (added === 'phone-plus') {
+        await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بصيغة دولية (+20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn);
+      } else if (added === 'format-chars') {
+        await sendMessage(env, chatId, 'الأمر فيه محارف تنسيق غير مرئية حوالين الدور أو الاسم فما اتنفذش عشان ما يمنحش دور غلط. اكتبه يدويًا من غير نسخ: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn);
+      } else if (added === 'role-ambiguous') {
+        await sendMessage(env, chatId, 'الدور مكتوب بصيغة ملتبسة (لوحده أو ملزوق في ترقيم/أقواس) فما اتنفذش عشان ما يمنحش دور أقل من قصدك. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
       } else if (!added) {
