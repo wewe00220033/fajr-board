@@ -240,3 +240,22 @@ test('حارس الخطة: ساعات التذكير تغطي النافذتين
   assert.ok(callbacks.includes('all:2026-12-29'), `زر الكل حاضر مش مربوط بالتاريخ: ${callbacks}`);
   assert.ok(callbacks.includes('rec:2026-12-29'), `زر التسجيل مش مربوط بالتاريخ: ${callbacks}`);
 });
+
+test('حارس الخطة: إزاحتا الصباحي والمسائي مستقلتان والمستلم ما يتكررش', async () => {
+  // بذرة من التاريخ بس بلا slot ربطت الإزاحتين دايمًا، وpush بلا Set
+  // كرر المالك لو له صف admin نشط، والاتنين عدّوا 65/65 (طفرتا 06:26)
+  let sameOffset = 0;
+  for (let i = 0; i < 365; i++) {
+    const d = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+    const t = reminderTimesForDate(d);
+    if (t.morning.hour - 9 === t.evening.hour - 21) sameOffset++;
+  }
+  assert.ok(sameOffset < 365, 'إزاحتا النافذتين متطابقتان كل يوم: البذرة فقدت slot');
+  const { DB } = reminderDb([
+    { telegram_id: 999, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+  ]);
+  const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', DB });
+  assert.deepEqual(recipients.sort((a, b) => a - b), [111, 999],
+    'المالك صاحب صف admin وصله التذكير مرتين');
+});

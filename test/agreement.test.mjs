@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 65, `عدد الاختبارات نقص: ${count} < 65`);
+  assert.ok(count >= 67, `عدد الاختبارات نقص: ${count} < 67`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,12 +562,30 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 176, `عدد المهام نقص: ${tasks.tasks.length} < 176`);
-  assert.ok(Math.max(...ids) >= 176, 'أعلى رقم مهمة نقص عن 176: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 191, `عدد المهام نقص: ${tasks.tasks.length} < 191`);
+  assert.ok(Math.max(...ids) >= 191, 'أعلى رقم مهمة نقص عن 191: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
-  // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 76 قاعدة متسلسلة
+  // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 76, `قواعد مرآة الحارس نقصت: ${rules.length} < 76`);
+  assert.ok(rules.length >= 82, `قواعد مرآة الحارس نقصت: ${rules.length} < 82`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
+});
+
+test('حارس الخطة: مؤشر تركيز مرئي وطرق CORS بالضبط ودليل الاتفاق مربوط عكسيًا', () => {
+  // outline:none على :focus-visible وتوسيع Allow-Methods لـPUT/DELETE
+  // وإسناد دليل بند لاختبار موجود غلط عدّوا 65/65 (طفرات 06:26)
+  const focus = stylesCss.match(/:focus-visible[^{]*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(focus, /outline:\s*[1-9]\d*px solid/, 'مؤشر تركيز لوحة المفاتيح اختفى أو ضعف');
+  assert.ok(workerIndex.includes("'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'"),
+    'قائمة طرق CORS اتوسعت بره GET/POST/OPTIONS');
+  // فحص عكسي: كل اختبار اسمه يبدأ بـ«الاتفاق:» لازم مربوط ببند في الخريطة،
+  // وإلا إسناد دليل غلط يسيب الدليل الحقيقي يتيمًا والبوابة خضراء
+  const referenced = new Set(coverage.items.flatMap((item) =>
+    item.evidence.filter((e) => e.kind === 'automated').map((e) => e.test)));
+  const agreementTests = [...allTestSources.matchAll(/test\('(الاتفاق:[^']+)'/g)].map((m) => m[1]);
+  assert.ok(agreementTests.length >= 6, 'اختبارات بنود الاتفاق نقصت');
+  for (const name of agreementTests) {
+    assert.ok(referenced.has(name), `اختبار اتفاق يتيم بلا بند في الخريطة: ${name}`);
+  }
 });
