@@ -66,6 +66,7 @@ jobs:
           elif [ -f config.js ]; then cp config.js _site/;
           else echo "::error::FAJR_API_BASE/FAJR_VIEW_TOKEN secrets missing — refusing to deploy demo mode over the live board"; exit 1; fi
           test -f _site/config.js
+          node --check _site/config.js
         env:
           FAJR_API_BASE: ${{ secrets.FAJR_API_BASE }}
           FAJR_VIEW_TOKEN: ${{ secrets.FAJR_VIEW_TOKEN }}

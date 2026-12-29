@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v18';
+const CACHE = 'fajr-board-v19';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=18',
-  'app.js?v=18',
+  'styles.css?v=19',
+  'app.js?v=19',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -48,7 +48,10 @@ self.addEventListener('fetch', (event) => {
     /* الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين.
        مفتاح الكاش هوية المورد نفسه: app.js/styles.css كانا يكتبان فوق
        'index.html' فيقدَّم مصدر JS بدل اللوحة أول فتح أوفلاين (تدريب 10:56). */
-    const isNavigate = request.mode === 'navigate';
+    // تنقّل لملف معروف غير اللوحة (manifest/styles) كان يدهس بديل
+    // الأوفلاين بمحتواه (تدريب 15:56): الكتابة فوق index.html لمسار اللوحة بس.
+    const isNavigate = request.mode === 'navigate' &&
+      (url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'));
     event.respondWith(
       fetch(request)
         .then(async (response) => {

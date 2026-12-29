@@ -756,7 +756,7 @@ function wireEvents() {
       before: keep('periodBefore', state.period.before, 730),
       after: keep('periodAfter', state.period.after, 90),
     };
-    try { localStorage.setItem(PERIOD_KEY, JSON.stringify(state.period)); } catch (e) { /* تجاهل */ }
+    try { localStorage.setItem(PERIOD_KEY, JSON.stringify(state.period)); } catch (e) { showMessage('الاختيار اتطبق دلوقتي بس ما اتحفظش على الجهاز.', 'error'); }
     renderTable();
   };
   $('periodBefore').addEventListener('change', onPeriodChange);
@@ -764,7 +764,7 @@ function wireEvents() {
 
   $('showAllBtn').addEventListener('click', () => {
     state.showAll = !state.showAll;
-    try { localStorage.setItem(SHOW_ALL_KEY, state.showAll ? '1' : '0'); } catch (e) { /* تجاهل */ }
+    try { localStorage.setItem(SHOW_ALL_KEY, state.showAll ? '1' : '0'); } catch (e) { showMessage('الاختيار اتطبق دلوقتي بس ما اتحفظش على الجهاز.', 'error'); }
     renderTable();
   });
 
@@ -783,7 +783,7 @@ function wireEvents() {
   themeBtn.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('fajr-theme', next); } catch (e) { /* تجاهل */ }
+    try { localStorage.setItem('fajr-theme', next); } catch (e) { showMessage('الاختيار اتطبق دلوقتي بس ما اتحفظش على الجهاز.', 'error'); }
     paintThemeBtn();
   });
   $('refreshBtn').addEventListener('click', () => refresh(true));
@@ -816,7 +816,8 @@ function wireEvents() {
   $('adminForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const token = $('adminTokenInput').value.trim();
-    if (!token) return;
+    // توكن ملفوف بسطر/مسافة داخلية كان يتحفظ ويفشل بصورة مضللة (مراجعة 15:56)
+    if (!token || /\s/.test(token)) { showMessage('التوكن فيه مسافة أو سطر زيادة — انسخه من جديد من غير زيادات.', 'error'); return; }
     try { localStorage.setItem(ADMIN_KEY, token); } catch (err) { /* تجاهل */ }
     dialog.close();
     renderAll();

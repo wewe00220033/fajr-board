@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 155, `عدد الاختبارات نقص: ${count} < 155`);
+  assert.ok(count >= 156, `عدد الاختبارات نقص: ${count} < 156`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -570,13 +570,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 404, `عدد المهام نقص: ${tasks.tasks.length} < 404`);
-  assert.ok(Math.max(...ids) >= 404, 'أعلى رقم مهمة نقص عن 404: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 409, `عدد المهام نقص: ${tasks.tasks.length} < 409`);
+  assert.ok(Math.max(...ids) >= 409, 'أعلى رقم مهمة نقص عن 409: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 168, `قواعد مرآة الحارس نقصت: ${rules.length} < 168`);
+  assert.ok(rules.length >= 173, `قواعد مرآة الحارس نقصت: ${rules.length} < 173`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1348,4 +1348,48 @@ test('حارس الخطة: صفر موارد خارجية ووصول جدول و
     'منطقة تمرير الجدول غير قابلة للوحة المفاتيح');
   assert.match(indexHtml, /id="dateInput" min="2026-12-22"/, 'حقل التاريخ بلا حد أدنى');
   assert.match(appJs, /!\/\^\[0-9\]\+\$\/\.test\(v\)/, 'إدخال فترة غير رقمي يتحول لصفر صامتًا');
+});
+
+test('حارس الخطة: نهاية جدول وسجلات غير نشط وتنقل لوحة وموارد بكل الصيغ', () => {
+  // طفرات 15:56: قلب نهاية tableRange وسجلات مشارك غير نشط تسربا.
+  assert.match(appJs, /dates\[dates\.length - 1\] > defEnd \? dates\[dates\.length - 1\] : defEnd/,
+    'نهاية الجدول لا تمتد لآخر سجل بعد الفترة الافتراضية');
+  assert.ok((botJs.match(/active = 1/g) ?? []).length >= 2, 'استعلام سجلات بلا قيد نشط');
+  assert.doesNotMatch(botJs, /active IN \(0, ?1\)/, 'سجلات غير نشط ترجع في API');
+  // تدريب 15:56: تنقل manifest كان يدهس بديل أوفلاين اللوحة.
+  assert.match(serviceWorker, /request\.mode === 'navigate' &&\s*\(url\.pathname\.endsWith\('\/'\)/,
+    'أي تنقل يكتب فوق index.html');
+  // مراجعة 15:56: موارد خارجية بصيغ اقتباس/srcset/داخلي كانت تعدي.
+  const manifest = read('manifest.webmanifest');
+  assert.doesNotMatch(indexHtml + stylesCss + manifest + serviceWorker,
+    /(?:src|href|srcset|action|data)\s*=\s*['"]?https?:|@import|url\(\s*['"]?https?:|importScripts\s*\(|\son\w+\s*=/i,
+    'مورد خارجي أو معالج داخلي بصيغة غير مفحوصة');
+  assert.doesNotMatch(indexHtml, /<script(?![^>]*\bsrc=)/, 'سكربت داخلي في صفحة التوكن');
+  // محدد حالة مكرر لاحقًا يتغلب على الأصلي واختبار أول ظهور أعمى عنه.
+  for (const sel of ['.badge-present','.badge-absent','.badge-missing','.badge-standing','.badge-today','.badge-upcoming',
+                     'td.cell-present','td.cell-absent','td.cell-missing','td.cell-upcoming','td.cell-before']) {
+    const n = (stylesCss.match(new RegExp('^' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{', 'gm')) ?? []).length;
+    assert.equal(n, 1, `محدد حالة ${sel} معرف ${n} مرة`);
+  }
+  // ملف مساعد باسم مستعار كان يسجل skip/only خارج الجرد.
+  const helperSources = ['test', 'worker/test'].flatMap(walkTestFiles)
+    .filter((f) => /\.[cm]?js$/.test(f)).map((f) => read(f)).join('\n');
+  assert.doesNotMatch(helperSources, /import\s*\{[^}]*\btest\s+as\s+\w+/, 'استيراد test باسم مستعار يخفي skip/only');
+  assert.doesNotMatch(helperSources, /\b\w+\.(skip|only)\s*\(/, 'skip/only في ملف مساعد');
+  // حالات المهام مفردات مثبتة في الاختبار لا في البيانات وحدها.
+  assert.deepEqual(tasks.states, ['مفتوح','شغال','متأجل','اتعمل-دلوقتي','محتاج-تأكيد-بعد-24-ساعة','مقفول'],
+    'مفردات حالات المهام اتغيرت بلا قرار');
+  // توكن ببياض داخلي وفشل حفظ اختيار صامت.
+  assert.match(appJs, /\/\\s\/\.test\(token\)/, 'توكن بمسافة داخلية يتحفظ');
+  assert.ok((appJs.match(/ما اتحفظش على الجهاز/g) ?? []).length >= 3, 'فشل حفظ ثيم/فترة/عرض الكل صامت');
+  // قواعد AGENTS نفسها محروسة، وconfig المولد يتحقق نحويًا قبل الرفع.
+  const agents = read('AGENTS.md');
+  for (const phrase of ['AGREEMENT.md','تعديل واحد ضيق','اختبارات worker قبل وبعد','الموقع الحي','نسخة كاش'])
+    assert.ok(agents.includes(phrase), `قاعدة AGENTS مفقودة: ${phrase}`);
+  assert.match(pagesWorkflow, /node --check _site\/config\.js/, 'config.js المنشور بلا فحص صياغة');
+  // خطافات npm: مفاتيح scripts مثبتة ولا .npmrc يبدل shell.
+  assert.deepEqual(Object.keys(workerPackage.scripts).sort(),
+    ['db:schema:local','db:schema:remote','deploy','dev','test'], 'مفتاح scripts جديد بلا مراجعة');
+  assert.equal(existsSync(new URL('.npmrc', root)) || existsSync(new URL('worker/.npmrc', root)), false,
+    '.npmrc غير مراجع قد يبدل script-shell');
 });
