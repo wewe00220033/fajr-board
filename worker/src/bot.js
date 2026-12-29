@@ -154,10 +154,13 @@ export async function recordAllPresent(env, date, updatedBy) {
   const { results } = await env.DB.prepare(
     'SELECT id FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all();
+  let recorded = 0;
   for (const p of results) {
-    await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy });
+    // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
+    // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
+    if (await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy })) recorded += 1;
   }
-  return results.length;
+  return recorded;
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -528,7 +531,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         }
         const date = args[0] === 'today' ? cairoNowParts().date : args[0];
         // شاشة تسجيل ليوم مستقبلي تعد بأزرار ترفض عند الضغط (مراجعة 14:26)
-        if (!isValidDateString(date) || date > cairoNowParts().date) {
+        if (!isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }
@@ -547,6 +550,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         if (
           !isValidDateString(date) ||
           date > cairoNowParts().date ||
+          date < INITIATIVE_START ||
           !Number.isInteger(Number(pid)) ||
           Number(pid) <= 0 ||
           !['present', 'absent', 'none'].includes(rawStatus)
@@ -569,7 +573,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const date = args[0];
-        if (!isValidDateString(date) || date > cairoNowParts().date) {
+        if (!isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }

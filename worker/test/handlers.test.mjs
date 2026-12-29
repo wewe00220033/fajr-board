@@ -563,7 +563,9 @@ test('حارس الخطة: فشل Telegram بـok:false وعدد الكل حاض
     /chat not found/, 'ok:false مع HTTP 200 اتحسب نجاحًا');
   const fake = fakeDb();
   const count = await recordAllPresent({ DB: fake.DB }, '2026-12-28', 'test');
-  assert.equal(count, 3, 'عدد الكل حاضر مش عدد النشطين الفعلي');
+  // الـfake فيه مشارك واحد بس بيعدّي فحص النشط في recordStatus، فالعدد
+  // المعلن لازم يساوي المكتوب فعلًا لا عدد الصفوف المجلوبة (مهمة 252).
+  assert.equal(count, 1, 'عدد الكل حاضر مش عدد المكتوب فعلًا');
   assert.equal(fake.records['2026-12-28'][1], 'present');
   const preflight = await worker.fetch(new Request('https://x.test/api/record', {
     method: 'OPTIONS',
@@ -637,6 +639,9 @@ test('حارس الخطة: مستخدم بوت معطّل مرفوض و/adduser 
   const added = fake.writes.find((w) => w.sql.startsWith('INSERT INTO telegram_users'));
   assert.deepEqual(added?.args, [999001, 'اسم تجريبي', 'viewer', 0],
     '/adduser بلا دور ما بقاش مشاهدًا بلا تسجيل');
+  // طفرة 17:56: can_view الحرفي 1→0 تسرب لأن الـfake لا يبني الصف من SQL.
+  assert.match(added?.sql ?? '', /VALUES \(\?, \?, \?, 1, \?, 1\)/,
+    '/adduser الجديد ما بقاش can_view=1 وactive=1');
   await handleUpdate(
     { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 999002 اسم تاني admin' } },
     envBot, fetchFn);
@@ -1208,4 +1213,40 @@ test('حارس الخطة: /adduser يرفض رقم البوت نفسه بلا �
     'رقم البوت اتكتب مستخدمًا');
   assert.ok(sent.some((m) => String(m.text).includes('رقم البوت نفسه')),
     'الرفض بلا رسالة صريحة');
+});
+
+test('حارس الخطة: الكل حاضر قبل بداية المبادرة صفر كتابة وبلا نجاح معلن', async () => {
+  // مراجعة 17:56 بمحاكاة: all:2026-12-21 كتب صفرًا وأعلن «اتسجل الكل حاضر».
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const calls = [];
+  const fetchFn = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const result = await handleUpdate(
+    { callback_query: { id: 'cb-early', from: { id: 999 }, data: 'all:2026-12-21',
+      message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
+    envBot, fetchFn);
+  assert.equal(result.reason, 'bad-date', 'الكل حاضر قبل البداية ما اترفضش كتاريخ');
+  assert.equal(fake.writes.length, 0, 'الكل حاضر قبل البداية كتب شيئًا');
+  const answer = calls.find((c) => c.url.endsWith('/answerCallbackQuery'));
+  assert.doesNotMatch(answer?.body.text ?? '', /اتسجل الكل حاضر/,
+    'نجاح معلن بلا كتابة قبل بداية المبادرة');
+});
+
+test('حارس الخطة: مخطط D1 يقبل base_streak صفر ويرفض السالب فعليًا', async () => {
+  // طفرة 17:56: CHECK (base_streak > 0) تسربت؛ صفر سلسلة مشارك جديد شرعي.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare('INSERT INTO participants (name, base_streak, sort) VALUES (?, 0, 9)').run('جديد');
+  assert.throws(
+    () => db.prepare('INSERT INTO participants (name, base_streak, sort) VALUES (?, -1, 10)').run('فاسد'),
+    /CHECK/, 'base_streak سالب اتقبل في المخطط');
+  db.close();
 });

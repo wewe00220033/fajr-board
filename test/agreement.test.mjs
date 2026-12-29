@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 161, `عدد الاختبارات نقص: ${count} < 161`);
+  assert.ok(count >= 165, `عدد الاختبارات نقص: ${count} < 165`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -401,7 +401,7 @@ test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وص
   assert.match(appJs, /entries\.some\(\(e\) => e\.date > state\.today\)/,
     'حارس تسجيل المستقبل في recordMany اتقلب أو اتشال');
   // قلب فلتر activate كان بيمسح الكاش الجديد ويحتفظ بالقديم (طفرة 01:56)
-  assert.match(serviceWorker, /keys\.filter\(\(k\) => k !== CACHE\)/,
+  assert.match(serviceWorker, /keys\.filter\(\(k\) => k\.startsWith\('fajr-board-'\) && k !== CACHE\)/,
     'فلتر تنضيف كاشات SW اتقلب: هيمسح الحالي ويحتفظ بالقديم');
   // الفحص القديم كان يمنع pages: write في job الاختبار بس؛ قلبها read في
   // job النشر كان بيعدّي والنشر يفشل بصلاحيات (طفرة 01:56)
@@ -1429,4 +1429,64 @@ test('حارس الخطة: حقول جسم API وقيمة المهلة ومحت�
   assert.match(appJs, /localStorage\.getItem\(ADMIN_KEY\) !== token/, 'فشل حفظ توكن المشرف يُبتلع');
   assert.match(appJs, /adminLinkError = 'رابط المشرف/, 'توكن رابط مرفوض بلا رسالة');
   assert.match(appJs, /Math\.max\(0, Math\.trunc\(Number\(p\.baseStreak\)\)\)/, 'baseStreak سالب/كسري يمر للعرض');
+});
+
+test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس وقائمة التثبيت المسبق كاملة', async () => {
+  // تدريب 17:56 منفذ: activate حذف كاش مشروع آخر على نفس أصل github.io،
+  // وطفرة addAll(ASSETS.slice(0,2)) تسربت 161/161.
+  const handlers = {};
+  const deleted = [];
+  let precached = null;
+  const sandbox = {
+    console,
+    URL,
+    caches: {
+      keys: async () => ['fajr-board-v22', 'fajr-board-v23', 'other-project-v3', 'workbox-precache-v1'],
+      delete: async (k) => { deleted.push(k); return true; },
+      open: async () => ({ addAll: async (assets) => { precached = assets; } }),
+      match: async () => undefined,
+    },
+  };
+  sandbox.self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+    location: { origin: 'https://example.github.io' },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  let installDone;
+  handlers.install({ waitUntil: (p) => { installDone = p; } });
+  await installDone;
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=23', 'app.js?v=23',
+    'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
+  let activateDone;
+  handlers.activate({ waitUntil: (p) => { activateDone = p; } });
+  await activateDone;
+  assert.deepEqual(deleted, ['fajr-board-v22'],
+    'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
+});
+
+test('حارس الخطة: خطوتا اختبار CI بأمرهما وكاش Actions محظور وخروج شبكي الواجهة مجرود', () => {
+  // مراجعة 17:56: run:true في خطوة worker مر لأن regex اكتفى بسطر واحد،
+  // وبحث 17:56: كاش Actions غير موقّع ووظيفة النشر بصلاحيات Pages.
+  assert.equal((pagesWorkflow.match(/run: node --test "test\/\*\.test\.mjs"/g) ?? []).length, 2,
+    'أمرا اختبار CI مش الاتنين موجودين حرفيًا');
+  assert.doesNotMatch(pagesWorkflow, /actions\/cache|^\s+cache:/m,
+    'كاش Actions دخل مسار الاختبار/النشر');
+  // مراجعة 17:56: جرد الخروج الشبكي ما شملش fetch في app.js.
+  assert.equal((appJs.match(/\bfetch\(/g) ?? []).length, 2, 'طلب fetch جديد في الواجهة بره الجرد');
+  assert.doesNotMatch(appJs, /sendBeacon|WebSocket|XMLHttpRequest/,
+    'قناة خروج شبكي جديدة في الواجهة بره الجرد');
+  // مراجعة 17:56: لفّ مجموعة اختبارات بشرط ثابت يفرّغها والعدد النصي ثابت.
+  const deadBranch = new RegExp('if\\s*\\(\\s*' + 'false' + '\\s*\\)');
+  assert.doesNotMatch(allTestSources, deadBranch, 'تسجيل اختبارات مشروط بفرع ميت');
+  // طفرة 17:56: إزاحة الأرقام الفارسية 0x6f0→0x660 تسربت.
+  assert.match(appJs, /\[۰-۹\]\/g, \(d\) => d\.charCodeAt\(0\) - 0x6f0/,
+    'تحويل الأرقام الفارسية انحرف عن إزاحته');
+  assert.match(appJs, /\[٠-٩\]\/g, \(d\) => d\.charCodeAt\(0\) - 0x660/,
+    'تحويل الأرقام العربية المشرقية انحرف عن إزاحته');
+  // مراجعة 17:56: تسجيل قبل بداية المبادرة من الموقع/التجريبي.
+  assert.match(appJs, /e\.date < INITIATIVE_START/, 'حارس ما قبل البداية غائب من recordMany');
 });

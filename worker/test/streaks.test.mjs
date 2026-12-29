@@ -17,6 +17,12 @@ test('normalizeStatus يوحد الصيغ العربية والرموز', () => 
   assert.equal(normalizeStatus('Upcoming'), STATUS.FUTURE);
   assert.equal(normalizeStatus('حاضر'), STATUS.PRESENT);
   assert.equal(normalizeStatus('✓'), STATUS.PRESENT);
+  // طفرة 17:56: حذف alias ✔ تسرب؛ الجدول الكامل صراحة لكل صيغة معروفة.
+  for (const alias of ['present', 'حاضر', '✓', '✔']) assert.equal(normalizeStatus(alias), STATUS.PRESENT, alias);
+  for (const alias of ['absent', 'غائب', '#', '✗', '✕']) assert.equal(normalizeStatus(alias), STATUS.ABSENT, alias);
+  for (const alias of ['missing', 'ناقص', '؟', '?']) assert.equal(normalizeStatus(alias), STATUS.MISSING, alias);
+  for (const alias of ['future', 'upcoming', 'لسه جاي']) assert.equal(normalizeStatus(alias), STATUS.FUTURE, alias);
+  assert.equal(computeStreak(0, ['✔']).streak, 1);
   assert.equal(normalizeStatus('absent'), STATUS.ABSENT);
   assert.equal(normalizeStatus('غائب'), STATUS.ABSENT);
   assert.equal(normalizeStatus('#'), STATUS.ABSENT);

@@ -83,6 +83,7 @@ function badge(kind, text) {
 const DEMO_KEY = 'fajr-board-demo-v1';
 const ADMIN_KEY = 'fajr-board-admin-token';
 const PERIOD_KEY = 'fajr-board-period-v1';
+const INITIATIVE_START = '2026-12-22'; // نفس INITIATIVE_START في worker/src/bot.js
 const SHOW_ALL_KEY = 'fajr-board-show-all-v1';
 
 const state = {
@@ -649,6 +650,12 @@ async function recordMany(entries) {
   if (!isAdmin() || state.busy || entries.length === 0) return;
   if (entries.some((e) => e.date > state.today)) {
     showMessage('اليوم ده لسه جاي، التسجيل بيفتح لما ييجي يومه.', 'error');
+    return;
+  }
+  // قبل بداية المبادرة كان الموقع والتجريبي بيكتبوا والخادم يرفض برسالة
+  // عامة (مراجعة 17:56): الرفض هنا صريح قبل أي تطبيق محلي متفائل.
+  if (entries.some((e) => e.date < INITIATIVE_START)) {
+    showMessage('اليوم ده قبل بداية المبادرة (22/12)، مفيش تسجيل قبله.', 'error');
     return;
   }
 
