@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 109, `عدد الاختبارات نقص: ${count} < 109`);
+  assert.ok(count >= 113, `عدد الاختبارات نقص: ${count} < 113`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -563,13 +563,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 293, `عدد المهام نقص: ${tasks.tasks.length} < 293`);
-  assert.ok(Math.max(...ids) >= 293, 'أعلى رقم مهمة نقص عن 293: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 308, `عدد المهام نقص: ${tasks.tasks.length} < 308`);
+  assert.ok(Math.max(...ids) >= 308, 'أعلى رقم مهمة نقص عن 308: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 118, `قواعد مرآة الحارس نقصت: ${rules.length} < 118`);
+  assert.ok(rules.length >= 122, `قواعد مرآة الحارس نقصت: ${rules.length} < 122`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -952,4 +952,37 @@ test('حارس الخطة: نطاق manifest محصور في مجلد اللوح
   assert.equal(manifest.scope, './', 'scope الـmanifest مش محصور في المجلد');
   assert.equal(manifest.start_url, './', 'start_url الـmanifest مش نسبي');
   assert.equal(manifest.id, './', 'id الـmanifest مش نسبي');
+});
+
+test('حارس الخطة: أرقام تواريخ الواجهة لاتينية صراحة', () => {
+  // طفرة 10:26: حذف -u-nu-latn من ar-EG عدّى 109/109 والتواريخ كانت
+  // هتطلع بأرقام عربية مشرقية مختلفة عن باقي اللوحة والبوت.
+  assert.match(appJs, /Intl\.DateTimeFormat\('ar-EG-u-nu-latn'/,
+    'صيغة أرقام التاريخ فقدت nu-latn');
+});
+
+test('حارس الخطة: خط جسم الواجهة لا ينكمش عن حد القراءة', () => {
+  // طفرة 10:26: تصغير font-size الجسم من 17px لـ11px عدّى أخضر وقراءة
+  // اللوحة على الموبايل كانت هتنهار من غير أي بند يوقّع البوابة.
+  const body = section(stylesCss, 'body {', '}');
+  const size = Number(body.match(/font-size:\s*(\d+(?:\.\d+)?)px/)?.[1]);
+  assert.ok(size >= 16, `خط الجسم ${size}px أصغر من حد القراءة 16px`);
+});
+
+test('حارس الخطة: جذر اللوحة نفسه داخل كاش SW', () => {
+  // طفرة 10:26: حذف './' من ASSETS عدّى لأن اختبار الأصول بيستبعدها
+  // صراحة من فحص _site، فجذر اللوحة ما كانش هيتكاش للتثبيت/الأوفلاين.
+  const assetsBlock = section(serviceWorker, 'const ASSETS = [', '];');
+  const assets = [...assetsBlock.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(assets.includes('./'), "'./' مش في ASSETS فجذر اللوحة بره الكاش");
+});
+
+test('حارس الخطة: إجراءات CI مثبّتة بإصدار لا فرع متحرك', () => {
+  // طفرة 10:26: checkout@v4 بقى @main وعدّى 109/109؛ فرع متحرك يعني
+  // كود بوابة النشر نفسه يتغير من غير commit عندنا (تثبيت SHA في مهمة 34).
+  const uses = [...pagesWorkflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+  assert.ok(uses.length >= 5, `استخدامات actions نقصت: ${uses}`);
+  for (const u of uses) {
+    assert.match(u, /@v\d+(\.\d+)*$/, `إجراء CI غير مثبّت بإصدار: ${u}`);
+  }
 });
