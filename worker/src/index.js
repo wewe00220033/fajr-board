@@ -202,7 +202,9 @@ export default {
 
   // cron كل ساعة (wrangler.toml) — منطق اختيار الساعة والاكتمال وعدم التكرار
   // كله في reminders.js.
-  async scheduled(_event, env, ctx) {
+  async scheduled(event, env, ctx) {
+    // هوية الـcron: إضافة cron صيانة مستقبلًا لا تشغّل التذكير (مراجعة 20:56)
+    if (event?.cron !== '0 * * * *') { console.log('ignored cron:', event?.cron); return; }
     ctx.waitUntil(
       runReminders(env)
         .then((result) => {

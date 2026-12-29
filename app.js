@@ -99,6 +99,7 @@ const state = {
   showAll: (() => { try { return localStorage.getItem(SHOW_ALL_KEY) === '1'; } catch (e) { return false; } })(),
   period: loadPeriod(),     // فترة الجدول الافتراضية: قبل/بعد النهاردة
   busy: false,
+  refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
 };
 
 function loadPeriod() {
@@ -702,6 +703,7 @@ async function recordMany(entries) {
       // 401 وحده دليل رفض التوكن؛ 403 قد يكون حظر شبكة/WAF فلا نمسح
       // توكنًا قد يكون سليمًا (تدريب 12:26).
       try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
       showMessage('الخادم رفض توكن المشرف (401) — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
     } else if (err.status === 403) {
       showMessage('الطلب اترفض (403) — ممكن حظر شبكة أو وسيط؛ توكن المشرف لسه محفوظ، جرّب تاني من شبكة تانية.', 'error');
@@ -833,6 +835,7 @@ function wireEvents() {
   $('adminBtn').addEventListener('click', () => {
     if (isAdmin()) {
       try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
       renderAll();
       showMessage('خرجت من وضع المشرف — رجعنا لوضع المشاهدة.', '');
       return;
@@ -870,11 +873,13 @@ function wireEvents() {
 /* ================= التحديث والبدء ================= */
 
 async function refresh(manual) {
+  const seq = ++state.refreshSeq;
   if (state.mode === 'demo' && state.apiBase && state.viewToken) {
     // فشل API لحظي عند الفتح كان بيعلّق الجلسة في التجريبي للأبد:
     // التحديث اليدوي والدوري لازم يجربا المصدر الحقيقي الأول (تدريب 11:56)
     try {
       const board = await fetchBoardData();
+      if (seq !== state.refreshSeq) return; // رد أقدم متأخر لا يدهس أحدث
       state.mode = 'api';
       applyBoard(board, true);
       renderAll();
@@ -894,7 +899,9 @@ async function refresh(manual) {
   if (state.mode !== 'api' || state.busy) return;
   try {
     const wasToday = state.today;
-    applyBoard(await fetchBoardData(), true);
+    const board = await fetchBoardData();
+    if (seq !== state.refreshSeq) return;
+    applyBoard(board, true);
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
     if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
@@ -918,10 +925,15 @@ async function init() {
       else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
       const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
-    } else if (location.search.includes('view=')) {
+    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
-      // الواجهة لا تستهلكه أصلًا (مراجعة 20:26).
-      const clean = new URL(location.href); clean.searchParams.delete('view');
+      // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
+      // أو بعد ; كانت تفلت (مراجعة 20:56).
+      const clean = new URL(location.href);
+      for (const key of [...clean.searchParams.keys()]) {
+        if (key.toLowerCase() === 'view') clean.searchParams.delete(key);
+      }
+      clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
       history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
     }
   } catch (e) { /* تجاهل */ }
@@ -929,13 +941,25 @@ async function init() {
   registerServiceWorker();
 
   const config = (typeof window !== 'undefined' && window.FAJR_CONFIG) || null;
-  const apiBase = config && typeof config.apiBase === 'string' ? config.apiBase.replace(/\/+$/, '') : '';
+  const rawApiBase = config && typeof config.apiBase === 'string' ? config.apiBase.replace(/\/+$/, '') : '';
+  // fragment/query/userinfo في apiBase كان يكسر لصق المسار صامتًا ويبدو
+  // عطل API (مراجعة 20:56): تحقق صريح برسالة تسمي الإعداد.
+  let apiBase = rawApiBase;
+  let apiBaseError = '';
+  if (rawApiBase) {
+    try {
+      const u = new URL(rawApiBase);
+      if (u.search || u.hash || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
+      else if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') apiBaseError = 'إعداد apiBase غلط: لازم https (أو localhost للتطوير).';
+    } catch (e) { apiBaseError = 'إعداد apiBase غلط: مش رابط صالح في config.js.'; }
+    if (apiBaseError) apiBase = '';
+  }
   const viewToken = config && typeof config.viewToken === 'string' ? config.viewToken : '';
 
   if (!apiBase || !viewToken) {
-    enterDemo(config
+    enterDemo(apiBaseError || (config
       ? 'ملف config.js موجود بس ناقص apiBase أو viewToken، فشغالين تجريبي.'
-      : 'ملف config.js مش موجود، فشغالين تجريبي.');
+      : 'ملف config.js مش موجود، فشغالين تجريبي.'));
     renderAll();
   } else {
     state.apiBase = apiBase;

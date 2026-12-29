@@ -255,7 +255,7 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
 test('حارس الخطة: توصيل التذكير والمصادقة مربوطين فعليًا مش دوال بس', () => {
   // شكل cron مضبوط بالحرف: أي cron سنوي/نادر يلغي التذكير اليومي ويعدّي regex عام
   assert.match(wranglerToml, /crons = \["0 \* \* \* \*"\]/, 'cron التذكير لازم يفضل كل ساعة');
-  assert.match(workerIndex, /async scheduled\(_event, env, ctx\)/);
+  assert.match(workerIndex, /async scheduled\(event, env, ctx\)/);
   assert.match(workerIndex, /runReminders\(env\)/, 'scheduled مش بينادي runReminders');
   assert.match(workerIndex, /safeEqual\(viewToken, env\.VIEW_TOKEN\)/);
   assert.match(workerIndex, /safeEqual\(bearerToken\(request\), env\.ADMIN_TOKEN\)/);
@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 176, `عدد الاختبارات نقص: ${count} < 176`);
+  assert.ok(count >= 179, `عدد الاختبارات نقص: ${count} < 179`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -1444,7 +1444,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v25', 'fajr-board-v26', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v26', 'fajr-board-v27', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1462,12 +1462,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=26', 'app.js?v=26',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=27', 'app.js?v=27',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v25'],
+  assert.deepEqual(deleted, ['fajr-board-v26'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1670,11 +1670,11 @@ test('حارس الخطة: هوية wrangler وبذرة الإعدادات وم�
       const ch = text[i];
       if (ch === '"') {
         let j = i + 1;
-        let raw = '';
-        while (text[j] !== '"') {
-          if (text[j] === '\\') { raw += text[j + 1]; j += 2; }
-          else { raw += text[j]; j += 1; }
-        }
+        while (text[j] !== '"') { if (text[j] === '\\') j += 1; j += 1; }
+        // فك ترميز رسمي: "upd\\u0061ted" هو updated دلاليًا وكان يفلت
+        // من مقارنة الصورة الخام (تدريب 20:56).
+        let raw;
+        try { raw = JSON.parse(text.slice(i, j + 1)); } catch (e) { raw = text.slice(i + 1, j); }
         let k = j + 1;
         while (/\s/.test(text[k] ?? '')) k += 1;
         const top = stack.at(-1);
@@ -1695,6 +1695,7 @@ test('حارس الخطة: هوية wrangler وبذرة الإعدادات وم�
     assert.deepEqual(dupKeys(read(path)), [], `مفاتيح مكررة في ${path}`);
   }
   assert.deepEqual(dupKeys('{"a":1,"a":2}'), ['a'], 'كاشف المفاتيح المكررة أعمى');
+  assert.deepEqual(dupKeys('{"a":1,"\\u0061":2}'), ['a'], 'مفتاح مهرب Unicode يفلت من الكاشف');
 });
 
 test('حارس الخطة: بديل المشرف يحذر ومهلته مستقلة وSW يتجاهل الاستعلام وتركيز الجدول', () => {
@@ -1706,12 +1707,47 @@ test('حارس الخطة: بديل المشرف يحذر ومهلته مستق�
   assert.match(fetchBoard, /رابط المشاهدة مكسور/, 'نجاح البديل لا يحذر من كسر رابط المشاهدة');
   assert.match(fetchBoard, /const fallback = new AbortController\(\)/,
     'محاولة البديل تتقاسم مهلة المحاولة الأولى');
-  assert.match(appJs, /else if \(location\.search\.includes\('view='\)\)/,
-    '?view= لا يُنظف إلا مع رابط المشرف');
+  assert.match(appJs, /key\.toLowerCase\(\) === 'view'/,
+    '?view= بصيغه لا يُنظف إلا مع رابط المشرف');
   assert.equal((serviceWorker.match(/ignoreSearch: true/g) ?? []).length, 2,
     'بديل SW الأوفلاين لا يتجاهل ?v= في الفرعين');
   for (const selector of ['.btn:focus-visible', 'input:focus-visible',
     '.date-cell-btn:focus-visible', '.table-wrap:focus-visible']) {
     assert.ok(stylesCss.includes(selector), `مؤشر تركيز ${selector} غائب`);
   }
+});
+
+test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الاتفاق ومرساة البند الحي', () => {
+  // طفرات/تدريب 20:56: async بدل defer يسبق DOMContentLoaded فلا init،
+  // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
+  // الحي والعدد والاتساق الداخلي أخضران.
+  const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=27']);
+  for (const m of scripts) {
+    assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
+    assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
+  }
+  const runsOn = [...pagesWorkflow.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(runsOn, ['ubuntu-latest', 'ubuntu-latest'], 'صورة CI خارج قائمة السماح الحية');
+  const items = [...agreement.matchAll(/^- \[[ x]\] (.+)$/gm)].map((m) => m[1].trim());
+  assert.equal(new Set(items).size, items.length, 'بند اتفاق مكرر يخفي بندًا ساقطًا');
+  const live = coverage.items.flatMap((i) => i.evidence).filter((e) => e.kind === 'live');
+  assert.ok(live.length >= 1, 'دليل الاختبار الحي اختفى من الخريطة');
+  assert.match(live[0].procedure, /لقطة|استعادة/, 'إجراء البند الحي فقد اللقطة/الاستعادة');
+});
+
+test('حارس الخطة: تسلسل التحديث وapiBase وتنظيف view وصدق README', () => {
+  // تدريب/مراجعة 20:56: رد تحديث قديم متأخر يدهس أحدث، وapiBase فيه
+  // fragment يكسر المسار صامتًا، و?VIEW= يفلت من التنظيف، وREADME يدّعي
+  // أوفلاين/اشتراك سلاسل غير موجودين.
+  const refreshFn = section(appJs, 'async function refresh(manual)', 'async function init()');
+  assert.match(refreshFn, /const seq = \+\+state\.refreshSeq/, 'التحديث بلا رقم تسلسل');
+  assert.equal((refreshFn.match(/seq !== state\.refreshSeq/g) ?? []).length, 2,
+    'فرع تحديث يطبق ردًا قديمًا متأخرًا');
+  assert.match(appJs, /u\.search \|\| u\.hash \|\| u\.username/, 'apiBase بلا رفض query/fragment');
+  assert.match(appJs, /إعداد apiBase غلط/, 'خطأ apiBase لا يسمي الإعداد');
+  assert.match(appJs, /key\.toLowerCase\(\) === 'view'/, 'تنظيف view حساس لحالة الأحرف');
+  assert.match(appJs, /بتوكن المشرف/, 'تحذير بديل المشرف اختفى');
+  assert.doesNotMatch(readmeMd, /آخر حالة معروفة/, 'README يدّعي أوفلاين بيانات غير موجود');
+  assert.doesNotMatch(readmeMd, /المشترك بين الموقع والبوت/, 'README يدّعي اشتراك سلاسل غير موجود');
 });

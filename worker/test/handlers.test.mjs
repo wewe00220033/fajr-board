@@ -1259,7 +1259,7 @@ test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis م�
   const origError = console.error;
   console.error = (...args) => errors.push(args.join(' '));
   try {
-    await worker.scheduled({}, { DB: { prepare() { throw new Error('d1 down'); } } },
+    await worker.scheduled({ cron: '0 * * * *' }, { DB: { prepare() { throw new Error('d1 down'); } } },
       { waitUntil: (p) => { waited = p; } });
     await assert.rejects(waited, /d1 down/, 'فشل cron اتبتلع فهيتسجل نجاحًا عند المنصة');
   } finally {
@@ -1405,4 +1405,34 @@ test('حارس الخطة: upsert التسجيل والمستخدم يحدّث �
       message: { message_id: 12, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   assert.ok(!methods.includes('sendMessage'),
     `ضغطة تعيد نفس الشاشة بعتت رسالة مكررة: ${methods}`);
+});
+
+test('حارس الخطة: هوية ضاغط الزر من callback.from وtg ترسل POST وهوية cron', async () => {
+  // طفرات/مراجعة 20:56: تجهيزات callback بلا message.from أخفت أولوية
+  // هوية خاطئة (message.from هو البوت نفسه)، ومحاكيات tg تجاهلت method
+  // فـGET مع جسم عدّى، وscheduled لا يتحقق من هوية الـcron.
+  const { handleUpdate, tg } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push({ url: String(url), init, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:secret', DB: fake.DB };
+  await handleUpdate({ callback_query: { id: 'cb-real', from: { id: 999 }, data: 'menu',
+    message: { message_id: 7, from: { id: 111, is_bot: true }, chat: { id: 999, type: 'private' } } } },
+  envBot, fetchFn);
+  assert.ok(!calls.some((c) => String(c.body.text ?? '').includes('مش مسجل')),
+    'هوية الضاغط اتاخدت من message.from (البوت) فرفضت المالك');
+  calls.length = 0;
+  await tg(envBot, 'sendMessage', { chat_id: 999, text: 'اختبار' }, fetchFn);
+  assert.equal(calls[0].init.method, 'POST', 'tg لا ترسل POST');
+  assert.match(calls[0].init.headers['content-type'], /application\/json/);
+  assert.ok(calls[0].url.endsWith('/sendMessage'));
+  assert.deepEqual(calls[0].body, { chat_id: 999, text: 'اختبار' });
+  // cron غريب: صفر لمس لقاعدة البيانات (DB ترمي لو اتلمست)
+  const boomDb = { prepare() { throw new Error('DB touched'); } };
+  await worker.scheduled({ cron: '*/5 * * * *' }, { DB: boomDb }, { waitUntil() { throw new Error('waitUntil'); } });
 });
