@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 181, `عدد الاختبارات نقص: ${count} < 181`);
+  assert.ok(count >= 183, `عدد الاختبارات نقص: ${count} < 183`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -401,7 +401,7 @@ test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وص
   assert.match(appJs, /entries\.some\(\(e\) => e\.date > state\.today\)/,
     'حارس تسجيل المستقبل في recordMany اتقلب أو اتشال');
   // قلب فلتر activate كان بيمسح الكاش الجديد ويحتفظ بالقديم (طفرة 01:56)
-  assert.match(serviceWorker, /keys\.filter\(\(k\) => k\.startsWith\('fajr-board-'\) && k !== CACHE\)/,
+  assert.match(serviceWorker, /keys\.filter\(\(k\) => \/\^fajr-board-v\\d\+\$\/\.test\(k\) && k !== CACHE\)/,
     'فلتر تنضيف كاشات SW اتقلب: هيمسح الحالي ويحتفظ بالقديم');
   // الفحص القديم كان يمنع pages: write في job الاختبار بس؛ قلبها read في
   // job النشر كان بيعدّي والنشر يفشل بصلاحيات (طفرة 01:56)
@@ -572,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 477, `عدد المهام نقص: ${tasks.tasks.length} < 477`);
-  assert.ok(Math.max(...ids) >= 477, 'أعلى رقم مهمة نقص عن 477: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 484, `عدد المهام نقص: ${tasks.tasks.length} < 484`);
+  assert.ok(Math.max(...ids) >= 484, 'أعلى رقم مهمة نقص عن 484: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 227, `قواعد مرآة الحارس نقصت: ${rules.length} < 227`);
+  assert.ok(rules.length >= 233, `قواعد مرآة الحارس نقصت: ${rules.length} < 233`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1445,7 +1445,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v27', 'fajr-board-v28', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v28', 'fajr-board-v29', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1463,12 +1463,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=28', 'app.js?v=28',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=29', 'app.js?v=29',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v27'],
+  assert.deepEqual(deleted, ['fajr-board-v28'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1724,7 +1724,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=28']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=29']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1788,4 +1788,25 @@ test('حارس الخطة: مهلة البديل تشمل الجسم والتس�
     'SW بلا مهلة شبكة عند وجود كاش فالتعليق يحبس التنقل');
   assert.match(readmeMd, /لا تُحفظ أوفلاين بعد \(مهمة 17\)/, 'README ينسب الأوفلاين لمهمة غلط');
   assert.match(readmeMd, /حسابه المستقل — مهمة 13/, 'README ينسب حساب السلسلة لمهمة غلط');
+});
+
+test('حارس الخطة: مهلة SW مثبّتة ونسخة الأصل الدقيقة وpreview_urls مقفولة وحوار المشرف يعيد التأكيد', () => {
+  // فحص 21:56: رفع مهلة SW لـ30 ثانية تسرب صامتًا (طفرة)، ونسخة أصل
+  // قديمة كانت تكسب سباق البطء فتختلط بنسخة HTML جديدة (مراجعة)، وروابط
+  // نسخ Worker عامة على إنتاج افتراضيًا (بحث)، وحوار مشرف فتح في تجريبي
+  // ثم صار API بوعد قديم، ونصوص تعد بجدول/بطاقة مخفيين.
+  assert.match(serviceWorker, /setTimeout\(\(\) => resolve\(exactCached\), 3500\)/,
+    'مهلة SW اتغيرت أو رجعت للنسخة غير الدقيقة');
+  assert.match(serviceWorker, /const exactCached = isNavigate \? cached : await caches\.match\(request\);/,
+    'بديل البطء لا يميز نسخة الأصل المطلوبة بالضبط');
+  assert.match(serviceWorker, /\/\^fajr-board-v\\d\+\$\//,
+    'تنظيف الكاش رجع لبادئة واسعة تمسح بيئة شقيقة');
+  assert.match(wranglerToml, /^preview_urls = false$/m,
+    'روابط نسخ Worker العامة على موارد الإنتاج رجعت افتراضيًا');
+  assert.match(appJs, /if \(dialogMode !== state\.mode\)/,
+    'حوار المشرف يحفظ بلا إعادة تأكيد لو الوضع اتغير وهو مفتوح');
+  assert.match(appJs, /state\.settings\.showTable \? ' وتشوف الجدول'/,
+    'تلميح المشاهد يعد بجدول قد يكون مخفيًا');
+  assert.match(appJs, /state\.settings\.showRecordCard \? ' دوس على تاريخ/,
+    'سطر المدى يعد ببطاقة تسجيل قد تكون مخفية');
 });

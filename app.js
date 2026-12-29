@@ -536,7 +536,7 @@ function renderRecord() {
   if (future) {
     hint.textContent = 'اليوم ده لسه جاي — التسجيل بيفتح لما ييجي يومه.';
   } else if (!admin) {
-    hint.textContent = 'إنت في وضع المشاهدة: تقدر تتنقل بين الأيام وتشوف الجدول، والتسجيل من دخول المشرف فوق.';
+    hint.textContent = 'إنت في وضع المشاهدة: تقدر تتنقل بين الأيام' + (state.settings.showTable ? ' وتشوف الجدول' : '') + '، والتسجيل من دخول المشرف فوق.';
   } else if (isMissingDay(date)) {
     hint.textContent = 'اليوم ده ناقص ؟ — سجل كل واحد حاضر أو غائب، أو دوس «الكل حاضر» لو الكل جه. الناقص مش بيتحول غياب لوحده.';
   } else if (isCompleteDay(date) && !isBeforeStart(date)) {
@@ -575,7 +575,7 @@ function renderTable() {
     (state.showAll
       ? ' — كل السجل المعروف.'
       : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' أيام جاية.') +
-    ' دوس على تاريخ أي صف عشان تختاره فوق.';
+    (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '');
 
   const head = $('boardHead');
   head.textContent = '';
@@ -843,6 +843,10 @@ function wireEvents() {
 
   /* دخول/خروج المشرف */
   const dialog = $('adminDialog');
+  let dialogMode = null;
+  const adminDialogNote = () => state.mode === 'demo'
+    ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة.'
+    : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
   $('adminBtn').addEventListener('click', () => {
     if (isAdmin()) {
       try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
@@ -851,9 +855,8 @@ function wireEvents() {
       showMessage('خرجت من وضع المشرف — رجعنا لوضع المشاهدة.', '');
       return;
     }
-    $('adminDialogNote').textContent = state.mode === 'demo'
-      ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة.'
-      : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
+    dialogMode = state.mode;
+    $('adminDialogNote').textContent = adminDialogNote();
     $('adminTokenInput').value = '';
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
@@ -862,6 +865,14 @@ function wireEvents() {
   $('adminCancelBtn').addEventListener('click', () => dialog.close());
   $('adminForm').addEventListener('submit', (e) => {
     e.preventDefault();
+    // الوضع اتغير والحوار مفتوح (تجريبي بقى API): الوعد اللي اتقرا عند
+    // الفتح ما عادش ساري، فالنص يتحدث والتأكيد يتعاد قبل الحفظ (مراجعة 21:56)
+    if (dialogMode !== state.mode) {
+      dialogMode = state.mode;
+      $('adminDialogNote').textContent = adminDialogNote();
+      showMessage('الوضع اتغير أثناء فتح الحوار — اقرا النص الجديد ودوس تفعيل تاني للتأكيد.', 'error');
+      return;
+    }
     const token = $('adminTokenInput').value.trim();
     // توكن ملفوف بسطر/مسافة داخلية كان يتحفظ ويفشل بصورة مضللة (مراجعة 15:56)
     // هيدر Authorization لازم ASCII: توكن عربي/إيموجي يتخزن ثم كل تسجيل

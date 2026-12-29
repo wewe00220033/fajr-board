@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v28';
+const CACHE = 'fajr-board-v29';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=28',
-  'app.js?v=28',
+  'styles.css?v=29',
+  'app.js?v=29',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -28,9 +28,10 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  // نمط نسخنا الدقيق بس: بادئة واسعة مسحت كاش بيئة شقيقة staging/preview على نفس الأصل (تدريب 21:56)
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('fajr-board-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -58,6 +59,9 @@ self.addEventListener('fetch', (event) => {
     // كاش ننتظر الشبكة نفسها بدل إلغائها بلا بديل.
     event.respondWith((async () => {
       const cached = await caches.match(isNavigate ? 'index.html' : request, { ignoreSearch: true });
+      // نسخة أصل قديمة (?v= أقدم) بديل فشل شبكة بس، مش بديل بطء: تقديمها
+      // بعد المهلة يخلط HTML جديد بـJS/CSS قديمين (مراجعة 21:56)
+      const exactCached = isNavigate ? cached : await caches.match(request);
       const network = fetch(request)
         .then((response) => {
           if (response.ok) {
@@ -70,10 +74,10 @@ self.addEventListener('fetch', (event) => {
           return cached || response;
         })
         .catch(() => cached);
-      if (!cached) return network;
+      if (!exactCached) return network;
       return Promise.race([
         network,
-        new Promise((resolve) => setTimeout(() => resolve(cached), 3500)),
+        new Promise((resolve) => setTimeout(() => resolve(exactCached), 3500)),
       ]);
     })());
     return;

@@ -83,6 +83,11 @@ function fakeDb({ settingsRows = [] } = {}) {
       return { results: [] };
     },
     async first() {
+      if (sql.includes('FROM records')) {
+        const [date, pid] = this.args ?? [];
+        const status = records[date]?.[pid];
+        return status === undefined ? null : { status };
+      }
       if (sql.includes('FROM participants')) {
         if (this.args?.[0] === 1) return { id: 1 };
         // مشارك 2 غير نشط: الـfake بيطبّق شرط active = 1 لو موجود في
@@ -1489,4 +1494,35 @@ test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تع
   assert.equal(row.role, 'viewer', 'التخفيض لـviewer ما حصلش');
   assert.equal(row.can_edit, 0, 'viewer مخفّض لسه يقدر يسجل');
   db.close();
+});
+
+test('حارس الخطة: /board بوسائط مرفوض ومسح الناقص صادق والقائمة تتجدد', async () => {
+  // فحص 21:56: طفرة تخفيف صرامة /board تسربت، ومسح ؟ على يوم ناقص أعلن
+  // «اتسجل» بلا تغيير، وصلاحية جديدة ما كانتش تبان في قائمة قديمة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push({ url, body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/board junk' } }, envBot, fetchFn);
+  assert.ok(!sent.some((s) => /السلسلة/.test(s.body.text ?? '')), '/board بوسيط زائد عرض اللوحة');
+  sent.length = 0;
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } }, envBot, fetchFn);
+  const buttons = sent[0].body.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.ok(buttons.includes('menu'), 'القائمة بلا زر تحديث يعيد قراءة الصلاحيات');
+  sent.length = 0;
+  await handleUpdate({ callback_query: { id: 'cb-none', from: { id: 999 },
+    data: 'set:2026-12-28:1:none', message: { message_id: 9, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const toast = sent.find((s) => s.url.endsWith('/answerCallbackQuery'));
+  assert.match(toast.body.text, /أصلًا ناقص/, 'مسح يوم ناقص أعلن تسجيلًا لم يحدث');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('DELETE FROM records')),
+    'مسح يوم ناقص كتب DELETE عبثيًا');
+  sent.length = 0;
+  await handleUpdate({ message: { from: { id: 424242 }, chat: { id: 424242, type: 'private' }, text: '/start' } }, envBot, fetchFn);
+  assert.match(sent[0].body.text, /\/start/, 'رسالة الرفض لا تقول إعادة /start بعد الإضافة');
 });

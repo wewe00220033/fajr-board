@@ -6,6 +6,9 @@ name = "fajr-board"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
+# روابط نسخ عامة على موارد الإنتاج مفعّلة افتراضيًا مع workers_dev:
+# إغلاق صريح، التجربة من بيئة معاينة معزولة لا رابط نسخة (بحث 21:56)
+preview_urls = false
 
 # ── قاعدة D1 (مصدر البيانات الواحد) ───────────────────────────────────────
 # إنشاء مرة واحدة:  wrangler d1 create fajr-board

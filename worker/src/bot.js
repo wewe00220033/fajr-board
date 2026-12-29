@@ -251,14 +251,17 @@ function mainMenu(env, user) {
   if (env.BOARD_URL && env.ADMIN_TOKEN && canEdit(user)) {
     rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: env.BOARD_URL + '#admin=' + encodeURIComponent(env.ADMIN_TOKEN) }]);
   }
+  // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
+  // المستخدم (مراجعة 21:56): زر تحديث يعيد قراءة الصلاحيات من نفس الشاشة
+  rows.push([btn('🔄 تحديث القائمة', 'menu')]);
   return inline(rows);
 }
 
 // مستخدم نشط بلا أي صلاحية كانت قائمته فارغة والنص يقول «اختار من
 // القائمة» فيظن البوت مكسورًا (مراجعة 04:56): السبب يظهر صريحًا.
 function menuText(env, user, greeting) {
-  return mainMenu(env, user).inline_keyboard.length === 0
-    ? 'صلاحياتك في البوت موقوفة حاليًا — كلّم المالك لو ده مش مقصود.'
+  return !canView(user) && !canEdit(user) && !isOwner(user)
+    ? 'صلاحياتك في البوت موقوفة حاليًا — كلّم المالك لو ده مش مقصود، وبعد ما يفعّلها دوس «تحديث القائمة».'
     : greeting;
 }
 
@@ -413,7 +416,7 @@ async function visibilityScreen(env) {
 // ── معالجة التحديثات ──────────────────────────────────────────────────────
 
 const REFUSAL_TEXT =
-  'أهلًا بيك 🌙\nالبوت ده خاص بمبادرة رجال الفجر ومش مفتوح للعامة.\nلو إنت من المجموعة، كلّم المالك يضيفك برقم التليجرام بتاعك.';
+  'أهلًا بيك 🌙\nالبوت ده خاص بمبادرة رجال الفجر ومش مفتوح للعامة.\nلو إنت من المجموعة، كلّم المالك يضيفك برقم التليجرام بتاعك، وبعد ما يضيفك ابعت /start من جديد.';
 
 async function reply(env, ctx, text, replyMarkup, fetchFn) {
   // في ضغطة زر نعدّل نفس الرسالة، ولو فشل التعديل (مثلًا الرسالة اتمسحت) نبعت جديدة.
@@ -567,6 +570,18 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         ) {
           await answerCallback('طلب غير صالح.');
           return { handled: true, reason: 'bad-request' };
+        }
+        // مسح يوم ناقص أصلًا كان يعلن «اتسجل» بلا أي تغيير (مراجعة 21:56)
+        if (status === null) {
+          const existing = await env.DB.prepare(
+            'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+          ).bind(date, Number(pid)).first();
+          if (!existing) {
+            await answerCallback('هو أصلًا ناقص ؟ — مفيش حاجة تتمسح.');
+            const screen0 = await recordScreen(env, date);
+            await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
+            return { handled: true, action };
+          }
         }
         const ok = await recordStatus(env, {
           date,
