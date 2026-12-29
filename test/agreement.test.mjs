@@ -98,7 +98,8 @@ test('حارس الخطة: كل بند اتفاق مربوط بدليل أو ف�
 });
 
 test('الاتفاق: الغامق افتراضي واختيار الثيم بيتحفظ', () => {
-  assert.match(indexHtml, /<html[^>]*data-theme="dark"/);
+  // قلب dir لـltr كان بيعدّي: الواجهة العربية كلها تنقلب والاختبارات خضراء (طفرة 02:26)
+  assert.match(indexHtml, /<html lang="ar" dir="rtl" data-theme="dark">/);
   assert.match(indexHtml, /id="themeBtn"/);
   assert.match(appJs, /localStorage\.getItem\('fajr-theme'\)/);
   assert.match(appJs, /localStorage\.setItem\('fajr-theme', next\)/);
@@ -232,6 +233,9 @@ test('حارس الخطة: النشر مربوط باختبارات الاتفا
   // مجموعة تزامن واحدة لكل المراجع: تشغيل فرع تجريبي ممكن يبتلع نشر main
   // المعلّق (مراجعة 00:56)؛ المجموعة لكل مرجع على حدة.
   assert.match(pagesWorkflow, /group: pages-\$\{\{ github\.ref \}\}/);
+  // قلب cancel-in-progress لـtrue كان بيعدّي: دفع جديد يلغي نشرًا جاريًا
+  // في منتصفه فيفضل الحي على نسخة قديمة (طفرة 02:26)
+  assert.match(pagesWorkflow, /cancel-in-progress: false/);
 });
 
 test('حارس الخطة: توصيل التذكير والمصادقة مربوطين فعليًا مش دوال بس', () => {
@@ -250,6 +254,12 @@ test('حارس الخطة: توصيل التذكير والمصادقة مربو
   assert.match(schema, /\(2, 'أحمد',\s+15, 2, 1\)/);
   assert.match(schema, /\(3, 'كارما', 15, 3, 1\)/);
   assert.match(schema, /\('showTable',\s+'1'\)/);
+  // حذف PRIMARY KEY كان بيعدّي: ON CONFLICT في البوت يرمي في قاعدة
+  // جديدة/مستعادة فكل تسجيل يفشل (طفرة 02:26)؛ القيود اللي الكود
+  // معتمد عليها مثبّتة زي البذرة
+  assert.match(schema, /PRIMARY KEY \(date, participant_id\)/);
+  assert.match(schema, /PRIMARY KEY \(date, slot\)/);
+  assert.match(schema, /CHECK \(status IN \('present', 'absent'\)\)/);
 });
 
 test('حارس الخطة: نشر الـworker اليدوي مربوط بالاختبارات قبل wrangler', () => {
@@ -346,6 +356,10 @@ test('حارس الخطة: ربط معالجات الواجهة وافتراضي
     assert.match(appJs, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\(`), `معالج ${id} مش مربوط`);
   }
   assert.match(appJs, /themeBtn\.addEventListener\('click'/, 'معالج زر الثيم مش مربوط');
+  // فترة التحديث 60000 لـ3600000 كانت بتعدّي: اللوحة تتحدث كل ساعة
+  // وتنقّل النهاردة عند نص الليل يتأخر (طفرة 02:26)؛ الربط مفحوص
+  // لكن قيمة المؤقّت لازم تتثبّت هي كمان
+  assert.match(appJs, /\}, 60000\);/, 'فترة التحديث الدوري اتغيّرت عن دقيقة');
   // تغيير افتراضي فترة الجدول {14,7} لـ{0,0} كان بيعدّي (طفرة 01:26)
   assert.match(appJs, /return \{ before: 14, after: 7 \};/, 'افتراضي فترة الجدول اتغيّر');
   assert.match(appJs, /clamp\(saved\.before, 0, 730\)/, 'حد فترة قبل اتغيّر');

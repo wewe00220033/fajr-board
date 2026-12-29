@@ -208,4 +208,42 @@ test('حارس الخطة: الكل حاضر في البوت يكتب حاضر �
   );
   assert.equal(foreignRes.headers.get('access-control-allow-origin'), null,
     'أصل غريب خد هيدرز CORS');
+
+  // حذف Authorization من Allow-Headers كان بيعدّي: preflight تسجيل
+  // المشرف يترفض في المتصفح فيموت التسجيل من الموقع، واختبار CORS
+  // كان بيفحص allow-origin بس (طفرة 02:26)
+  const preflight = await worker.fetch(
+    new Request('https://x.test/api/record', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://wewe00220033.github.io',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'authorization, content-type',
+      },
+    }),
+    corsEnv,
+  );
+  assert.equal(preflight.status, 204);
+  assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /POST/);
+  assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /Authorization/);
+  assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /Content-Type/);
+});
+
+test('حارس الخطة: حمولة sendMessage فيها chat_id وtext وreply_markup', async () => {
+  // إعادة تسمية chat_id لـchatId كانت بتعدّي: كل رسائل البوت
+  // والتذكيرات تفشل عند Telegram والكتابة تنجح، والـfetch الوهمي
+  // كان بيرجّع ok من غير ما يبص على الحمولة (طفرة 02:26)
+  const { sendMessage } = await import('../src/bot.js');
+  let seen = null;
+  const fetchFn = async (url, init) => {
+    seen = { url, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await sendMessage({ BOT_TOKEN: 'x' }, 999, 'سلام', { inline_keyboard: [] }, fetchFn);
+  assert.ok(seen.url.endsWith('/sendMessage'), 'رابط sendMessage غلط');
+  assert.equal(seen.body.chat_id, 999, 'chat_id غائب أو غلط في الحمولة');
+  assert.equal(seen.body.text, 'سلام');
+  assert.deepEqual(seen.body.reply_markup, { inline_keyboard: [] });
 });
