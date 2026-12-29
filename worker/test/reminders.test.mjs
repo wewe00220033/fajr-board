@@ -393,3 +393,37 @@ test('حارس الخطة: نص التذكير المرسل يسمي اللي ل
   assert.ok(sent[0]?.text?.includes('سليم'),
     `نص التذكير لا يسمي الناقص: ${sent[0]?.text}`);
 });
+
+test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء التوقيت الصيفي ترسل مرة واحدة', async () => {
+  // تدريب 00:26 منفذ وصمد: لحظتا 20:00Z و21:00Z كلتاهما 23:00 قاهرة
+  // 2026-10-29؛ الحجز (تاريخ+خانة) لازم يمنع الإرسال الثاني.
+  assert.deepEqual(
+    (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2026-10-29T20:00:00Z'))),
+    { date: '2026-10-29', hour: 23 });
+  assert.deepEqual(
+    (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2026-10-29T21:00:00Z'))),
+    { date: '2026-10-29', hour: 23 });
+  const { DB, writes } = reminderDb([]);
+  const origPrepare = DB.prepare;
+  DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (sql.includes('FROM reminder_log')) {
+      stmt.all = async () => ({
+        results: writes.filter((w) => w.sql.includes('INSERT OR IGNORE INTO reminder_log'))
+          .map((w) => ({ slot: w.args[1] })),
+      });
+    }
+    return stmt;
+  };
+  let sends = 0;
+  const fetchFn = async () => {
+    sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const first = await runReminders(env, new Date('2026-10-29T20:00:00Z'), fetchFn);
+  const second = await runReminders(env, new Date('2026-10-29T21:00:00Z'), fetchFn);
+  assert.equal(first.sent, true, 'التشغيلة الأولى ما بعتتش');
+  assert.equal(second.sent, false, 'الساعة المكررة بعتت تاني');
+  assert.equal(sends, 1, 'إجمالي الإرسال مش واحد');
+});

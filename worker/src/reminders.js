@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { cairoNowParts, getBoardData, sendMessage } from './bot.js';
+import { cairoNowParts, getBoardData, safeBoardUrl, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -79,7 +79,8 @@ function reminderText(date, missing) {
 function reminderMarkup(env, date) {
   const rows = [[{ text: '✅ الكل حاضر', callback_data: `all:${date}` }]];
   rows.push([{ text: '✍️ تسجيل واحد واحد', callback_data: `rec:${date}` }]);
-  if (env.BOARD_URL) rows.push([{ text: '🌐 فتح اللوحة', url: env.BOARD_URL }]);
+  const boardUrl = safeBoardUrl(env);
+  if (boardUrl) rows.push([{ text: '🌐 فتح اللوحة', url: boardUrl }]);
   return { inline_keyboard: rows };
 }
 

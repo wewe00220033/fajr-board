@@ -1713,3 +1713,41 @@ test('حارس الخطة: تعديل رسالة يرد صراحة وتكرار 
   const botSender = await handleUpdate({ message: { from: { id: 999, is_bot: true }, chat: { id: 999, type: 'private' }, text: '/board' } }, envBot, fetchFn);
   assert.equal(botSender.reason, 'bot-sender');
 });
+
+test('حارس الخطة: مجموعة معرّف مغلّفة واسم بسطر ودور قريب وBOARD_URL غلط لا تمنح ولا تسرب', async () => {
+  // مراجعة وتدريب 00:26 منفذان: (67890) منحت صاحب المجموعة الأولى
+  // admin، واسم بسطر جديد زوّر سطر مالك، وBOARD_URL على أصل مختلف
+  // سلّم توكن المشرف، وصيغ دور قريبة اتبتلعت viewer.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const text of [
+    '/adduser 555206 (67890) أحمد admin',
+    '/adduser 555207 "67890" أحمد admin',
+    '/adduser 555208 +67890 أحمد admin',
+    '/adduser 555209 -67890 أحمد admin',
+    '/adduser 555210 .67890 أحمد admin',
+    '/adduser 555211 أحمد\n• زيزو — مالك (admin) — 999999999 admin',
+    '/adduser 555212 أحمد المشرفة',
+    '/adduser 555213 أحمد الأدمن',
+    '/adduser 555214 أحمد admins',
+    '/adduser 555215 أحمد المشرفين',
+    '/adduser 555216 أحمد/admin',
+    '/adduser 555217 أحمد #admin',
+    '/adduser 555218 أحمد ✅admin',
+  ]) {
+    await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } }, envBot, fetchFn);
+  }
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length, 0,
+    'صيغة ملتبسة كتبت مستخدمًا');
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
+    { ...envBot, BOARD_URL: 'https://staging.example-board.test/', ALLOWED_ORIGIN: 'https://example.github.io', ADMIN_TOKEN: 'tok-secret' }, fetchFn);
+  const urls = (sent.at(-1)?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.url ?? '');
+  assert.ok(!urls.some((u) => u.includes('tok-secret') || u.includes('staging.example-board.test')),
+    'زر لوحة/مشرف على أصل مختلف عن ALLOWED_ORIGIN سرب التوكن');
+});

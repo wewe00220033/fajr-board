@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 191, `عدد الاختبارات نقص: ${count} < 191`);
+  assert.ok(count >= 194, `عدد الاختبارات نقص: ${count} < 194`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -1226,7 +1226,7 @@ test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ 
     [true, true, true], 'غياب الإعدادات أخفى أقسامًا افتراضيًا ظاهرة');
   // مراجعة 12:56 بمحاكاة: رد 500 كان يرجع بدل النسخة المخزنة السليمة.
   const sw = read('sw.js');
-  assert.match(sw, /const cached = await caches\.match\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return cached \|\| response;/,
+  assert.match(sw, /const cached = await safeCacheMatch\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return cached \|\| response;/,
     'SW ما بيقعش على الكاش عند رد HTTP خطأ');
   // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
   assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
@@ -1448,7 +1448,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v31', 'fajr-board-v32', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v31', 'fajr-board-v33', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1466,7 +1466,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=32', 'app.js?v=32',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=33', 'app.js?v=33',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1730,7 +1730,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=32']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=33']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1803,7 +1803,7 @@ test('حارس الخطة: مهلة SW مثبّتة ونسخة الأصل الد
   // ثم صار API بوعد قديم، ونصوص تعد بجدول/بطاقة مخفيين.
   assert.match(serviceWorker, /setTimeout\(\(\) => resolve\(exactCached\), 3500\)/,
     'مهلة SW اتغيرت أو رجعت للنسخة غير الدقيقة');
-  assert.match(serviceWorker, /const exactCached = isNavigate \? cached : await caches\.match\(request\);/,
+  assert.match(serviceWorker, /const exactCached = isNavigate \? cached : await safeCacheMatch\(request\);/,
     'بديل البطء لا يميز نسخة الأصل المطلوبة بالضبط');
   assert.match(serviceWorker, /\/\^fajr-board-v\\d\+\$\//,
     'تنظيف الكاش رجع لبادئة واسعة تمسح بيئة شقيقة');
@@ -1946,4 +1946,38 @@ test('حارس الخطة: سمة مكررة ووسم el وكاش SW الأول 
     new Promise((resolve) => setTimeout(() => resolve('hung'), 200)),
   ]);
   assert.equal(winner, cachedResp, 'فرع الكاش-أولًا في SW حبس الأصل على شبكة معلقة رغم وجود كاش');
+});
+
+test('حارس الخطة: أمر npm test المحلي كامل ورفض قراءة كاش SW لا يكسر الشبكة', async () => {
+  // طفرة 00:26 تسربت: تضييق scripts.test لملف واحد خلّى npm test أخضر
+  // بـ66/96. ومراجعة 00:26: رفض caches.match كسر التنقل رغم شبكة سليمة.
+  assert.equal(workerPackage.scripts.test, 'node --test "test/*.test.mjs"',
+    'scripts.test اتضيّق فالاختبار المحلي أخضر ناقص');
+  const handlers = {};
+  const sandbox = {
+    console, URL, Promise, setTimeout, clearTimeout, AbortController, Request,
+    caches: {
+      match: async () => { throw new Error('Cache Storage unavailable'); },
+      open: async () => ({ put: async () => {}, addAll: async () => {} }),
+      keys: async () => [], delete: async () => true,
+    },
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+  };
+  sandbox.self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    location: { origin: 'https://example.github.io' },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  for (const req of [
+    { method: 'GET', mode: 'navigate', url: 'https://example.github.io/fajr-board/' },
+    { method: 'GET', mode: 'cors', url: 'https://example.github.io/fajr-board/manifest.webmanifest' },
+  ]) {
+    let responded;
+    handlers.fetch({ request: req, respondWith: (p) => { responded = p; } });
+    const resp = await responded;
+    assert.equal(resp?.ok, true, `رفض قراءة الكاش كسر ${req.mode} رغم شبكة سليمة`);
+  }
 });

@@ -192,8 +192,23 @@ export function sendMessage(env, chatId, text, replyMarkup, fetchFn) {
 const inline = (rows) => ({ inline_keyboard: rows });
 const btn = (text, callbackData) => ({ text, callback_data: callbackData });
 
+// BOARD_URL من سر بيئة قد يخالف قيمة الريبو المحروسة: رابط شايل توكن
+// المشرف لازم وجهته https وأصلها يطابق ALLOWED_ORIGIN عند ضبطه، وإلا
+// يختفي الزر بدل تسليم التوكن لأصل غلط (تدريب 00:26 منفذ).
+export function safeBoardUrl(env) {
+  if (!env.BOARD_URL) return null;
+  try {
+    const url = new URL(env.BOARD_URL);
+    if (url.protocol !== 'https:') return null;
+    const allowed = String(env.ALLOWED_ORIGIN ?? '').trim();
+    if (allowed && url.origin !== new URL(allowed).origin) return null;
+    return env.BOARD_URL;
+  } catch { return null; }
+}
+
 function boardUrlButton(env) {
-  return env.BOARD_URL ? [{ text: '🌐 فتح اللوحة', url: env.BOARD_URL }] : null;
+  const url = safeBoardUrl(env);
+  return url ? [{ text: '🌐 فتح اللوحة', url }] : null;
 }
 
 // ── المستخدمون والصلاحيات ─────────────────────────────────────────────────
@@ -248,8 +263,9 @@ function mainMenu(env, user) {
   }
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
-  if (env.BOARD_URL && env.ADMIN_TOKEN && canEdit(user)) {
-    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: env.BOARD_URL + '#admin=' + encodeURIComponent(env.ADMIN_TOKEN) }]);
+  const adminBoardUrl = safeBoardUrl(env);
+  if (adminBoardUrl && env.ADMIN_TOKEN && canEdit(user)) {
+    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(env.ADMIN_TOKEN) }]);
   }
   // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
   // المستخدم (مراجعة 21:56): زر تحديث يعيد قراءة الصلاحيات من نفس الشاشة
@@ -457,6 +473,9 @@ async function parseAddUser(env, text) {
   // لكلمة دور كانت تُسقط admin إلى viewer وتلوث الاسم (مراجعة 23:26):
   // توضيح ولا كتابة، أأمن من تطبيع صامت قد يمس اسمًا مشروعًا.
   if (/[\u061C\u00AD\u034F\uFE0F\u206A-\u206F\u180E]/.test(body)) return 'format-chars';
+  // اسم بسطر جديد زوّر سطر «مالك» مستقلًا في قائمة المستخدمين (تدريب
+  // 00:26 منفذ): أي محرف تحكم/سطر في الأمر رفض بلا كتابة.
+  if (/[\u0000-\u001F\u007F]/.test(body)) return 'format-chars';
   // معرّف بأرقام عربية مشرقية/فارسية كان يفشل برسالة صيغة عامة مضللة
   // (تدريب 23:26): تطبيع خانات المعرّف الأول فقط إلى ASCII، والقيمة نفسها.
   body = body.replace(/^[+0-9\u0660-\u0669\u06F0-\u06F9]+/, (tok) => tok
@@ -478,7 +497,9 @@ async function parseAddUser(env, text) {
   if (/^20(10|11|12|15)\d{8}$/.test(match[1])) return 'phone-intl';
   // رقم مكتوب بمجموعات (12345 67890) كان يمنح صاحب المجموعة الأولى
   // admin والباقي يدخل الاسم (مراجعة 22:56): اسم يبدأ برقم رفض.
-  if (/^[\d\u0660-\u0669\u06F0-\u06F9]/.test(match[2].trim())) return 'grouped-id'; // أرقام عربية مجمعة كانت تمنح صاحب المجموعة الأولى admin (مراجعة 23:56)
+  // مجموعة ثانية مغلّفة بعلامة ((67890)/"67890"/+67890) كانت تُبتلع في
+  // الاسم وتمنح صاحب المجموعة الأولى admin (مراجعة 00:26 منفذة).
+  if (/^[\s"'«»“”‘’()\[\]{}<>+\-._#*]*[\d\u0660-\u0669\u06F0-\u06F9]/.test(match[2].trim())) return 'grouped-id';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -499,10 +520,13 @@ async function parseAddUser(env, text) {
       // ادمن / المشرف) كان يُبتلع في الاسم ويُمنح viewer صامتًا
       // (مراجعة 23:56): تطبيع آخر كلمة ومقارنتها بقائمة الدور.
       const last = rest.split(/\s+/).at(-1)
-        .replace(/^[\s"'«»“”‘’()\[\]{}<>]+|[\s"'«»“”‘’()\[\]{}<>.,;:!?؟،؛#*_/\\-]+$/g, '')
+        .replace(/^[\s"'«»“”‘’()\[\]{}<>#*@✅|:/_\-]+|[\s"'«»“”‘’()\[\]{}<>.,;:!?؟،؛#*_/\\-]+$/g, '')
+        .replace(/^(?:أحمد|سليم|كارما)?[/_\-](?=(?:admin|viewer|مشرف|مشاهد|ادمن))/i, '')
         .replace(/[\u0640\u064B-\u0652\u0670]/g, '')
         .replace(/[آأإ]/g, 'ا').toLowerCase();
-      return ['admin', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشاهد'].includes(last);
+      const tail = last.split(/[/_\-#*@|:\u2705]/).at(-1);
+      return ['admin', 'admins', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشرفة', 'المشاهد', 'المشاهدة', 'الادمن', 'المشرفين', 'المشاهدين', 'مشرفا', 'مشاهدا'].includes(last)
+        || ['admin', 'admins', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن'].includes(tail);
     })()) {
     // دور وحده بلا اسم، أو ملتصق بترقيم/أقواس/تنوين (admin. / (admin) /
     // مشرفًا) كان يُبتلع في الاسم ويُمنح viewer رغم قصد admin واضح

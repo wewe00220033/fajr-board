@@ -9,15 +9,19 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v32';
+const CACHE = 'fajr-board-v33';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=32',
-  'app.js?v=32',
+  'styles.css?v=33',
+  'app.js?v=33',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
+
+// رفض قراءة الكاش كان يكسر التنقل رغم شبكة سليمة (مراجعة 00:26 منفذة):
+// فشل الكاش يعني «لا نسخة» لا فشل الطلب.
+const safeCacheMatch = (...args) => caches.match(...args).catch(() => undefined);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -58,10 +62,10 @@ self.addEventListener('fetch', (event) => {
     // 21:26): لو فيه كاش، الشبكة لها مهلة وبعدها الكاش يكسب؛ ولو مفيش
     // كاش ننتظر الشبكة نفسها بدل إلغائها بلا بديل.
     event.respondWith((async () => {
-      const cached = await caches.match(isNavigate ? 'index.html' : request, { ignoreSearch: true });
+      const cached = await safeCacheMatch(isNavigate ? 'index.html' : request, { ignoreSearch: true });
       // نسخة أصل قديمة (?v= أقدم) بديل فشل شبكة بس، مش بديل بطء: تقديمها
       // بعد المهلة يخلط HTML جديد بـJS/CSS قديمين (مراجعة 21:56)
-      const exactCached = isNavigate ? cached : await caches.match(request);
+      const exactCached = isNavigate ? cached : await safeCacheMatch(request);
       // شبكة معلّقة لا فاشلة مع غياب النسخة الدقيقة ووجود أقدم كانت تحبس
       // الصفحة بلا مهلة أصلًا (مراجعة 22:26): سقف مطلق 12 ثانية بعده
       // الإلغاء يحوّل التعليق لفشل فتكسب النسخة الأقدم كبديل فشل (قاعدة
@@ -92,7 +96,7 @@ self.addEventListener('fetch', (event) => {
 
   /* باقي ملفات الواجهة: الكاش الأول، وبعدين الشبكة مع تحديث الكاش */
   event.respondWith(
-    caches.match(request).then((cached) => {
+    safeCacheMatch(request).then((cached) => {
       const network = fetch(request)
         .then((response) => {
           if (response.ok) {
