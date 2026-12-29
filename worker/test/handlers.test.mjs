@@ -72,6 +72,12 @@ function fakeDb() {
     },
     async first() {
       if (sql.includes('FROM participants')) return this.args?.[0] === 1 ? { id: 1 } : null;
+      if (sql.includes('FROM telegram_users')) {
+        // صف غير متسق عمدًا: مشاهد ومعه can_edit=1 (طفرة 02:56)
+        return this.args?.[0] === 555
+          ? { telegram_id: 555, display_name: 'مشاهد', role: 'viewer', can_view: 1, can_edit: 1, active: 1 }
+          : null;
+      }
       return null;
     },
     async run() {
@@ -246,4 +252,53 @@ test('حارس الخطة: حمولة sendMessage فيها chat_id وtext وrepl
   assert.equal(seen.body.chat_id, 999, 'chat_id غائب أو غلط في الحمولة');
   assert.equal(seen.body.text, 'سلام');
   assert.deepEqual(seen.body.reply_markup, { inline_keyboard: [] });
+});
+
+test('حارس الخطة: بادئة التوكن أو زيادته ما تعديش المصادقة', async () => {
+  // إسقاط فرق الطول من safeEqual كان بيقبل أي بادئة صحيحة من التوكن
+  // الحقيقي أو التوكن متبوعًا بزيادة (طفرة 02:56)، والاختبارات كانت
+  // بتجرب توكن غلط تمامًا بس
+  for (const view of ['view-secre', 'view-secretX', 'view']) {
+    const res = await worker.fetch(new Request(`https://x.test/api/board?view=${view}`), env);
+    assert.equal(res.status, 401, `بادئة/زيادة توكن المشاهدة عدّت: ${view}`);
+  }
+  for (const bearer of ['admin-secre', 'admin-secretX']) {
+    const res = await worker.fetch(new Request('https://x.test/api/record', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
+      body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+    }), env);
+    assert.equal(res.status, 401, `بادئة/زيادة توكن المشرف عدّت: ${bearer}`);
+  }
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secre' },
+    body: '{}',
+  }), env);
+  assert.equal(hook.status, 403, 'بادئة سر الويبهوك عدّت');
+});
+
+test('حارس الخطة: مشاهد can_edit ما يسجلش في البوت', async () => {
+  // حذف شرط الدور من canEdit كان بيخلي صف viewer بـcan_edit=1 يسجّل
+  // (طفرة 02:56): الصلاحية دور وعلَم معًا، مش علَم لوحده
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const pressed = await handleUpdate(
+    {
+      callback_query: {
+        id: 'cb-viewer',
+        from: { id: 555 },
+        data: 'set:2026-12-28:1:present',
+        message: { message_id: 7, chat: { id: 555 } },
+      },
+    },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
+    fetchFn,
+  );
+  assert.equal(pressed.reason, 'no-edit');
+  assert.equal(fake.writes.length, 0, 'مشاهد كتب تسجيلًا');
 });

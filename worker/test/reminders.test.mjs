@@ -5,7 +5,9 @@ import {
   REMINDER_WINDOWS,
   dueReminderSlot,
   missingNames,
+  reminderRecipients,
   reminderTimesForDate,
+  runReminders,
 } from '../src/reminders.js';
 import { cairoNowParts } from '../src/bot.js';
 
@@ -140,4 +142,69 @@ test('cairoNowParts بتوقيت Africa/Cairo شتاءً وصيفًا (توقي�
   );
   // عبور منتصف الليل بتوقيت القاهرة
   assert.equal(cairoNowParts(new Date('2026-12-28T22:30:00Z')).date, '2026-12-29');
+});
+
+// DB وهمية تحاكي دلالة WHERE فعليًا: لو شرط الاستعلام اتشال من الكود
+// ترجع كل الصفوف زي D1 بالظبط، فالطفرة تقع هنا مش تعدي.
+function reminderDb(users) {
+  const writes = [];
+  const prepare = (sql) => ({
+    bind(...args) {
+      this.args = args;
+      return this;
+    },
+    async all() {
+      if (sql.includes('FROM telegram_users')) {
+        const filtered = sql.includes("active = 1 AND can_edit = 1 AND role IN ('owner', 'admin')")
+          ? users.filter((u) => u.active === 1 && u.can_edit === 1 && ['owner', 'admin'].includes(u.role))
+          : users;
+        return { results: filtered.map((u) => ({ telegram_id: u.telegram_id })) };
+      }
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('FROM records')) return { results: [] };
+      if (sql.includes('FROM participants')) {
+        return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      }
+      if (sql.includes('FROM reminder_log')) return { results: [] };
+      return { results: [] };
+    },
+    async run() {
+      writes.push({ sql, args: this.args });
+      return { success: true, meta: { changes: 1 } };
+    },
+  });
+  return { DB: { prepare }, writes };
+}
+
+test('حارس الخطة: التذكير للمشرفين النشطين بس مش كل مستخدمي البوت', async () => {
+  // استبدال شرط المستلمين بـWHERE 1=1 كان بيبعت التذكير للمشاهدين
+  // والمعطّلين (طفرة 02:56) ولا اختبار كان بينده reminderRecipients
+  const { DB } = reminderDb([
+    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 222, role: 'viewer', can_edit: 1, active: 1 },
+    { telegram_id: 333, role: 'admin', can_edit: 0, active: 1 },
+    { telegram_id: 444, role: 'admin', can_edit: 1, active: 0 },
+  ]);
+  const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', DB });
+  assert.deepEqual(recipients.sort((a, b) => a - b), [111, 999]);
+});
+
+test('حارس الخطة: فشل التذكير للجميع يفك الحجز لإعادة المحاولة', async () => {
+  // قلب delivered === 0 لـdelivered < 0 كان بيقفل إعادة المحاولة
+  // ويبلّغ sent مع delivered صفر (طفرة 02:56)
+  const { DB, writes } = reminderDb([
+    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+  ]);
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const failingFetch = async () => {
+    throw new Error('telegram down');
+  };
+  // 09:00 UTC شتاءً = 11:00 القاهرة: آخر ساعة في النافذة الصباحية
+  const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), failingFetch);
+  assert.equal(result.sent, false);
+  assert.equal(result.reason, 'no-delivery');
+  assert.ok(
+    writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
+    'حجز التذكير ما اتفكش بعد فشل الإرسال للجميع',
+  );
 });

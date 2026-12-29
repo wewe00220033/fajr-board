@@ -283,7 +283,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   const skipOption = new RegExp('\\{\\s*(skip|todo)\\s*:\\s*true');
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
-  assert.ok(count >= 37, `عدد الاختبارات نقص: ${count} < 37`);
+  assert.ok(count >= 46, `عدد الاختبارات نقص: ${count} < 46`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -389,7 +389,11 @@ test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وص
   // تكرار اسم اختبار دليل في ملف أسبق يخفي تفريغ الأصل لأن البحث بأول
   // ظهور (تدريب ذاتي 01:56): هوية الدليل لازم تكون فريدة
   const names = [...allTestSources.matchAll(/^test\('([^']+)'/gm)].map((m) => m[1]);
-  assert.ok(names.length >= 39, `عدد أسماء الاختبارات نقص: ${names.length}`);
+  assert.ok(names.length >= 46, `عدد أسماء الاختبارات نقص: ${names.length}`);
+  // حذف مسح #admin=TOKEN من الرابط كان بيعدّي: التوكن يفضل في شريط
+  // العنوان والسجل قابلًا للتسرب بالمشاركة (طفرة 02:56)
+  assert.match(appJs, /history\.replaceState\(null, '', location\.pathname \+ location\.search\)/,
+    'مسح توكن المشرف من رابط الصفحة اتشال');
   assert.equal(new Set(names).size, names.length,
     `أسماء اختبارات مكررة: ${names.filter((n, i) => names.indexOf(n) !== i).join('، ')}`);
 });
