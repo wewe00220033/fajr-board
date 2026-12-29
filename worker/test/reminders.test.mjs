@@ -359,3 +359,15 @@ test('حارس الخطة: حجز تذكير خسره سباق تشغيلتين 
   assert.equal(result.reason, 'already-sent');
   assert.equal(sends, 0, 'تذكير اتبعت رغم خسارة حجز السباق');
 });
+
+test('حارس الخطة: مالك صفر وصف البوت نفسه بره مستقبلي التذكير', async () => {
+  // طفرة 16:56: ownerId >= 0 كانت تضيف chat صفر؛ وتدريب 16:56: صف
+  // بوت قديم في القاعدة يدخل المستقبلين ويفشل كل نافذة.
+  const { DB } = reminderDb([
+    { telegram_id: 424242424, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+  ]);
+  const recipients = await reminderRecipients(
+    { OWNER_TELEGRAM_ID: '0', BOT_TOKEN: '424242424:test-secret', DB });
+  assert.deepEqual(recipients, [111]);
+});

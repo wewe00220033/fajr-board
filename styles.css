@@ -138,7 +138,7 @@ h1 {
 }
 .admin-state { font-size: 0.95rem; color: var(--ink-soft); }
 .admin-state.on { color: var(--present-bg); font-weight: 700; }
-.admin-bar-actions { display: inline-flex; gap: 8px; }
+.admin-bar-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- رسالة الحالة ---------- */
 

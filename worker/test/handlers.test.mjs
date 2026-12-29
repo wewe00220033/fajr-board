@@ -1172,3 +1172,36 @@ test('حارس الخطة: يوم بداية المبادرة نفسه قابل 
   assert.equal((await rec('2026-12-22')).status, 200, 'يوم البداية نفسه حد شامل (طفرة 16:26)');
   assert.equal(fake.records['2026-12-22'][1], 'present');
 });
+
+test('حارس الخطة: توكن المشرف في ?view= مرفوض وعنوان فارغ يرجع للافتراضي', async () => {
+  // طفرتا 16:56 تسربتا: قبول ADMIN في بارامتر المشاهدة، و?? بدل ||
+  // فيمر عنوان '' من القاعدة لرد API ونص البوت.
+  const asView = await worker.fetch(
+    new Request('https://x.test/api/board?view=admin-secret'), env);
+  assert.equal(asView.status, 401, 'توكن المشرف اتقبل في رابط المشاهدة');
+  const { getSettings } = await import('../src/bot.js');
+  const db = { prepare: () => ({ async all() { return { results: [{ key: 'title', value: '' }] }; } }) };
+  assert.equal((await getSettings({ DB: db })).title, 'مبادرة رجال الفجر',
+    'عنوان فارغ من القاعدة عدى كما هو');
+});
+
+test('حارس الخطة: /adduser يرفض رقم البوت نفسه بلا كتابة', async () => {
+  // تدريب 16:56: نسخ رقم البوت من BotFather اتضاف admin ودخل التذكيرات.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: '/adduser 424242424 البوت admin' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:test-secret', DB: fake.DB }, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, 0,
+    'رقم البوت اتكتب مستخدمًا');
+  assert.ok(sent.some((m) => String(m.text).includes('رقم البوت نفسه')),
+    'الرفض بلا رسالة صريحة');
+});

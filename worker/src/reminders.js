@@ -95,7 +95,11 @@ export async function reminderRecipients(env) {
     `SELECT telegram_id FROM telegram_users
       WHERE active = 1 AND can_edit = 1 AND role IN ('owner', 'admin')`,
   ).all();
-  for (const row of results) ids.add(Number(row.telegram_id));
+  const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
+  for (const row of results) {
+    const id = Number(row.telegram_id);
+    if (id > 0 && id !== botId) ids.add(id); // صف بوت قديم/معرّف فاسد ما يدخلش (تدريب 16:56)
+  }
   return [...ids];
 }
 

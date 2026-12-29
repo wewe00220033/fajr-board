@@ -817,7 +817,9 @@ function wireEvents() {
     e.preventDefault();
     const token = $('adminTokenInput').value.trim();
     // توكن ملفوف بسطر/مسافة داخلية كان يتحفظ ويفشل بصورة مضللة (مراجعة 15:56)
-    if (!token || /\s/.test(token)) { showMessage('التوكن فيه مسافة أو سطر زيادة — انسخه من جديد من غير زيادات.', 'error'); return; }
+    // هيدر Authorization لازم ASCII: توكن عربي/إيموجي يتخزن ثم كل تسجيل
+    // يقع قبل الخادم بلا 401 يمسحه (تدريب+مراجعة 16:56)
+    if (!token || /[^\x21-\x7E]/.test(token)) { showMessage('التوكن لازم يكون حروفًا وأرقامًا إنجليزية ورموزًا بس، من غير مسافات أو عربي — انسخه من جديد.', 'error'); return; }
     try { localStorage.setItem(ADMIN_KEY, token); } catch (err) { /* تجاهل */ }
     dialog.close();
     renderAll();
@@ -876,8 +878,10 @@ async function init() {
       // بيتقطع عند أول حرف بره [A-Za-z0-9_-] ويتخزن ناقصًا (تدريب 04:56)
       let token = m[1];
       try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
-      if (!/\s/.test(token)) localStorage.setItem(ADMIN_KEY, token);
-      history.replaceState(null, '', location.pathname + location.search);
+      if (/^[\x21-\x7E]+$/.test(token)) localStorage.setItem(ADMIN_KEY, token);
+      // ?view= في العنوان ما يفضلش بعد استهلاك رابط المشرف (مراجعة 16:56)
+      const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
+      history.replaceState(null, '', clean.pathname + clean.search);
     }
   } catch (e) { /* تجاهل */ }
   wireEvents();

@@ -436,6 +436,10 @@ async function parseAddUser(env, text) {
   const match = body.match(/^(\d{5,})\s+(.+)$/s);
   if (!match) return null;
   const telegramId = Number(match[1]);
+  // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
+  // للأبد وهو مستحيل يرد (تدريب 16:56)
+  const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
+  if (botId > 0 && telegramId === botId) return 'bot-self';
   let rest = match[2].trim();
   let role = 'viewer';
   const roleMatch = rest.match(/\s+(admin|viewer)$/i);
@@ -687,7 +691,9 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         return { handled: true, reason: 'owner-only' };
       }
       const added = await parseAddUser(env, text);
-      if (!added) {
+      if (added === 'bot-self') {
+        await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
+      } else if (!added) {
         await sendMessage(
           env,
           chatId,

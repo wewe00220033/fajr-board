@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 157, `عدد الاختبارات نقص: ${count} < 157`);
+  assert.ok(count >= 160, `عدد الاختبارات نقص: ${count} < 160`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -414,7 +414,7 @@ test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وص
   assert.ok(names.length >= 46, `عدد أسماء الاختبارات نقص: ${names.length}`);
   // حذف مسح #admin=TOKEN من الرابط كان بيعدّي: التوكن يفضل في شريط
   // العنوان والسجل قابلًا للتسرب بالمشاركة (طفرة 02:56)
-  assert.match(appJs, /history\.replaceState\(null, '', location\.pathname \+ location\.search\)/,
+  assert.match(appJs, /history\.replaceState\(null, '', clean\.pathname \+ clean\.search\)/,
     'مسح توكن المشرف من رابط الصفحة اتشال');
   assert.equal(new Set(names).size, names.length,
     `أسماء اختبارات مكررة: ${names.filter((n, i) => names.indexOf(n) !== i).join('، ')}`);
@@ -1384,7 +1384,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.deepEqual(tasks.states, ['مفتوح','شغال','متأجل','اتعمل-دلوقتي','محتاج-تأكيد-بعد-24-ساعة','مقفول'],
     'مفردات حالات المهام اتغيرت بلا قرار');
   // توكن ببياض داخلي وفشل حفظ اختيار صامت.
-  assert.match(appJs, /\/\\s\/\.test\(token\)/, 'توكن بمسافة داخلية يتحفظ');
+  assert.ok(appJs.includes(String.raw`/^[\x21-\x7E]+$/.test(token)`), 'توكن بمسافة داخلية يتحفظ');
   assert.ok((appJs.match(/ما اتحفظش على الجهاز/g) ?? []).length >= 3, 'فشل حفظ ثيم/فترة/عرض الكل صامت');
   // قواعد AGENTS نفسها محروسة، وconfig المولد يتحقق نحويًا قبل الرفع.
   const agents = read('AGENTS.md');
@@ -1400,8 +1400,11 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.match(appJs, /prefers-reduced-motion: reduce/, 'تمرير سلس بلا احترام تقليل الحركة');
   assert.doesNotMatch(appJs, /behavior: 'smooth'/, 'smooth غير مربوطة بفحص تقليل الحركة');
   // توكن hash ببياض لا يُخزن فيعلق وضع المشرف (تدريب 16:26).
-  assert.match(appJs, /if \(!\/\\s\/\.test\(token\)\) localStorage\.setItem\(ADMIN_KEY, token\)/,
-    'توكن رابط ببياض داخلي يُخزن بلا تحقق الحوار');
+  assert.ok(appJs.includes(String.raw`/^[\x21-\x7E]+$/.test(token)) localStorage.setItem(ADMIN_KEY, token)`),
+    'توكن رابط غير ASCII يُخزن فيعلق التسجيل بلا 401');
+  assert.match(appJs, /\[\^\\x21-\\x7E\]/, 'حوار التوكن يقبل عربي/إيموجي يقع في هيدر Authorization');
+  assert.match(appJs, /searchParams\.delete\('view'\)/, '?view= يفضل في العنوان بعد رابط المشرف');
+  assert.match(stylesCss, /\.admin-bar-actions \{[^}]*flex-wrap: wrap/, 'أزرار شريط المشرف لا تلف على الشاشات الضيقة');
   // تنقل مجلد فرعي لا يدهس هيكل اللوحة: هوية مسار النطاق بالضبط (تدريب 16:26).
   assert.match(serviceWorker, /url\.pathname === scopePath/, 'تنقل أي مجلد يكتب فوق هيكل اللوحة');
   // ترتيب مشاركين الواجهة تصاعدي بـsort (طفرة 16:26 تسربت).
