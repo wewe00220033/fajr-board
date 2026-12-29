@@ -10,3 +10,6 @@ config.js
 _site/
 .secrets*
 *.bak
+coverage/
+playwright-report/
+test-results/

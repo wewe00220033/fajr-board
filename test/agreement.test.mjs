@@ -19,6 +19,7 @@ const botJs = read('worker/src/bot.js');
 const pagesWorkflow = read('.github/workflows/pages.yml');
 const workerPackage = JSON.parse(read('worker/package.json'));
 const setupMd = read('SETUP.md');
+const readmeMd = read('README.md');
 // اكتشاف ديناميكي: ملف اختبار جديد فيه skip كان بيشتغل في CI والحارس أعمى عنه
 // لأن القائمة كانت مكتوبة يدويًا (مراجعة 00:26).
 const allTestSources = ['test', 'worker/test']
@@ -297,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 96, `عدد الاختبارات نقص: ${count} < 96`);
+  assert.ok(count >= 105, `عدد الاختبارات نقص: ${count} < 105`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,13 +563,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 264, `عدد المهام نقص: ${tasks.tasks.length} < 264`);
-  assert.ok(Math.max(...ids) >= 264, 'أعلى رقم مهمة نقص عن 264: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 276, `عدد المهام نقص: ${tasks.tasks.length} < 276`);
+  assert.ok(Math.max(...ids) >= 276, 'أعلى رقم مهمة نقص عن 276: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 108, `قواعد مرآة الحارس نقصت: ${rules.length} < 108`);
+  assert.ok(rules.length >= 113, `قواعد مرآة الحارس نقصت: ${rules.length} < 113`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -862,4 +863,84 @@ test('حارس الخطة: رفض 401 عند التسجيل يمسح توكن ا
     'فرع رفض التوكن عند التسجيل اتغيّر');
   assert.match(rec, /localStorage\.removeItem\(ADMIN_KEY\); sessionStorage\.removeItem\(ADMIN_KEY\)/,
     'رفض التوكن ما بيمسحوش من المخزنين');
+});
+
+
+test('حارس الخطة: زرار عرض الكل بيبدّل الفترة فعلًا', () => {
+  // طفرة 09:26: state.showAll = state.showAll خلّت الزرار ميتًا والكل أخضر.
+  const handler = section(appJs, "$('showAllBtn').addEventListener", '/* المظهر');
+  assert.match(handler, /state\.showAll = !state\.showAll/,
+    'معالج عرض الكل ما بيبدّلش state.showAll');
+  assert.match(handler, /renderTable\(\)/, 'تبديل عرض الكل بلا إعادة رسم الجدول');
+});
+
+test('حارس الخطة: كل أصول SW وملف sw.js نفسه في تجهيز _site', () => {
+  // طفرة 09:26: حذف sw.js من سطر cp نشر موقعًا بلا Service Worker أخضر،
+  // لأنه مش مرجع في index.html ففحص الأصول ما شافوش.
+  const assetsBlock = section(serviceWorker, 'const ASSETS = [', '];');
+  const assets = [...assetsBlock.matchAll(/'([^']+)'/g)].map((m) => m[1])
+    .filter((a) => a !== './');
+  assert.ok(assets.length >= 5, `أصول SW نقصت: ${assets}`);
+  const cpLines = pagesWorkflow.split('\n').filter((l) => /\bcp\b.*_site/.test(l)).join('\n');
+  for (const asset of [...assets, 'sw.js']) {
+    assert.ok(cpLines.includes(asset), `${asset} مش في تجهيز _site فالمنشور ناقصه`);
+  }
+});
+
+test('حارس الخطة: فجوة خريطة الاتفاق مربوطة بالمهمة الصح دلاليًا', () => {
+  // طفرة 09:26: تحويل فجوة بند التسجيل من مهمة 8 لمهمة 11 عدّى، لأن
+  // الفحص كان وجود مهمة مفتوحة بس مش إنها المهمة اللي الوصف بيقولها.
+  const gaps = coverage.items.flatMap((item) =>
+    item.evidence.filter((e) => e.kind === 'gap'));
+  assert.ok(gaps.length >= 1, 'فجوة بند التسجيل اختفت من الخريطة');
+  for (const gap of gaps) {
+    const task = tasks.tasks.find((t) => t.id === gap.taskId);
+    assert.equal(gap.taskId, 8, `فجوة الاتفاق بتشاور لمهمة ${gap.taskId} مش 8`);
+    assert.match(task.title, /تنقل البوت/, 'عنوان مهمة الفجوة لا يطابق وصفها');
+    assert.match(gap.description, /يوم فات/, 'وصف الفجوة فقد موضوعه');
+  }
+});
+
+test('حارس الخطة: افتراضيات صلاحيات telegram_users أقل صلاحية', () => {
+  // طفرة 09:26: can_edit DEFAULT 1 منح التسجيل لأي إدخال يعتمد على
+  // الافتراضي، والاختبارات فضلت خضراء.
+  const users = section(schemaSql, 'CREATE TABLE IF NOT EXISTS telegram_users', ');');
+  assert.match(users, /can_edit\s+INTEGER NOT NULL DEFAULT 0/,
+    'افتراضي can_edit بقى يمنح التسجيل');
+  assert.match(users, /can_view\s+INTEGER NOT NULL DEFAULT 1/);
+  assert.match(users, /active\s+INTEGER NOT NULL DEFAULT 1/);
+  assert.match(users, /role\s+TEXT\s+NOT NULL DEFAULT 'viewer'/,
+    'افتراضي الدور بقى أعلى من مشاهد');
+});
+
+test('حارس الخطة: مخرجات اختبارات بصرية وتغطية مستثناة من Git', () => {
+  // مراجعة 09:26: coverage/playwright-report/test-results ما كانتش
+  // مستثناة، فلقطات فيها بيانات اللوحة ممكن تدخل بـgit add .
+  const lines = gitignore.split('\n').map((l) => l.trim());
+  for (const pattern of ['coverage/', 'playwright-report/', 'test-results/']) {
+    assert.ok(lines.includes(pattern), `${pattern} مش مستثنى من Git`);
+  }
+});
+
+test('حارس الخطة: README يطابق هيكل المشروع وأوامر الاختبار', () => {
+  // مراجعة 09:26: شجرة README ما ذكرتش shared/test/AGREEMENT/سجل الشغل،
+  // وقسم الاختبارات ما ذكرش اختبارات الاتفاق ولا أمرًا دقيقًا.
+  for (const needle of ['shared/streaks.js', 'test/agreement.test.mjs',
+    'AGREEMENT.md', 'سجل-الشغل/', 'node --test "test/*.test.mjs"']) {
+    assert.ok(readmeMd.includes(needle), `README ما بيذكرش ${needle}`);
+  }
+});
+
+test('حارس الخطة: تباين نص وضع المشرف مفعّل في الثيمين', () => {
+  // مراجعة 09:26: .admin-state.on بلون --present-bg على ورقة الغامق
+  // تباينه 3.04:1 في الوضع الافتراضي، ومؤشر فتح التسجيل صعب القراءة.
+  const darkAdmin = stylesCss.match(
+    /html\[data-theme="dark"\] \.admin-state\.on \{ color: (#[0-9a-f]{6}); \}/i);
+  assert.ok(darkAdmin, 'لون admin-state.on في الغامق مش معرّف صراحة');
+  const darkBlock = section(stylesCss, 'html[data-theme="dark"] {', '}');
+  const darkPaper = darkBlock.match(/--paper: (#[0-9a-f]{6})/i)[1];
+  assert.ok(contrastRatio(darkAdmin[1], darkPaper) >= 4.5,
+    `تباين admin-state.on في الغامق ${contrastRatio(darkAdmin[1], darkPaper).toFixed(2)} < 4.5`);
+  assert.ok(contrastRatio(cssVariable('present-bg'), cssVariable('paper')) >= 4.5,
+    'تباين admin-state.on في الفاتح أقل من 4.5');
 });

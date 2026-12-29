@@ -46,6 +46,7 @@ html[data-theme="dark"] {
   --provisional-fg: #4ade80;
 }
 html[data-theme="dark"] .message.error { background: #3a1616; }
+html[data-theme="dark"] .admin-state.on { color: #4ade80; }
 html[data-theme="dark"] .mode-banner.demo { background: #33300f; }
 html[data-theme="dark"] input, html[data-theme="dark"] select { background: #1d2026; color: var(--ink); }
 

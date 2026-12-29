@@ -772,3 +772,22 @@ test('حارس الخطة: أزرار تبديل صلاحيات مستخدم ا�
     assert.deepEqual(w.args, [555]);
   }
 });
+
+
+test('حارس الخطة: serverDate بتوقيت القاهرة مش UTC بعد منتصف الليل', async (t) => {
+  // طفرة 09:26: serverDate من toISOString (UTC) عدّت، فبين منتصف الليل
+  // و2 فجرًا بتوقيت القاهرة اللوحة تعرض اليوم اللي فات كأنه النهاردة.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-29T22:30:00Z') });
+  try {
+    const { DB } = fakeDb();
+    const res = await worker.fetch(new Request('https://x.test/api/board?view=v-test'), {
+      VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB,
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.serverDate, '2026-12-30',
+      'serverDate مش بتوقيت القاهرة: 22:30 UTC = 00:30 القاهرة يوم 30');
+  } finally {
+    t.mock.timers.reset();
+  }
+});

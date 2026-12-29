@@ -283,3 +283,27 @@ test('حارس الخطة: فشل تذكير جزئي يبقي الحجز فلا
     'حجز التذكير اتفك رغم وصوله لواحد فهيتكرر له',
   );
 });
+
+
+test('حارس الخطة: نص كل زر تذكير مقترن بفعله مش بس موجود', async () => {
+  // طفرة 09:26: تبديل callbacks الزرين عدّى لأن الفحص كان وجود all:/rec:
+  // بس، فزر «تسجيل واحد واحد» كان هيسجّل الكل حاضر فورًا.
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.sent, true);
+  const byText = new Map((sent[0]?.reply_markup?.inline_keyboard ?? []).flat()
+    .map((b) => [b.text, b.callback_data]));
+  assert.equal(byText.get('✅ الكل حاضر'), 'all:2026-12-29',
+    'زر الكل حاضر مش مربوط بفعل all');
+  assert.equal(byText.get('✍️ تسجيل واحد واحد'), 'rec:2026-12-29',
+    'زر التسجيل واحد واحد مش مربوط بفعل rec');
+});
