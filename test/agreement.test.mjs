@@ -474,3 +474,13 @@ test('حارس الخطة: أصول الواجهة تتحلّل كاملة وخ�
   assert.match(adminHandler, /sessionStorage\.removeItem\(ADMIN_KEY\)/,
     'خروج المشرف ما بيمسحش التوكن من sessionStorage');
 });
+
+test('حارس الخطة: theme-color يتبع الثيم المختار مش ثابت غامق', () => {
+  // مراجعة 04:26: meta theme-color ثابت #111111 وتبديل الثيم ما بيحدّثوش،
+  // فشريط حالة PWA يفضل غامقًا في الوضع الفاتح.
+  const paint = section(appJs, 'const paintThemeBtn', 'paintThemeBtn();');
+  assert.match(paint, /meta\[name="theme-color"\]/, 'رسم الثيم ما بيحدّثش theme-color');
+  assert.match(paint, /#14161a/, 'لون الشريط الغامق مش من خلفية الثيم الغامق');
+  assert.match(paint, /#f6f1e7/, 'لون الشريط الفاتح مش من خلفية الثيم الفاتح');
+  assert.equal(cssVariable('paper'), '#f6f1e7');
+});

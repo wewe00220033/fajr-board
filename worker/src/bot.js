@@ -41,7 +41,9 @@ export function cairoNowParts(now = new Date()) {
 }
 
 export function isValidDateString(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return false;
+  // النوع قبل الصيغة: مصفوفة ['2026-12-29'] كانت تعدّي regex بالتحويل لنص
+  // وبعدين ترمي TypeError عند split فتطلع 500 بدل 400 (مراجعة 04:26)
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;

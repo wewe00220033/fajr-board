@@ -25,7 +25,6 @@ import {
   recordStatus,
 } from './bot.js';
 import { runReminders } from './reminders.js';
-import { normalizeStatus } from '../../shared/streaks.js';
 
 // مقارنة ثابتة الزمن تقريبًا عشان التوكنات ما تتسربش من توقيت الرد.
 function safeEqual(a, b) {
@@ -108,7 +107,10 @@ async function handleRecord(request, env) {
   }
   let status = null;
   if (body.status !== null) {
-    status = normalizeStatus(body.status);
+    // عقد API صارم: 'present'|'absent'|null حرفيًا. أسماء مستعارة ('#'/عربي)
+    // أو أنواع ملفوفة (['present']) كانت تعدّي normalizeStatus العام وتتكتب
+    // بره العقد (مراجعة 04:26)؛ التطبيع مكانه حساب السلاسل مش بوابة الكتابة.
+    status = body.status;
     if (status !== 'present' && status !== 'absent') {
       return json(request, env, { error: "status لازم تكون 'present' أو 'absent' أو null." }, 400);
     }

@@ -466,3 +466,30 @@ test('حارس الخطة: مستخدم بوت can_view=0 ما يشوفش الل
   assert.ok(!sent.some((m) => typeof m.text === 'string' && m.text.includes('سليم')),
     'نص اللوحة وصل لمحجوب المشاهدة');
 });
+
+test('حارس الخطة: أنواع ملفوفة وparticipantId صفر مرفوضين 400 بلا كتابة', async () => {
+  // طفرة 04:26: participantId:0 عدّى كل الاختبارات. ومراجعة 04:26:
+  // date كمصفوفة كانت ترمي TypeError فتطلع 500، وstatus كـ['present'] أو
+  // '#' كانت تعدّي normalizeStatus وتتكتب بره عقد API الصارم.
+  const fake = fakeDb();
+  const envBad = { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB };
+  const post = (body) => worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: JSON.stringify(body),
+  }), envBad);
+  const writesBefore = fake.writes.length;
+  for (const body of [
+    { date: '2026-12-28', participantId: 0, status: 'present' },
+    { date: ['2026-12-28'], participantId: 1, status: 'present' },
+    { date: { y: 2026 }, participantId: 1, status: 'present' },
+    { date: '2026-12-28', participantId: 1, status: ['present'] },
+    { date: '2026-12-28', participantId: 1, status: '#' },
+    { date: '2026-12-28', participantId: 1, status: 'حاضر' },
+  ]) {
+    const res = await post(body);
+    assert.equal(res.status, 400, `اتقبل طلب مشوّه: ${JSON.stringify(body)}`);
+  }
+  assert.equal(fake.writes.length, writesBefore, 'طلب مرفوض كتب في القاعدة');
+  assert.equal(isValidDateString(['2026-12-28']), false);
+});

@@ -736,7 +736,12 @@ function wireEvents() {
   const savedTheme = (() => { try { return localStorage.getItem('fajr-theme'); } catch (e) { return null; } })();
   if (savedTheme) document.documentElement.dataset.theme = savedTheme;
   const themeBtn = $('themeBtn');
-  const paintThemeBtn = () => { themeBtn.textContent = document.documentElement.dataset.theme === 'dark' ? '☀ فاتح' : '🌙 غامق'; };
+  const paintThemeBtn = () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    themeBtn.textContent = dark ? '☀ فاتح' : '🌙 غامق';
+    // شريط حالة PWA يتبع الثيم: كان ثابتًا غامقًا حتى في الفاتح (مراجعة 04:26)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#14161a' : '#f6f1e7');
+  };
   paintThemeBtn();
   themeBtn.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
