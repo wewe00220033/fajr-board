@@ -378,7 +378,12 @@ function renderHeader() {
 
   const banner = $('modeBanner');
   banner.hidden = false;
-  banner.textContent = '';
+  // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
+  // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
+  const bannerSig = state.mode + '|' + (state.modeReason || '');
+  if (banner.dataset.sig !== bannerSig) {
+    banner.dataset.sig = bannerSig;
+    banner.textContent = '';
   if (state.mode === 'demo') {
     banner.className = 'mode-banner demo';
     banner.appendChild(el('strong', '', 'وضع تجريبي محلي — دي مش البيانات الحقيقية'));
@@ -393,6 +398,7 @@ function renderHeader() {
     banner.className = 'mode-banner api';
     banner.appendChild(el('strong', '', 'متصل بالخادم'));
     banner.append('البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.');
+  }
   }
 
   const admin = isAdmin();
@@ -737,7 +743,10 @@ function wireEvents() {
   const onPeriodChange = () => {
     // مسح الحقل للكتابة من جديد كان بيحفظ صفرًا فورًا (مراجعة 11:56)
     const keep = (id, prev, max) => {
-      const v = $(id).value.trim();
+      // أرقام عربية مشرقية (١٤) تتطبع قبل التحويل بدل رفض صامت (مراجعة 14:56)
+      const v = $(id).value.trim()
+        .replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660)
+        .replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
       return v === '' ? prev : clamp(Number(v) || 0, 0, max);
     };
     state.period = {
@@ -794,7 +803,7 @@ function wireEvents() {
     }
     $('adminDialogNote').textContent = state.mode === 'demo'
       ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة.'
-      : 'حط توكن المشرف. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
+      : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
     $('adminTokenInput').value = '';
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');

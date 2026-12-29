@@ -306,6 +306,9 @@ async function recordScreen(env, date) {
       btn('مسح ؟', `set:${date}:${p.id}:none`),
     ]);
   }
+  const { complete, missingIds } = dayCompleteness(participants, records[date]);
+  const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => p.name);
+  lines.push('', complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingNames.join('، ')}`);
   rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: lines.join('\n'), replyMarkup: inline(rows) };

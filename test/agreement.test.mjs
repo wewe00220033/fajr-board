@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 150, `عدد الاختبارات نقص: ${count} < 150`);
+  assert.ok(count >= 153, `عدد الاختبارات نقص: ${count} < 153`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -570,13 +570,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 385, `عدد المهام نقص: ${tasks.tasks.length} < 385`);
-  assert.ok(Math.max(...ids) >= 346, 'أعلى رقم مهمة نقص عن 346: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 396, `عدد المهام نقص: ${tasks.tasks.length} < 396`);
+  assert.ok(Math.max(...ids) >= 396, 'أعلى رقم مهمة نقص عن 396: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 151, `قواعد مرآة الحارس نقصت: ${rules.length} < 151`);
+  assert.ok(rules.length >= 163, `قواعد مرآة الحارس نقصت: ${rules.length} < 163`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1284,4 +1284,51 @@ test('حارس الخطة: بنية وظيفة اختبار CI وتهريب أس
     'حلقة تركيز الزر المضغوط اختفت');
   assert.doesNotMatch(stylesCss, /\.streak-detail \.badge|dark"\] select/,
     'قاعدة CSS ميتة رجعت');
+});
+
+test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد التأكيدات وشكل safeEqual ثابت الزمن', () => {
+  // طفرتا 14:56: تفريغ تأكيد تافه وإضافة a!==b أول safeEqual
+  // عدّوا 75/75+75/75؛ العدد ثابت والتوقيت لا تراه الاختبارات الوظيفية.
+  const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\))');
+  assert.doesNotMatch(allTestSources, trivial, 'تأكيد تافه يفرّغ اختبارًا والعدد ثابت');
+  const floors = {
+    'test/agreement.test.mjs': 293,
+    'worker/test/handlers.test.mjs': 136,
+    'worker/test/reminders.test.mjs': 47,
+    'worker/test/streaks.test.mjs': 41,
+  };
+  for (const [file, floor] of Object.entries(floors)) {
+    const count = (read(file).match(/assert[.]/g) ?? []).length;
+    assert.ok(count >= floor, `تأكيدات ${file} نقصت: ${count} < ${floor}`);
+  }
+  const safeEqualBody = section(workerIndex, 'function safeEqual', '\n}\n');
+  assert.doesNotMatch(safeEqualBody, /\ba\s*[!=]==\s*b\b/, 'رجوع مبكر في safeEqual يسرّب التوقيت');
+  assert.match(safeEqualBody, /Math\.max\(a\.length, b\.length\)/, 'حلقة safeEqual لا تغطي الطول الأكبر');
+  assert.match(safeEqualBody, /diff \|=/, 'تراكم diff اختفى من safeEqual');
+});
+
+test('حارس الخطة: لا أمر بناء wrangler ولا تعريف دالة مكرر ولا قدرة متصفح غير مجرودة', () => {
+  // تدريب 14:56: [build] في wrangler.toml يتنفذ بعد البوابة وقبل الرفع،
+  // وتعريف computeStreak ثانٍ يخلي الحارس يختبر الأول والمتصفح يشغّل الأخير.
+  const wranglerToml = read('worker/wrangler.toml');
+  assert.doesNotMatch(wranglerToml, /^\s*\[build\]/m, 'أمر بناء wrangler خطاف تنفيذ بعد البوابة');
+  for (const file of ['app.js', 'shared/streaks.js', 'worker/src/index.js', 'worker/src/bot.js', 'worker/src/reminders.js']) {
+    const names = [...read(file).matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map((m) => m[1]);
+    assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], `تعريف دالة مكرر في ${file}`);
+  }
+  // بحث 14:56: جرد القدرات غير المستخدمة؛ إضافة قدرة جديدة تحدّث الجرد
+  // وقرار Permissions-Policy معًا بدل دخولها صامتة.
+  const capability = /getUserMedia|geolocation|navigator\.clipboard|requestFullscreen|PaymentRequest|navigator\.usb|navigator\.bluetooth|navigator\.serial|wakeLock|navigator\.share/;
+  assert.doesNotMatch(appJs + indexHtml + serviceWorker, capability, 'قدرة متصفح قوية دخلت بلا تحديث جرد Permissions-Policy');
+});
+
+test('حارس الخطة: بانر بلا إعادة إعلان وأرقام عربية وإرشاد توكن واكتمال شاشة البوت', () => {
+  // مراجعة 14:56: منطقة حية تُبنى كل دقيقة، وحقول فترة ترفض ١٤ صامتًا،
+  // وحوار مشرف بلا مصدر توكن، وشاشة تسجيل بوت بلا سطر اكتمال.
+  assert.match(appJs, /banner\.dataset\.sig !== bannerSig/, 'بانر الوضع يتعاد بناؤه كل تحديث');
+  assert.match(appJs, /0x660/, 'تطبيع الأرقام العربية المشرقية اختفى من حقول الفترة');
+  assert.match(indexHtml, /type="text" id="periodBefore" inputmode="numeric"/, 'حقل الفترة رجع number يصفّي العربية');
+  assert.match(appJs, /مش كلمة مرور Telegram/, 'إرشاد مصدر توكن المشرف اختفى');
+  assert.match(botJs, /اليوم ده اكتمل/, 'سطر اكتمال شاشة تسجيل البوت اختفى');
+  assert.match(botJs, /dayCompleteness\(participants, records\[date\]\)/, 'اكتمال شاشة البوت لا يستخدم dayCompleteness');
 });
