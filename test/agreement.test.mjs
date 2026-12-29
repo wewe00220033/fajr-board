@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 81, `عدد الاختبارات نقص: ${count} < 81`);
+  assert.ok(count >= 92, `عدد الاختبارات نقص: ${count} < 92`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -562,13 +562,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 231, `عدد المهام نقص: ${tasks.tasks.length} < 231`);
-  assert.ok(Math.max(...ids) >= 231, 'أعلى رقم مهمة نقص عن 231: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 242, `عدد المهام نقص: ${tasks.tasks.length} < 242`);
+  assert.ok(Math.max(...ids) >= 242, 'أعلى رقم مهمة نقص عن 242: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 98, `قواعد مرآة الحارس نقصت: ${rules.length} < 98`);
+  assert.ok(rules.length >= 103, `قواعد مرآة الحارس نقصت: ${rules.length} < 103`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -743,4 +743,70 @@ test('حارس الخطة: اليوم الحالي غير المسجل لا يُ
   assert.equal(sandbox.result.provisional, false,
     'النهاردة غير المسجل اتحسب فجوة ناقصة بعد آخر حضور');
   assert.match(sandbox.result.note, /النهاردة لسه ما اتسجلش/);
+});
+
+test('حارس الخطة: streakAt بيضيف baseStreak عند أول سجل معروف', () => {
+  // طفرة 08:26: حذف +baseStreak عدّى، فأرقام خلايا الجدول فقدت الأساس.
+  const fn = section(appJs, 'function streakAt(date, p)', 'function renderAll');
+  const sandbox = { result: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const records = { '2026-12-28': 'present', '2026-12-29': 'present' };
+    const statusOn = (d) => records[d] || null;
+    const knownStart = () => '2026-12-28';
+    const addDays = (key, n) => {
+      const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    ${fn}
+    this.result = streakAt('2026-12-29', { id: 1, baseStreak: 17 });
+  `, sandbox);
+  assert.equal(sandbox.result, 19, 'streakAt ما ضافش baseStreak عند بداية الفترة');
+});
+
+test('حارس الخطة: جدول اللوحة قابل للتمرير الأفقي وSW شبكة-أولًا للأصول', () => {
+  // طفرتا 08:26: overflow-x:hidden قصّ الجدول، وإخراج app.js/styles.css
+  // من فرع الشبكة-أولًا قدّم نسخة قديمة بعد النشر، والاتنين عدّوا.
+  assert.match(stylesCss, /\.table-wrap\s*\{[^}]*overflow-x:\s*(auto|scroll)/,
+    '.table-wrap فقد التمرير الأفقي فالجدول ينقص على الموبايل');
+  assert.match(serviceWorker,
+    /request\.mode === 'navigate' \|\| url\.pathname\.endsWith\('\/app\.js'\) \|\| url\.pathname\.endsWith\('\/styles\.css'\)/,
+    'app.js/styles.css خرجوا من فرع الشبكة-أولًا في SW');
+});
+
+test('حارس الخطة: مفيش predeploy/postdeploy حوالين بوابة نشر worker', () => {
+  // مراجعة 08:26: npm يشغّل predeploy قبل deploy تلقائيًا، فالنشر قبل
+  // الاختبارات ممكن رغم سلامة نص scripts.deploy.
+  assert.equal(workerPackage.scripts.predeploy, undefined, 'predeploy يتجاوز بوابة النشر');
+  assert.equal(workerPackage.scripts.postdeploy, undefined, 'postdeploy غير مراجع حوالين النشر');
+});
+
+test('حارس الخطة: أرقام tasks.json تسلسل كامل من غير ثقوب', () => {
+  // مراجعة 08:26: حذف مهمة من الوسط وإضافة جديدة يبقي العدد والحد
+  // الأقصى سليمين فتضيع مهمة بصمت.
+  const ids = tasks.tasks.map((t) => t.id).sort((a, b) => a - b);
+  assert.deepEqual(ids, Array.from({ length: ids.length }, (_, i) => i + 1),
+    'فيه رقم مهمة ناقص أو مكرر في تسلسل tasks.json');
+});
+
+test('حارس الخطة: نفي .gitignore بقائمة سماح ضيقة بس', () => {
+  // مراجعة 08:26: !config.js بعد نمط الاستثناء يعيد إدخال السر واختبار
+  // وجود سطر الاستثناء يفضل أخضر.
+  const negations = gitignore.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('!'));
+  assert.deepEqual(negations, ['!.env.example'], `نفي غير مراجع في .gitignore: ${negations}`);
+});
+
+test('حارس الخطة: جرد workflows كله ملف واحد مراجع', () => {
+  // مراجعة 08:26: workflow ثانٍ بصلاحيات كتابة ما كانش هيظهر للحارس.
+  const files = readdirSync(new URL('.github/workflows/', root)).sort();
+  assert.deepEqual(files, ['pages.yml'], `workflow غير مراجع ظهر: ${files}`);
+});
+
+test('حارس الخطة: متغيرات ألوان الحالات معرّفة مرة واحدة بس', () => {
+  // مراجعة 08:26: إعادة تعريف لاحقة في cascade تقلب اللون واختبار أول
+  // ظهور يفضل أخضر.
+  for (const name of ['--present-bg', '--absent-bg', '--missing-bg']) {
+    const defs = stylesCss.match(new RegExp(`${name}\\s*:`, 'g')) ?? [];
+    assert.equal(defs.length, 1, `${name} معرّف ${defs.length} مرة؛ تجاوز cascade ممكن`);
+  }
 });

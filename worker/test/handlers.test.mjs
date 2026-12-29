@@ -725,3 +725,28 @@ test('حارس الخطة: Bearer يقبل مسافتين أو Tab بعد الك
     assert.equal(res.status, 200, `Bearer بمسافة بيضاء مختلفة اترفض: ${JSON.stringify(authorization)}`);
   }
 });
+
+test('حارس الخطة: سلاسل مخفية ما تظهرش لغير المالك في نص بوت اللوحة', async () => {
+  // طفرة 08:26: showStreaks=true دائمًا في boardText عدّت، فالمخفية عن
+  // المشاهدين ظهرت لأي مستخدم بوت.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: '0' }] });
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  // 777 admin غير مالك في fakeDb
+  await handleUpdate(
+    { callback_query: { id: 'cb-hide', from: { id: 777 }, data: 'board',
+      message: { message_id: 10, chat: { id: 777 } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
+    fetchFn,
+  );
+  const texts = sent.map((m) => m.text).filter((t) => typeof t === 'string');
+  assert.ok(texts.some((t) => t.includes('سليم')), 'نص اللوحة ما وصلش للمشرف أصلًا');
+  assert.ok(!texts.some((t) => t.includes('السلسلة:')),
+    'السلاسل المخفية ظهرت لغير المالك في البوت');
+});
