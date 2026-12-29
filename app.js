@@ -83,6 +83,7 @@ function badge(kind, text) {
 const DEMO_KEY = 'fajr-board-demo-v1';
 const ADMIN_KEY = 'fajr-board-admin-token';
 const PERIOD_KEY = 'fajr-board-period-v1';
+const SHOW_ALL_KEY = 'fajr-board-show-all-v1';
 
 const state = {
   mode: 'loading',          // 'api' | 'demo'
@@ -94,7 +95,7 @@ const state = {
   settings: { title: 'مبادرة رجال الفجر', showStreaks: true, showTable: true, showRecordCard: true },
   today: todayLocalKey(),   // serverDate في وضع الـAPI، تاريخ الجهاز في التجريبي
   selected: todayLocalKey(),
-  showAll: false,
+  showAll: (() => { try { return localStorage.getItem(SHOW_ALL_KEY) === '1'; } catch (e) { return false; } })(),
   period: loadPeriod(),     // فترة الجدول الافتراضية: قبل/بعد النهاردة
   busy: false,
 };
@@ -414,7 +415,7 @@ function renderStreaks() {
   for (const p of state.participants) {
     const streak = computeStreak(p);
     const row = el('div', 'streak-row');
-    row.appendChild(el('span', 'streak-name', p.name));
+    row.appendChild(el('bdi', 'streak-name', p.name));
     row.appendChild(el('span', 'streak-count', String(streak.count)));
     row.appendChild(el('span', 'streak-unit', streak.count === 1 ? 'يوم' : 'يوم ورا بعض'));
     if (streak.provisional) row.appendChild(badge('provisional', '✓ مؤقت'));
@@ -455,7 +456,7 @@ function renderRecord() {
   for (const p of state.participants) {
     const status = statusOn(date, p.id);
     const row = el('div', 'record-row');
-    row.appendChild(el('span', 'record-name', p.name));
+    row.appendChild(el('bdi', 'record-name', p.name));
     if (status === 'present') row.appendChild(badge('present', 'حاضر ✓'));
     else if (status === 'absent') row.appendChild(badge('absent', 'غائب #'));
     else if (future) row.appendChild(badge('upcoming', 'لسه جاي'));
@@ -550,7 +551,7 @@ function renderTable() {
   const headRow = el('tr');
   headRow.appendChild(el('th', '', 'اليوم'));
   headRow.appendChild(el('th', '', 'حالة اليوم'));
-  for (const p of state.participants) headRow.appendChild(el('th', '', p.name));
+  for (const p of state.participants) { const th = el('th'); th.appendChild(el('bdi', '', p.name)); headRow.appendChild(th); }
   head.appendChild(headRow);
 
   const body = $('boardBody');
@@ -738,6 +739,7 @@ function wireEvents() {
 
   $('showAllBtn').addEventListener('click', () => {
     state.showAll = !state.showAll;
+    try { localStorage.setItem(SHOW_ALL_KEY, state.showAll ? '1' : '0'); } catch (e) { /* تجاهل */ }
     renderTable();
   });
 

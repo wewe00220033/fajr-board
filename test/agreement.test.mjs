@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 122, `عدد الاختبارات نقص: ${count} < 122`);
+  assert.ok(count >= 131, `عدد الاختبارات نقص: ${count} < 131`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -339,7 +339,9 @@ test('حارس الخطة: عناصر head واستثناءات SW وقائمة 
   assert.ok(localRefs.length >= 4);
   for (const ref of localRefs) {
     assert.ok(pagesWorkflow.includes(ref), `${ref} مش في قائمة نسخ النشر في pages.yml`);
-    assert.ok(serviceWorker.includes(`'${ref}'`), `${ref} مش في ASSETS بتاعة sw.js`);
+    // ASSETS تحمل العنوان المرقم كاملًا (مراجعة 11:26) فالمطابقة هنا
+    // على اسم الملف، والدقة الحرفية للعنوان في اختبار الأصول المسبقة.
+    assert.ok(serviceWorker.includes(`'${ref}`), `${ref} مش في ASSETS بتاعة sw.js`);
   }
 });
 
@@ -563,13 +565,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 323, `عدد المهام نقص: ${tasks.tasks.length} < 323`);
-  assert.ok(Math.max(...ids) >= 323, 'أعلى رقم مهمة نقص عن 323: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 338, `عدد المهام نقص: ${tasks.tasks.length} < 338`);
+  assert.ok(Math.max(...ids) >= 338, 'أعلى رقم مهمة نقص عن 338: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 127, `قواعد مرآة الحارس نقصت: ${rules.length} < 127`);
+  assert.ok(rules.length >= 132, `قواعد مرآة الحارس نقصت: ${rules.length} < 132`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -883,7 +885,9 @@ test('حارس الخطة: كل أصول SW وملف sw.js نفسه في تجه�
   assert.ok(assets.length >= 5, `أصول SW نقصت: ${assets}`);
   const cpLines = pagesWorkflow.split('\n').filter((l) => /\bcp\b.*_site/.test(l)).join('\n');
   for (const asset of [...assets, 'sw.js']) {
-    assert.ok(cpLines.includes(asset), `${asset} مش في تجهيز _site فالمنشور ناقصه`);
+    // الاستعلام ?v= جزء عنوان الكاش لا اسم ملف النشر (مراجعة 11:26)
+    const file = asset.split('?')[0];
+    assert.ok(cpLines.includes(file), `${file} مش في تجهيز _site فالمنشور ناقصه`);
   }
 });
 
@@ -1023,7 +1027,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
   };
   const base = 'https://wewe00220033.github.io/fajr-board/';
   await fire({ method: 'GET', mode: 'navigate', url: base });
-  await fire({ method: 'GET', mode: 'no-cors', url: `${base}app.js?v=10` });
+  await fire({ method: 'GET', mode: 'no-cors', url: `${base}app.js?v=11` });
   assert.equal(store.get('index.html')?.tag, base,
     'بديل index.html الأوفلاين اتكتب فوقه أصل تاني');
   assert.ok(puts.some((k) => k?.url?.includes('app.js')),
@@ -1036,4 +1040,101 @@ test('حارس الخطة: فشل تسجيل وفشل إعادة جلب يرجّ
   const body = section(appJs, 'async function recordMany', '\n}\n');
   assert.match(body, /catch \(e\) \{\s*state\.records = snapshot;/,
     'استعادة لقطة ما قبل المحاولة غائبة من مسار فشل إعادة الجلب');
+});
+
+test('حارس الخطة: أقرب ناقص بعد يوم ناقص يتجاوز اليوم نفسه', () => {
+  // طفرة 11:26: بداية البحث addDays(date,0) عدّت، فزر «اليوم اللي بعده»
+  // يرجع لنفس اليوم الناقص بدل الانتقال لما بعده.
+  const fn = appJs.match(/function findNextMissingAfter\(date\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fn, 'findNextMissingAfter مش موجودة في app.js');
+  const missing = new Set(['2026-12-23', '2026-12-24']);
+  const sandbox = {
+    state: { today: '2026-12-28' },
+    isMissingDay: (d) => missing.has(d),
+    addDays: (key, n) => {
+      const d = new Date(`${key}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${fn}; this.result = findNextMissingAfter('2026-12-23');`, sandbox);
+  assert.equal(sandbox.result, '2026-12-24', 'أقرب ناقص بعد يوم ناقص رجّع اليوم نفسه');
+});
+
+test('حارس الخطة: applyBoard بـkeepSelected يحفظ اليوم المختار', () => {
+  // طفرة 11:26: تجاهل keepSelected عدّى، فكل تحديث/إعادة جلب يرجّع
+  // الاختيار لليوم الحالي ويفقد المشرف اليوم اللي كان واقف عليه.
+  const fn = section(appJs, 'function applyBoard(board, keepSelected)', '/* ================= الوضع التجريبي');
+  const sandbox = { result: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const state = { participants: [], records: {}, settings: {}, today: '2026-12-29', selected: '2026-12-25' };
+    const isValidKey = (k) => /^\\d{4}-\\d{2}-\\d{2}$/.test(k || '');
+    ${fn}
+    const board = { participants: [], records: {}, settings: {}, serverDate: '2026-12-29' };
+    applyBoard(board, true);
+    const kept = state.selected;
+    applyBoard(board, false);
+    this.result = [kept, state.selected];
+  `, sandbox);
+  assert.deepEqual([...sandbox.result], ['2026-12-25', '2026-12-29'],
+    'keepSelected ما حفظش اليوم المختار أو غيابه ما رجّعش لليوم الحالي');
+});
+
+test('حارس الخطة: streakAt بعد غياب لا يضيف baseStreak', () => {
+  // طفرة 11:26: إضافة الأساس عند فرع الغياب عدّت، فسلسلة مقطوعة بغياب
+  // ترجع برقم الأساس القديم فوق الحضور الجديد.
+  const fn = section(appJs, 'function streakAt(date, p)', 'function renderAll');
+  const sandbox = { result: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const records = { '2026-12-27': 'absent', '2026-12-28': 'present', '2026-12-29': 'present' };
+    const statusOn = (d) => records[d] || null;
+    const knownStart = () => '2026-12-22';
+    const addDays = (key, n) => {
+      const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    ${fn}
+    this.result = streakAt('2026-12-29', { id: 1, baseStreak: 17 });
+  `, sandbox);
+  assert.equal(sandbox.result, 2, 'streakAt ضاف baseStreak رغم غياب يقطع السلسلة');
+});
+
+test('حارس الخطة: أصول SW المسبقة تطابق عناوين الواجهة المرقمة بالضبط', () => {
+  // مراجعة 11:26: ASSETS خزّنت app.js/styles.css بلا ?v= بينما الصفحة
+  // تطلبهما مرقمين، فأول فتح أوفلاين بعد أول زيارة يفقد ملفيه.
+  const assetsBlock = section(serviceWorker, 'const ASSETS = [', '];');
+  const assets = [...assetsBlock.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const versioned = [...indexHtml.matchAll(/(?:href|src)="((?:app\.js|styles\.css)\?v=\d+)"/g)].map((m) => m[1]);
+  assert.equal(versioned.length, 2, 'روابط app.js/styles.css المرقمة اختفت من index.html');
+  for (const url of versioned) {
+    assert.ok(assets.includes(url), `${url} مش في ASSETS بنفس العنوان فأول أوفلاين يفقده`);
+  }
+});
+
+test('حارس الخطة: اختيار عرض الكل يتحفظ ويسترجع زي الفترة والثيم', () => {
+  // مراجعة 11:26: showAll في الذاكرة فقط بينما الفترة والثيم محفوظان،
+  // فكل إعادة تحميل ترجع العرض للافتراضي بصمت.
+  assert.match(appJs, /localStorage\.getItem\(SHOW_ALL_KEY\) === '1'/,
+    'استرجاع عرض الكل المحفوظ غائب');
+  assert.match(appJs, /localStorage\.setItem\(SHOW_ALL_KEY, state\.showAll \? '1' : '0'\)/,
+    'حفظ اختيار عرض الكل عند القلب غائب');
+});
+
+test('حارس الخطة: طباعة الجدول لا تقسم الصف بين صفحتين', () => {
+  // مراجعة 11:26 (مستنتجة): كتلة الطباعة بلا break-inside فصف الجدول
+  // الطويل قد ينقسم بين صفحتين ويُقرأ كيومين.
+  const printBlock = section(stylesCss, '@media print {', '\n}\n');
+  assert.match(printBlock, /tr[^{]*\{[^}]*break-inside:\s*avoid/,
+    'حماية كسر صفوف الطباعة غائبة');
+});
+
+test('حارس الخطة: أسماء المشاركين معزولة الاتجاه بـbdi في كل الأسطح', () => {
+  // مراجعة 11:26 (مستنتجة): اسم لاتيني برقم داخل صفحة RTL قد يعيد
+  // ترتيب ما حوله؛ العزل في السلاسل والتسجيل وعنوان العمود معًا.
+  assert.match(appJs, /el\('bdi', 'streak-name', p\.name\)/, 'اسم السلسلة بلا عزل اتجاه');
+  assert.match(appJs, /el\('bdi', 'record-name', p\.name\)/, 'اسم التسجيل بلا عزل اتجاه');
+  assert.match(appJs, /th\.appendChild\(el\('bdi', '', p\.name\)\)/, 'اسم عمود الجدول بلا عزل اتجاه');
 });

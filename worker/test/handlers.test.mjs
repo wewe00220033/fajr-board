@@ -906,3 +906,39 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
   assert.ok(w?.sql.includes("role != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
 });
+
+test('حارس الخطة: vis بمفتاح خارج عناصر الإظهار مرفوض بلا كتابة', async () => {
+  // طفرة 11:26: تعطيل فحص VISIBILITY_ITEMS عدّى، فالمالك (أو زر مزور
+  // باسمه) يكتب أي مفتاح إعدادات مثل start_date عبر vis:.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }), {
+    headers: { 'content-type': 'application/json' },
+  });
+  for (const key of ['start_date', 'title']) {
+    const fake = fakeDb();
+    const result = await handleUpdate(
+      { callback_query: { id: 'cb-vis-bad', from: { id: 999 }, data: `vis:${key}`,
+        message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+    assert.equal(result.reason, 'bad-setting', `vis:${key} ما اترفضش`);
+    assert.equal(fake.writes.filter((w) => w.sql.includes('settings')).length, 0,
+      `vis:${key} كتب في الإعدادات`);
+  }
+});
+
+test('حارس الخطة: /adduser لا يصنع مالكًا', async () => {
+  // طفرة 11:26: إضافة owner لregex الدور عدّت، فأمر إضافة عادي يصنع
+  // مالك قاعدة بيانات بكل الصلاحيات.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }), {
+    headers: { 'content-type': 'application/json' },
+  });
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: '/adduser 123456789 فلان owner' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  const added = fake.writes.find((w) => w.sql.startsWith('INSERT INTO telegram_users'));
+  assert.ok(!added || added.args[2] !== 'owner',
+    `/adduser صنع مالكًا: ${JSON.stringify(added?.args)}`);
+});

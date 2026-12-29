@@ -438,4 +438,6 @@ dialog h2 { border-bottom: 2px solid var(--rule); }
   .record-actions, .footer .btn, .message { display: none !important; }
   .page { max-width: none; padding: 0; }
   td.cell, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr, .streak-row { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
 }
