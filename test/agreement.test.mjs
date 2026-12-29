@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 189, `عدد الاختبارات نقص: ${count} < 189`);
+  assert.ok(count >= 191, `عدد الاختبارات نقص: ${count} < 191`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -572,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 491, `عدد المهام نقص: ${tasks.tasks.length} < 491`);
-  assert.ok(Math.max(...ids) >= 491, 'أعلى رقم مهمة نقص عن 491: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 504, `عدد المهام نقص: ${tasks.tasks.length} < 504`);
+  assert.ok(Math.max(...ids) >= 504, 'أعلى رقم مهمة نقص عن 504: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 250, `قواعد مرآة الحارس نقصت: ${rules.length} < 250`);
+  assert.ok(rules.length >= 256, `قواعد مرآة الحارس نقصت: ${rules.length} < 256`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1297,11 +1297,11 @@ test('حارس الخطة: بنية وظيفة اختبار CI وتهريب أس
 test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد التأكيدات وشكل safeEqual ثابت الزمن', () => {
   // طفرتا 14:56: تفريغ تأكيد تافه وإضافة a!==b أول safeEqual
   // عدّوا 75/75+75/75؛ العدد ثابت والتوقيت لا تراه الاختبارات الوظيفية.
-  const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\))');
+  const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\)|notEqual\\(.*,\\s*(undefined|null)\\))'); // notEqual(x, undefined) تسربت في طفرات 23:56
   assert.doesNotMatch(allTestSources, trivial, 'تأكيد تافه يفرّغ اختبارًا والعدد ثابت');
   const floors = {
     'test/agreement.test.mjs': 457,
-    'worker/test/handlers.test.mjs': 213,
+    'worker/test/handlers.test.mjs': 220,
     'worker/test/reminders.test.mjs': 51,
     'worker/test/streaks.test.mjs': 46,
   };

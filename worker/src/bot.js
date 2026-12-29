@@ -404,7 +404,7 @@ const VISIBILITY_ITEMS = [
 async function visibilityScreen(env) {
   const settings = await getSettings(env);
   const rows = VISIBILITY_ITEMS.map(([key, label]) => [
-    btn(`${label}: ${settings[key] ? 'ظاهرة 👁️' : 'مخفية 🙈'}`, `vis:${key}`),
+    btn(`${label}: ${settings[key] ? 'ظاهرة 👁️' : 'مخفية 🙈'}`, `vis:${key}:${settings[key] ? '0' : '1'}`),
   ]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return {
@@ -478,7 +478,7 @@ async function parseAddUser(env, text) {
   if (/^20(10|11|12|15)\d{8}$/.test(match[1])) return 'phone-intl';
   // رقم مكتوب بمجموعات (12345 67890) كان يمنح صاحب المجموعة الأولى
   // admin والباقي يدخل الاسم (مراجعة 22:56): اسم يبدأ برقم رفض.
-  if (/^\d/.test(match[2].trim())) return 'grouped-id';
+  if (/^[\d\u0660-\u0669\u06F0-\u06F9]/.test(match[2].trim())) return 'grouped-id'; // أرقام عربية مجمعة كانت تمنح صاحب المجموعة الأولى admin (مراجعة 23:56)
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -493,7 +493,17 @@ async function parseAddUser(env, text) {
     role = { admin: 'admin', 'مشرف': 'admin', 'مشرفة': 'admin', 'أدمن': 'admin' }[roleMatch[1].toLowerCase()] ?? 'viewer';
     rest = rest.slice(0, roleMatch.index).trim();
   } else if (/^(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(rest)
-    || /(?:^|\s)\(?(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)(?:ًا)?[.!؟،)]*$/i.test(rest)) {
+    || /(?:^|\s)\(?(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)(?:ًا)?[.!؟،)]*$/i.test(rest)
+    || (() => {
+      // دور بترقيم/اقتباس/تطويل/تشكيل آخر (admin, / «مشرف» / مشرفٌ /
+      // ادمن / المشرف) كان يُبتلع في الاسم ويُمنح viewer صامتًا
+      // (مراجعة 23:56): تطبيع آخر كلمة ومقارنتها بقائمة الدور.
+      const last = rest.split(/\s+/).at(-1)
+        .replace(/^[\s"'«»“”‘’()\[\]{}<>]+|[\s"'«»“”‘’()\[\]{}<>.,;:!?؟،؛#*_/\\-]+$/g, '')
+        .replace(/[\u0640\u064B-\u0652\u0670]/g, '')
+        .replace(/[آأإ]/g, 'ا').toLowerCase();
+      return ['admin', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشاهد'].includes(last);
+    })()) {
     // دور وحده بلا اسم، أو ملتصق بترقيم/أقواس/تنوين (admin. / (admin) /
     // مشرفًا) كان يُبتلع في الاسم ويُمنح viewer رغم قصد admin واضح
     // (تدريب ومراجعة 23:26): توضيح ولا كتابة بدل منح خاطئ صامت.
@@ -519,7 +529,23 @@ async function parseAddUser(env, text) {
  * (مفيد للسجلات والاختبارات) بدل ما يرمي أخطاء على الـ webhook.
  */
 export async function handleUpdate(update, env, fetchFn = fetch) {
+  // تعديل رسالة أمر كان يُبتلع بصمت + 200 فيظن المالك أن تصحيحه اتنفذ
+  // (تدريب 23:56): رد صريح للمستخدم المسجل في محادثة خاصة، ولا تنفيذ.
+  if (update?.edited_message) {
+    const em = update.edited_message;
+    if (em.chat?.type === 'private' && em.from?.id && !em.from.is_bot) {
+      const editor = await getBotUser(env, em.from.id).catch(() => null);
+      if (editor) {
+        await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn).catch(() => {});
+      }
+    }
+    return { handled: true, reason: 'edited-message' };
+  }
   const callback = update?.callback_query;
+  // مرسل بوت لا يُعامل كشخص مسجل مهما طابق رقمه (مراجعة 23:56)
+  if (callback?.from?.is_bot || update?.message?.from?.is_bot) {
+    return { handled: false, reason: 'bot-sender' };
+  }
   const message = callback?.message ?? update?.message;
   const fromId = callback?.from?.id ?? update?.message?.from?.id;
   const chatId = message?.chat?.id;
@@ -662,12 +688,19 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           if (!VISIBILITY_ITEMS.some(([k]) => k === key)) {
             return { handled: true, reason: 'bad-setting' };
           }
-          const settings = await getSettings(env);
+          // قيمة مستهدفة صريحة لا قلب أعمى: إعادة تسليم نفس التحديث
+          // كانت تقلب مرتين فتلغي ضغطة المالك (تدريب 23:56). زر قديم
+          // بلا قيمة مستهدفة يترفض ويتعرض له الشاشة الحالية من جديد.
+          if (!['0', '1'].includes(args[1]) || args.length !== 2) {
+            const screen0 = await visibilityScreen(env);
+            await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
+            return { handled: true, reason: 'bad-setting' };
+          }
           await env.DB.prepare(
             `INSERT INTO settings (key, value) VALUES (?, ?)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
           )
-            .bind(key, settings[key] ? '0' : '1')
+            .bind(key, args[1])
             .run();
           const screen = await visibilityScreen(env);
           await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);

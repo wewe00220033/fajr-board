@@ -666,7 +666,7 @@ test('حارس الخطة: تبديل إظهار المالك يكتب عكس ا
   for (const [stored, expected] of [['1', '0'], ['0', '1']]) {
     const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: stored }] });
     await handleUpdate(
-      { callback_query: { id: 'cb-vis', from: { id: 999 }, data: 'vis:showStreaks',
+      { callback_query: { id: 'cb-vis', from: { id: 999 }, data: `vis:showStreaks:${expected}`,
         message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
     const write = fake.writes.find((w) => w.sql.startsWith('INSERT INTO settings'));
@@ -1288,8 +1288,8 @@ test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis م�
   const pairs = edit.body.reply_markup.inline_keyboard.flat()
     .map((b) => [b.text.split(':')[0], b.callback_data]);
   assert.deepEqual(pairs.slice(0, 3),
-    [['السلاسل', 'vis:showStreaks'], ['الجدول', 'vis:showTable'],
-      ['بطاقة التسجيل', 'vis:showRecordCard']],
+    [['السلاسل', 'vis:showStreaks:0'], ['الجدول', 'vis:showTable:0'],
+      ['بطاقة التسجيل', 'vis:showRecordCard:0']],
     'تسمية زر إظهار/إخفاء مش مربوطة بمفتاحها');
 });
 
@@ -1660,4 +1660,56 @@ test('حارس الخطة: دور ملتبس ومحارف تنسيق وأرقا�
     body: '{"update_id":1,"update_id":2}',
   }), hookEnv);
   assert.equal(dupHook.status, 400, 'webhook بمفاتيح مكررة عدّى');
+});
+
+test('حارس الخطة: معرّف مجمع بأرقام عربية ودور قريب الصيغة ما يمنحوش صلاحية غلط', async () => {
+  // مراجعة 23:56 منفذة: مجموعات عربية منحت صاحب المجموعة الأولى admin،
+  // ودور بترقيم/اقتباس/تشكيل اتبتلع في الاسم واتمنح viewer صامتًا.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const text of [
+    '/adduser ١٢٣٤٥ ٦٧٨٩٠ أحمد admin',
+    '/adduser 12345 ٦٧٨٩٠ أحمد admin',
+    '/adduser 555101 أحمد admin,',
+    '/adduser 555102 أحمد «مشرف»',
+    '/adduser 555103 أحمد مشرفٌ',
+    '/adduser 555104 أحمد ادمن',
+    '/adduser 555105 أحمد المشرف',
+  ]) {
+    await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } }, envBot, fetchFn);
+  }
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length, 0,
+    'صيغة ملتبسة كتبت مستخدمًا');
+  assert.equal(sent.length, 7, 'كل صيغة ملتبسة لازمها رد توضيح');
+});
+
+test('حارس الخطة: تعديل رسالة يرد صراحة وتكرار زر الإظهار بلا أثر إضافي ومرسل بوت مرفوض', async () => {
+  // تدريب 23:56 منفذ: edited_message اتبتلع بصمت، ونفس تحديث vis اتسلم
+  // مرتين فقلب مرتين وألغى ضغطة المالك. مراجعة 23:56: from.is_bot.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const edited = await handleUpdate({ edited_message: { message_id: 5, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/adduser 555123456 أحمد admin' } }, envBot, fetchFn);
+  assert.equal(edited.reason, 'edited-message');
+  assert.ok(sent.some((m) => /ما بيتنفذش/.test(m.text ?? '')), 'تعديل الرسالة بلا رد صريح');
+  assert.equal(fake.writes.length, 0, 'تعديل الرسالة نفّذ كتابة');
+  const dup = { update_id: 2002, callback_query: { id: 'cb1', from: { id: 999 }, data: 'vis:showTable:0', message: { message_id: 7, chat: { id: 999, type: 'private' } } } };
+  await handleUpdate(dup, envBot, fetchFn);
+  await handleUpdate(dup, envBot, fetchFn);
+  const visWrites = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO settings'));
+  assert.deepEqual(visWrites.map((w) => w.args), [['showTable', '0'], ['showTable', '0']],
+    'تكرار نفس التحديث قلب القيمة بدل تثبيتها');
+  const botSender = await handleUpdate({ message: { from: { id: 999, is_bot: true }, chat: { id: 999, type: 'private' }, text: '/board' } }, envBot, fetchFn);
+  assert.equal(botSender.reason, 'bot-sender');
 });
