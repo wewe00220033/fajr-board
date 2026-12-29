@@ -747,7 +747,10 @@ function wireEvents() {
       const v = $(id).value.trim()
         .replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660)
         .replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
-      return v === '' ? prev : clamp(Number(v) || 0, 0, max);
+      // إدخال غير رقمي (14a/abc/1e2) يبقي القيمة السابقة ولا يتحول لصفر
+      // محفوظ صامتًا (مراجعة 15:26)؛ الصفر الصريح وحده صفر.
+      if (v === '' || !/^[0-9]+$/.test(v)) return prev;
+      return clamp(Number(v), 0, max);
     };
     state.period = {
       before: keep('periodBefore', state.period.before, 730),

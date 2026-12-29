@@ -12,6 +12,10 @@ import { computeStreaks, dayCompleteness, normalizeStatus } from '../../shared/s
 
 export const TIME_ZONE = 'Africa/Cairo';
 
+// أول يوم في المبادرة (الاتفاق: الجدول يبدأ 22/12). حد أدنى للتسجيل:
+// غلطة سنة (1026 بدل 2026) كانت تسمّم السلاسل والجدول صامتًا (تدريب 15:26).
+export const INITIATIVE_START = '2026-12-22';
+
 // ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
 
 /** أجزاء التاريخ/الساعة الحالية بتوقيت Africa/Cairo. */
@@ -115,6 +119,10 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
   if (date > cairoNowParts().date) return false;
+  if (date < INITIATIVE_START) return false;
+  // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
+  // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
+  if (status !== null && status !== 'present' && status !== 'absent') return false;
   const participant = await env.DB.prepare(
     'SELECT id FROM participants WHERE id = ? AND active = 1',
   )

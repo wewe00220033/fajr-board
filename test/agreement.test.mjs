@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 153, `عدد الاختبارات نقص: ${count} < 153`);
+  assert.ok(count >= 155, `عدد الاختبارات نقص: ${count} < 155`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -570,13 +570,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 396, `عدد المهام نقص: ${tasks.tasks.length} < 396`);
-  assert.ok(Math.max(...ids) >= 396, 'أعلى رقم مهمة نقص عن 396: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 404, `عدد المهام نقص: ${tasks.tasks.length} < 404`);
+  assert.ok(Math.max(...ids) >= 404, 'أعلى رقم مهمة نقص عن 404: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 163, `قواعد مرآة الحارس نقصت: ${rules.length} < 163`);
+  assert.ok(rules.length >= 168, `قواعد مرآة الحارس نقصت: ${rules.length} < 168`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1198,7 +1198,7 @@ test('حارس الخطة: أقرب ناقص من المستقبل وفترة ف
   // يحفظ صفرًا، وبانر التجريبي بلا إعلان لقارئ الشاشة.
   assert.match(appJs, /state\.selected >= state\.today && findOldestMissing\(\)/,
     'حارس رسالة الاكتمال من يوم مستقبلي غائب');
-  assert.match(appJs, /v === '' \? prev/, 'حقل فترة فارغ لا يحتفظ بالقيمة السابقة');
+  assert.match(appJs, /if \(v === '' \|\| !/, 'حقل فترة فارغ/غير رقمي لا يحتفظ بالقيمة السابقة');
   assert.match(indexHtml, /id="modeBanner" role="status" aria-live="polite"/,
     'بانر الوضع بلا منطقة حية');
 });
@@ -1292,8 +1292,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\))');
   assert.doesNotMatch(allTestSources, trivial, 'تأكيد تافه يفرّغ اختبارًا والعدد ثابت');
   const floors = {
-    'test/agreement.test.mjs': 293,
-    'worker/test/handlers.test.mjs': 136,
+    'test/agreement.test.mjs': 300,
+    'worker/test/handlers.test.mjs': 142,
     'worker/test/reminders.test.mjs': 47,
     'worker/test/streaks.test.mjs': 41,
   };
@@ -1331,4 +1331,21 @@ test('حارس الخطة: بانر بلا إعادة إعلان وأرقام ع
   assert.match(appJs, /مش كلمة مرور Telegram/, 'إرشاد مصدر توكن المشرف اختفى');
   assert.match(botJs, /اليوم ده اكتمل/, 'سطر اكتمال شاشة تسجيل البوت اختفى');
   assert.match(botJs, /dayCompleteness\(participants, records\[date\]\)/, 'اكتمال شاشة البوت لا يستخدم dayCompleteness');
+});
+
+test('حارس الخطة: صفر موارد خارجية ووصول جدول وفترة صارمة وحد تاريخ', () => {
+  // بحث 15:26 (SRI): الواجهة صفر cross-origin؛ أي مورد خارجي جديد لازم
+  // يعدّي بقرار وintegrity، لا يدخل صامتًا على صفحة شايلة توكن.
+  assert.doesNotMatch(indexHtml + stylesCss, /(?:src|href)\s*=\s*"https?:|@import|url\(\s*['"]?https?:/,
+    'مورد cross-origin دخل الواجهة بلا SRI/قرار');
+  // مراجعة 15:26: محدد CSS ميت، وملاحظة حوار غير مربوطة، وجدول بلا
+  // تمرير لوحة مفاتيح، وفترة غير رقمية تتحول لصفر محفوظ.
+  assert.match(stylesCss, /\.period-controls input\[type="text"\]/, 'تنسيق حقلي الفترة ميت');
+  assert.doesNotMatch(stylesCss, /\.period-controls input\[type="number"\]/, 'محدد number الميت رجع');
+  assert.match(indexHtml, /id="adminTokenInput"[^>]*aria-describedby="adminDialogNote"/,
+    'ملاحظة حوار التوكن غير مربوطة بالحقل');
+  assert.match(indexHtml, /class="table-wrap" tabindex="0" role="region"/,
+    'منطقة تمرير الجدول غير قابلة للوحة المفاتيح');
+  assert.match(indexHtml, /id="dateInput" min="2026-12-22"/, 'حقل التاريخ بلا حد أدنى');
+  assert.match(appJs, /!\/\^\[0-9\]\+\$\/\.test\(v\)/, 'إدخال فترة غير رقمي يتحول لصفر صامتًا');
 });

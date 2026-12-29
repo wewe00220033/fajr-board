@@ -309,7 +309,7 @@ input:focus-visible,
   align-items: end;
 }
 .period-controls label { font-size: 0.93rem; color: var(--ink-soft); display: grid; gap: 3px; }
-.period-controls input[type="number"] {
+.period-controls input[type="text"] {
   font: inherit;
   width: 6.5em;
   padding: 5px 9px;

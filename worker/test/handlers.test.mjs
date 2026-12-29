@@ -1136,3 +1136,26 @@ test('حارس الخطة: تغيير يوم مسجل يكتب القيمة ال
   assert.equal(normalizeStatus({ toString: () => 'present' }), null);
   assert.equal(normalizeStatus('present'), 'present');
 });
+
+test('حارس الخطة: missing/future وتاريخ قبل البداية مرفوضون بلا كتابة', async () => {
+  // طفرة 15:26: قبول status:'missing' في API عدّى خضراء وكتب في القاعدة،
+  // وتدريب 15:26: تاريخ 1026 سمّم السلاسل. الرفض في طبقة الكتابة نفسها.
+  const fake = fakeDb();
+  const envRec = { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', DB: fake.DB };
+  const post = (body) => worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a' },
+    body: JSON.stringify(body),
+  }), envRec);
+  for (const status of ['missing', 'future']) {
+    const res = await post({ date: '2026-12-28', participantId: 1, status });
+    assert.equal(res.status, 400, `status ${status} اتقبل في API`);
+  }
+  const early = await post({ date: '1026-12-29', participantId: 1, status: 'present' });
+  assert.equal(early.status, 400, 'تاريخ قبل بداية المبادرة اتقبل');
+  assert.deepEqual(fake.writes, [], 'حصلت كتابة رغم الرفض');
+  const { recordStatus } = await import('../src/bot.js');
+  assert.equal(await recordStatus(envRec, { date: '2026-12-28', participantId: 1, status: 'missing' }), false);
+  assert.equal(await recordStatus(envRec, { date: '2026-12-21', participantId: 1, status: 'present' }), false);
+  assert.deepEqual(fake.writes, [], 'recordStatus كتب رغم الحارس');
+});

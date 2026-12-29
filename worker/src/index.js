@@ -21,6 +21,7 @@ import {
   cairoNowParts,
   getBoardData,
   handleUpdate,
+  INITIATIVE_START,
   isValidDateString,
   recordStatus,
 } from './bot.js';
@@ -104,6 +105,9 @@ async function handleRecord(request, env) {
   }
   if (date > cairoNowParts().date) {
     return json(request, env, { error: 'ما ينفعش تسجيل يوم لسه جاي.' }, 400);
+  }
+  if (date < INITIATIVE_START) {
+    return json(request, env, { error: 'التاريخ قبل بداية المبادرة (22/12).' }, 400);
   }
   if (!Number.isInteger(participantId) || participantId <= 0) {
     return json(request, env, { error: 'participantId لازم يكون رقمًا صحيحًا.' }, 400);
