@@ -568,3 +568,26 @@ test('حارس الخطة: فشل Telegram بـok:false وعدد الكل حاض
   assert.equal(preflight.headers.get('access-control-max-age'), '86400',
     'قيمة Max-Age اتغيرت من غير قرار مسجل (مهمة إلغاء الأصل في السجل)');
 });
+
+test('حارس الخطة: Bearer بلا مسافة مرفوض وخطأ webhook الداخلي يرد 200', async () => {
+  // \s+ لـ\s* في regex المصادقة كان بيعدي: Bearer<token> بلا مسافة
+  // يبقى صيغة مقبولة بره العقد (طفرة 05:56)
+  for (const authorization of ['Bearer admin-secret', 'Beareradmin-secret', 'Bearer']) {
+    const res = await worker.fetch(new Request('https://x.test/api/record', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization },
+      body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+    }), { ...env, DB: fakeDb().DB });
+    assert.equal(res.status, authorization === 'Bearer admin-secret' ? 200 : 401,
+      `صيغة Authorization بره العقد عدّت أو الصحيحة اترفضت: ${authorization}`);
+  }
+  // رد 500 على خطأ داخلي بعد تحقق سر webhook كان بيعدي: Telegram
+  // يعيد إرسال التحديث فتتكرر معالجة/رسائل البوت (طفرة 05:56)
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
+    body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: 999 }, from: { id: 999 }, text: '/start' } }),
+  }), { ...env, DB: { prepare() { throw new Error('db down'); } } });
+  assert.equal(hook.status, 200, 'خطأ webhook الداخلي رجّع غير 200 فـTelegram هيعيد الإرسال');
+  assert.equal(await hook.text(), 'ok');
+});

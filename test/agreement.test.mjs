@@ -297,7 +297,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 63, `عدد الاختبارات نقص: ${count} < 63`);
+  assert.ok(count >= 65, `عدد الاختبارات نقص: ${count} < 65`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -556,4 +556,18 @@ test('حارس الخطة: تقريب clamp ووضع عرض manifest', () => {
   assert.deepEqual([...sandbox.r], [3, 2, 90, 0], 'تقريب أو حدود clamp اتغيرت');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.equal(manifest.display, 'standalone', 'وضع عرض PWA مش standalone');
+});
+
+test('حارس الخطة: سجل المهام رتيب ومرآة قواعد الحارس متعقبة وكاملة', () => {
+  // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
+  // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
+  const ids = tasks.tasks.map((task) => task.id);
+  assert.ok(tasks.tasks.length >= 176, `عدد المهام نقص: ${tasks.tasks.length} < 176`);
+  assert.ok(Math.max(...ids) >= 176, 'أعلى رقم مهمة نقص عن 176: السجل انكمش');
+  // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
+  // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 76 قاعدة متسلسلة
+  const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
+  const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
+  assert.ok(rules.length >= 76, `قواعد مرآة الحارس نقصت: ${rules.length} < 76`);
+  assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
