@@ -358,3 +358,24 @@ test('حارس الخطة: ربط معالجات الواجهة وافتراضي
   assert.match(wranglerToml, /database_id = "adf55a6d-a47f-4b5d-93bc-850f9d8c0c2f"/,
     'database_id اتغيّر: ده حدث مراجعة صريح مش تعديل سطر');
 });
+
+test('حارس الخطة: حارس المستقبل وتنضيف كاش SW وصلاحية نشر Pages وتفرد أسماء الاختبارات', () => {
+  // قلب > لـ< في حارس المستقبل كان بيعدّي: تسجيل المستقبل يمر وتصحيح
+  // الأيام الفاتت يتمنع (طفرة 01:56)
+  assert.match(appJs, /entries\.some\(\(e\) => e\.date > state\.today\)/,
+    'حارس تسجيل المستقبل في recordMany اتقلب أو اتشال');
+  // قلب فلتر activate كان بيمسح الكاش الجديد ويحتفظ بالقديم (طفرة 01:56)
+  assert.match(serviceWorker, /keys\.filter\(\(k\) => k !== CACHE\)/,
+    'فلتر تنضيف كاشات SW اتقلب: هيمسح الحالي ويحتفظ بالقديم');
+  // الفحص القديم كان يمنع pages: write في job الاختبار بس؛ قلبها read في
+  // job النشر كان بيعدّي والنشر يفشل بصلاحيات (طفرة 01:56)
+  const deployJob = pagesWorkflow.slice(pagesWorkflow.indexOf('\n  deploy:'));
+  assert.match(deployJob, /permissions:\s*\n\s+contents: read\s*\n\s+pages: write/,
+    'job النشر فقد pages: write فالنشر هيفشل رغم خضرة الاختبارات');
+  // تكرار اسم اختبار دليل في ملف أسبق يخفي تفريغ الأصل لأن البحث بأول
+  // ظهور (تدريب ذاتي 01:56): هوية الدليل لازم تكون فريدة
+  const names = [...allTestSources.matchAll(/^test\('([^']+)'/gm)].map((m) => m[1]);
+  assert.ok(names.length >= 39, `عدد أسماء الاختبارات نقص: ${names.length}`);
+  assert.equal(new Set(names).size, names.length,
+    `أسماء اختبارات مكررة: ${names.filter((n, i) => names.indexOf(n) !== i).join('، ')}`);
+});

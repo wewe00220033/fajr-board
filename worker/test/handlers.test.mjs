@@ -155,3 +155,57 @@ test('حارس الخطة: صيغة التاريخ صارمة YYYY-MM-DD وتا�
     assert.equal(isValidDateString(bad), false, `اتقبل تاريخ غلط: ${bad}`);
   }
 });
+
+test('حارس الخطة: الكل حاضر في البوت يكتب حاضر وCORS للأصل المسموح بس', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envAll = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  // قلب present لـabsent في recordAllPresent كان بيعدّي: ضغطة «الكل حاضر»
+  // تسجّل الكل غائب وتصفّر السلاسل (طفرة 01:56)
+  const pressed = await handleUpdate(
+    {
+      callback_query: {
+        id: 'cb-all',
+        from: { id: 999 },
+        data: 'all:2026-12-28',
+        message: { message_id: 6, chat: { id: 999 } },
+      },
+    },
+    envAll,
+    fetchFn,
+  );
+  assert.equal(pressed.handled, true);
+  assert.equal(fake.records['2026-12-28'][1], 'present', 'الكل حاضر كتب غير حاضر');
+
+  // قلب مقارنة Origin كان بيعدّي: الموقع الحقيقي يتحظر والغريب ياخد
+  // هيدرز CORS (طفرة 01:56)؛ لا اختبار كان بيبعت Origin أصلًا
+  const corsEnv = {
+    VIEW_TOKEN: 'v-test',
+    ADMIN_TOKEN: 'a-test',
+    ALLOWED_ORIGIN: 'https://wewe00220033.github.io',
+    DB: fakeDb().DB,
+  };
+  const allowedRes = await worker.fetch(
+    new Request('https://x.test/api/board?view=v-test', {
+      headers: { Origin: 'https://wewe00220033.github.io' },
+    }),
+    corsEnv,
+  );
+  assert.equal(allowedRes.status, 200);
+  assert.equal(
+    allowedRes.headers.get('access-control-allow-origin'),
+    'https://wewe00220033.github.io',
+  );
+  const foreignRes = await worker.fetch(
+    new Request('https://x.test/api/board?view=v-test', {
+      headers: { Origin: 'https://evil.example' },
+    }),
+    corsEnv,
+  );
+  assert.equal(foreignRes.headers.get('access-control-allow-origin'), null,
+    'أصل غريب خد هيدرز CORS');
+});
