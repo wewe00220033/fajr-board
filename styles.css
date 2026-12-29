@@ -20,6 +20,7 @@
   --missing-bg: #f5c518;        /* ناقص: نص غامق على أصفر ؟ */
   --missing-fg: #1a1a1a;
   --standing-bg: #1e40af;       /* واقف هنا: أزرق ◎ */
+  --standing-line: #1e40af;     /* حد الصف المختار */
   --standing-fg: #ffffff;
   --today-bg: #be185d;          /* النهاردة: بينك ☀ */
   --today-fg: #ffffff;
@@ -42,6 +43,7 @@ html[data-theme="dark"] {
   --rule-light: #3a3d44;
   --rule-faint: #26292f;
   --today-row: #3a1226;
+  --standing-line: #60a5fa; /* حد الصف المختار في الغامق: الأزرق الغامق كان 2.08:1 (مراجعة 19:54) */
   --provisional-bg: #14161a;
   --provisional-fg: #4ade80;
 }
@@ -351,11 +353,11 @@ tr.row-today th, tr.row-today td.date-status { background: var(--today-row); }
 tr.row-today th { border-inline-start: 6px solid var(--today-bg); }
 tr.row-selected th,
 tr.row-selected td {
-  border-top: 4px solid var(--standing-bg);
-  border-bottom: 4px solid var(--standing-bg);
+  border-top: 4px solid var(--standing-line);
+  border-bottom: 4px solid var(--standing-line);
 }
-tr.row-selected th { border-inline-start: 4px solid var(--standing-bg); }
-tr.row-selected td:last-child { border-inline-end: 4px solid var(--standing-bg); }
+tr.row-selected th { border-inline-start: 4px solid var(--standing-line); }
+tr.row-selected td:last-child { border-inline-end: 4px solid var(--standing-line); }
 /* النهاردة + واقف هنا: شريط النهاردة البينك ما يضيعش تحت الأزرق (مراجعة 13:26) */
 tr.row-today.row-selected th { border-inline-start: 6px solid var(--today-bg); }
 

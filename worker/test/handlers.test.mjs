@@ -1334,3 +1334,32 @@ test('حارس الخطة: /adduser يرفض رقم تيليجرام 16 خانة
   assert.ok(sent.some((m) => String(m.text ?? '').includes('الصيغة')),
     'رفض الرقم الطويل بلا رسالة صيغة واضحة');
 });
+
+test('حارس الخطة: رقم البوت مالكًا مرفوض وأمر بوت آخر وتاريخ بلاحقة بلا كتابة', async () => {
+  // مراجعة/تدريب 19:54: OWNER_TELEGRAM_ID = رقم البوت كان مالكًا ومستقبل
+  // تذكير، و/adduser@OtherBot كان يمنح admin، وrecordStatus يقبل تاريخًا بلاحقة.
+  const { getBotUser, recordStatus, handleUpdate } = await import('../src/bot.js');
+  const { reminderRecipients } = await import('../src/reminders.js');
+  const fake = fakeDb();
+  const botEnv = { OWNER_TELEGRAM_ID: '777000', BOT_TOKEN: '777000:x', DB: fake.DB };
+  assert.equal(await getBotUser(botEnv, 777000), null, 'البوت نفسه بقى مالكًا');
+  assert.deepEqual(await reminderRecipients(botEnv), [], 'التذكير يروح للبوت نفسه');
+  assert.equal(await recordStatus({ DB: fake.DB },
+    { date: '2026-12-28x', participantId: 1, status: 'present', updatedBy: 'test' }), false,
+    'تاريخ بلاحقة اتقبل في طبقة الكتابة');
+  assert.equal(fake.writes.length, 0, 'تاريخ فاسد كتب سجلًا');
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: '/adduser@OtherBot 123456789 اختبار admin' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '777000:x', DB: fake.DB }, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, 0,
+    'أمر موجه لبوت آخر منح صلاحية هنا');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('بوت تاني')),
+    'رفض أمر البوت الآخر بلا رسالة واضحة');
+});

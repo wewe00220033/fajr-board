@@ -118,6 +118,7 @@ export async function getBoardData(env) {
 export async function recordStatus(env, { date, participantId, status, updatedBy }) {
   // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
+  if (!isValidDateString(date)) return false; // تاريخ بلاحقة كان يتكتب من أي باب مستقبلي (مراجعة 19:54)
   if (date > cairoNowParts().date) return false;
   if (date < INITIATIVE_START) return false;
   // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
@@ -202,6 +203,10 @@ function boardUrlButton(env) {
  * المالك من env دايمًا owner بكامل الصلاحيات حتى لو مالوش صف في الجدول.
  */
 export async function getBotUser(env, telegramId) {
+  // رقم البوت نفسه في OWNER_TELEGRAM_ID بالغلط كان يبقى مالكًا ويقفل
+  // المالك الحقيقي (مراجعة 19:54): البوت مش شخص أبدًا.
+  const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
+  if (botId > 0 && Number(telegramId) === botId) return null;
   const ownerId = Number(env.OWNER_TELEGRAM_ID);
   if (Number.isFinite(ownerId) && ownerId > 0 && Number(telegramId) === ownerId) {
     return {
@@ -295,7 +300,7 @@ async function boardText(env, user) {
     }
     lines.push(line);
   }
-  lines.push('', complete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.');
+  lines.push('', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : complete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.');
   if (!settings.showStreaks && isOwner(user)) {
     lines.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
   }
@@ -319,7 +324,7 @@ async function recordScreen(env, date) {
   }
   const { complete, missingIds } = dayCompleteness(participants, records[date]);
   const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => p.name);
-  lines.push('', complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingNames.join('، ')}`);
+  lines.push('', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingNames.join('، ')}`);
   rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: lines.join('\n'), replyMarkup: inline(rows) };
@@ -362,7 +367,7 @@ async function userDetailScreen(env, telegramId) {
     `الرقم: ${u.telegram_id}`,
     `الدور: ${ROLE_AR[u.role]}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
-    `يقدر يسجّل: ${u.can_edit ? 'أيوه' : 'لأ'}`,
+    `يقدر يسجّل: ${canEdit(u) ? 'أيوه' : 'لأ'}${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
     `الحالة: ${u.active ? 'نشط' : 'معطّل'}`,
   ].join('\n');
 
@@ -375,10 +380,10 @@ async function userDetailScreen(env, telegramId) {
       ),
     ]);
   }
-  rows.push([
-    btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}`),
-    btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}`),
-  ]);
+  const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}`)];
+  // زر تسجيل لمشاهد كان يقلب علمًا كامنًا ويعرض صلاحية وهمية (تدريب 19:54)
+  if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}`));
+  rows.push(permRow);
   rows.push([
     btn(u.active ? '🚫 تعطيل' : '✅ تفعيل', `uactive:${u.telegram_id}`),
     btn('🗑️ حذف', `udel:${u.telegram_id}`),
@@ -435,7 +440,10 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
 
 async function parseAddUser(env, text) {
   // /adduser 123456789 الاسم بالكامل admin|viewer   (الدور اختياري، الافتراضي viewer)
-  const body = text.replace(/^\/adduser(@\w+)?\s*/i, '').trim();
+  // أمر موجه لبوت آخر (/adduser@OtherBot) كان يتنفذ هنا ويمنح admin
+  // (تدريب 19:54): البوت خاص، فأي لاحقة @ مرفوضة في أمر منح الصلاحية.
+  if (/^\/adduser@/i.test(text)) return 'wrong-bot';
+  const body = text.replace(/^\/adduser\s*/i, '').trim();
   // حد أعلى 15 خانة: أطول من كده Number بيقرّب صامتًا لرقم شخص آخر
   // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
   const match = body.match(/^(\d{5,15})\s+(.+)$/s);
@@ -580,7 +588,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'bad-date' };
         }
         const count = await recordAllPresent(env, date, `telegram:${fromId}`);
-        await answerCallback(`اتسجل الكل حاضر (${count}) ✅`);
+        await answerCallback(count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'vis'].includes(action)) {
@@ -628,7 +636,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
               .run();
           } else if (action === 'uedit') {
             await env.DB.prepare(
-              'UPDATE telegram_users SET can_edit = 1 - can_edit WHERE telegram_id = ?',
+              "UPDATE telegram_users SET can_edit = 1 - can_edit WHERE telegram_id = ? AND role = 'admin'", 
             )
               .bind(targetId)
               .run();
@@ -697,7 +705,9 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         return { handled: true, reason: 'owner-only' };
       }
       const added = await parseAddUser(env, text);
-      if (added === 'bot-self') {
+      if (added === 'wrong-bot') {
+        await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn);
+      } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
       } else if (!added) {
         await sendMessage(

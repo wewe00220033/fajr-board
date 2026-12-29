@@ -90,7 +90,8 @@ function reminderMarkup(env, date) {
 export async function reminderRecipients(env) {
   const ids = new Set();
   const ownerId = Number(env.OWNER_TELEGRAM_ID);
-  if (Number.isFinite(ownerId) && ownerId > 0) ids.add(ownerId);
+  const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
+  if (Number.isFinite(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const { results } = await env.DB.prepare(
     `SELECT telegram_id FROM telegram_users
       WHERE active = 1 AND can_edit = 1 AND role IN ('owner', 'admin')`,

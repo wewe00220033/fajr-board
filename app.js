@@ -235,7 +235,15 @@ async function fetchBoardData() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    let res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    // تدوير VIEW_TOKEN قبل تحديث config.js كان يقفل المالك في التجريبي رغم
+    // إن الخادم يقبل توكن المشرف للوحة والواجهة ما كانتش تبعته (تدريب 19:54).
+    if (res.status === 401 && adminToken()) {
+      res = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + adminToken() },
+      });
+    }
     if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
     return normalizeBoard(await res.json());
   } finally {
@@ -761,7 +769,13 @@ function wireEvents() {
         .replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
       // إدخال غير رقمي (14a/abc/1e2) يبقي القيمة السابقة ولا يتحول لصفر
       // محفوظ صامتًا (مراجعة 15:26)؛ الصفر الصريح وحده صفر.
-      if (v === '' || !/^[0-9]+$/.test(v)) return prev;
+      if (v === '' || !/^[0-9]+$/.test(v)) {
+        showMessage('المدة لازم رقم صحيح — فضلت على ' + prev + ' يوم.', 'error');
+        return prev;
+      }
+      if (Number(v) > max) {
+        showMessage('أقصى مدة هنا ' + max + ' يوم — اتطبق الحد الأقصى.', 'error');
+      }
       return clamp(Number(v), 0, max);
     };
     state.period = {

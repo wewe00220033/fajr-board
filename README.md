@@ -89,7 +89,7 @@ fajr-board/
 ```bash
 cd fajr-board
 cp config.example.js config.js   # ثم املأ القيم — أو اتركها للمعاينة فقط
-python3 -m http.server 8000
+python3 -m http.server 8000 --bind 127.0.0.1   # لازم الربط المحلي: من غيره أي جهاز على الشبكة يقدر يطلب .secrets.local وconfig.js من جذر الريبو
 ```
 
 ثم افتح `http://localhost:8000` في المتصفح.
