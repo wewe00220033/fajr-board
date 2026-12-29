@@ -791,3 +791,13 @@ test('حارس الخطة: serverDate بتوقيت القاهرة مش UTC بع�
     t.mock.timers.reset();
   }
 });
+
+test('حارس الخطة: رد CORS المسموح يحمل Vary Origin', async () => {
+  // طفرة 09:56: حذف Vary عدّى 105/105؛ الرد يختلف حسب Origin فلازم
+  // الكاش الوسيط يعرف إنه ما يشاركش رد أصل مسموح مع أصل تاني.
+  const res = await worker.fetch(new Request('https://x.test/api/board', {
+    headers: { Origin: 'https://example.test' },
+  }), { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', ALLOWED_ORIGIN: 'https://example.test' });
+  assert.equal(res.headers.get('access-control-allow-origin'), 'https://example.test');
+  assert.equal(res.headers.get('vary'), 'Origin', 'Vary: Origin غائب من رد CORS');
+});

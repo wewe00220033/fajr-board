@@ -298,7 +298,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 105, `عدد الاختبارات نقص: ${count} < 105`);
+  assert.ok(count >= 109, `عدد الاختبارات نقص: ${count} < 109`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -563,13 +563,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 276, `عدد المهام نقص: ${tasks.tasks.length} < 276`);
-  assert.ok(Math.max(...ids) >= 276, 'أعلى رقم مهمة نقص عن 276: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 293, `عدد المهام نقص: ${tasks.tasks.length} < 293`);
+  assert.ok(Math.max(...ids) >= 293, 'أعلى رقم مهمة نقص عن 293: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 113, `قواعد مرآة الحارس نقصت: ${rules.length} < 113`);
+  assert.ok(rules.length >= 118, `قواعد مرآة الحارس نقصت: ${rules.length} < 118`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -943,4 +943,13 @@ test('حارس الخطة: تباين نص وضع المشرف مفعّل في �
     `تباين admin-state.on في الغامق ${contrastRatio(darkAdmin[1], darkPaper).toFixed(2)} < 4.5`);
   assert.ok(contrastRatio(cssVariable('present-bg'), cssVariable('paper')) >= 4.5,
     'تباين admin-state.on في الفاتح أقل من 4.5');
+});
+
+test('حارس الخطة: نطاق manifest محصور في مجلد اللوحة', () => {
+  // طفرة 09:56: scope من "./" إلى "/" عدّى 105/105؛ نطاق PWA كان
+  // هيطلع بره /fajr-board/ لأصل GitHub Pages كله.
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.scope, './', 'scope الـmanifest مش محصور في المجلد');
+  assert.equal(manifest.start_url, './', 'start_url الـmanifest مش نسبي');
+  assert.equal(manifest.id, './', 'id الـmanifest مش نسبي');
 });

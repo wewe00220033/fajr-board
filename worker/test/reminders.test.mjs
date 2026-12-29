@@ -307,3 +307,29 @@ test('حارس الخطة: نص كل زر تذكير مقترن بفعله مش 
   assert.equal(byText.get('✍️ تسجيل واحد واحد'), 'rec:2026-12-29',
     'زر التسجيل واحد واحد مش مربوط بفعل rec');
 });
+
+test('حارس الخطة: زر فتح اللوحة في التذكير يظهر بس لما BOARD_URL مضبوط', async () => {
+  // طفرة 09:56: عكس شرط BOARD_URL عدّى 105/105؛ الزر كان هيختفي
+  // لما الرابط مضبوط ويظهر بـurl فاضي لما مش مضبوط.
+  const send = async (extra) => {
+    const { DB } = reminderDb([]);
+    const sent = [];
+    const fetchFn = async (url, init) => {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true, result: {} }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const result = await runReminders(
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB, ...extra },
+      new Date('2026-12-29T09:00:00Z'), fetchFn);
+    assert.equal(result.sent, true);
+    return (sent[0]?.reply_markup?.inline_keyboard ?? []).flat();
+  };
+  const withUrl = await send({ BOARD_URL: 'https://example.test/board/' });
+  assert.ok(withUrl.some((b) => b.url === 'https://example.test/board/'),
+    'زر اللوحة غائب رغم ضبط BOARD_URL');
+  const withoutUrl = await send({});
+  assert.ok(!withoutUrl.some((b) => 'url' in b),
+    'زر برابط ظهر من غير BOARD_URL');
+});
