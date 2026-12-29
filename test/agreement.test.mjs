@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 185, `عدد الاختبارات نقص: ${count} < 185`);
+  assert.ok(count >= 187, `عدد الاختبارات نقص: ${count} < 187`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -572,13 +572,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 487, `عدد المهام نقص: ${tasks.tasks.length} < 487`);
-  assert.ok(Math.max(...ids) >= 487, 'أعلى رقم مهمة نقص عن 487: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 489, `عدد المهام نقص: ${tasks.tasks.length} < 489`);
+  assert.ok(Math.max(...ids) >= 489, 'أعلى رقم مهمة نقص عن 489: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 239, `قواعد مرآة الحارس نقصت: ${rules.length} < 239`);
+  assert.ok(rules.length >= 244, `قواعد مرآة الحارس نقصت: ${rules.length} < 244`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1448,7 +1448,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console,
     URL,
     caches: {
-      keys: async () => ['fajr-board-v29', 'fajr-board-v30', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
+      keys: async () => ['fajr-board-v30', 'fajr-board-v31', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
       open: async () => ({ addAll: async (assets) => { precached = assets; } }),
       match: async () => undefined,
@@ -1466,12 +1466,12 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=30', 'app.js?v=30',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=31', 'app.js?v=31',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
-  assert.deepEqual(deleted, ['fajr-board-v29'],
+  assert.deepEqual(deleted, ['fajr-board-v30'],
     'تنظيف الكاش حذف كاش بره بادئة المشروع أو ساب نسخة قديمة منا');
 });
 
@@ -1730,7 +1730,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=30']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=31']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1750,7 +1750,7 @@ test('حارس الخطة: تسلسل التحديث وapiBase وتنظيف view
   // أوفلاين/اشتراك سلاسل غير موجودين.
   const refreshFn = section(appJs, 'async function refresh(manual)', 'async function init()');
   assert.match(refreshFn, /const seq = \+\+state\.refreshSeq/, 'التحديث بلا رقم تسلسل');
-  assert.equal((refreshFn.match(/seq !== state\.refreshSeq/g) ?? []).length, 2,
+  assert.equal((refreshFn.match(/seq !== state\.refreshSeq/g) ?? []).length, 3,
     'فرع تحديث يطبق ردًا قديمًا متأخرًا');
   assert.match(appJs, /u\.search \|\| u\.hash \|\| u\.username/, 'apiBase بلا رفض query/fragment');
   assert.match(appJs, /إعداد apiBase غلط/, 'خطأ apiBase لا يسمي الإعداد');
@@ -1829,7 +1829,7 @@ test('حارس الخطة: بداية ثابتة في الاتجاهين و#view
   );
   assert.equal(run('api', ['2026-12-01', '2026-12-22']), '2026-12-22',
     'سجل قبل البداية جرّ بداية الجدول للوراء');
-  assert.match(appJs, /\(\?:\^#\|\[#&;\]\)view/, '#view= في الـfragment لا يُنظَّف');
+  assert.match(appJs, /view=\[\^&;\]\*/, '#view= في الـfragment لا يُنظَّف');
   assert.match(serviceWorker, /setTimeout\(\(\) => hangGuard\.abort\(\), 12000\)/,
     'سقف تعليق شبكة SW عند غياب النسخة الدقيقة غائب أو اتغير');
   assert.doesNotMatch(appJs, /السلاسل 18 و16 و16/,
@@ -1838,4 +1838,28 @@ test('حارس الخطة: بداية ثابتة في الاتجاهين و#view
     'زر الكل حاضر لا يُعطَّل عند اكتمال اليوم');
   assert.match(appJs, /\$\('clearDayBtn'\)\.disabled = state\.participants\.every/,
     'زر مسح اليوم لا يُعطَّل عند فراغ اليوم');
+});
+
+test('حارس الخطة: بديل اللوحة بلا view مكسور وفشل قديم لا يدهس وstatusOn بملكية صريحة وstreakAt يقف عند البداية وبوابة محارف اتجاه المصدر', () => {
+  // مراجعة 22:56: البديل أعاد إرسال ?view= المحجوب نفسه، وcatch التحديث
+  // بلا حارس تسلسل، وstatusOn قرأ خاصية موروثة، وstreakAt عدّ ما قبل
+  // البداية فوق الأساس، و#foo=view= أفلت من التنظيف.
+  assert.match(appJs, /fetch\(state\.apiBase \+ '\/api\/board', \{/,
+    'بديل توكن المشرف يعيد إرسال ?view= المكسور');
+  assert.match(appJs, /if \(seq !== state\.refreshSeq\) return; \/\/ فشل قديم/,
+    'فشل تحديث قديم يدهس رسالة نجاح أحدث');
+  assert.match(appJs, /hasOwnProperty\.call\(day, participantId\)/,
+    'statusOn يقرأ خاصية موروثة لمعرّف مثل toString');
+  assert.match(appJs, /while \(statusOn\(cursor, p\.id\) === 'present' && \(!ks \|\| cursor >= ks\)\)/,
+    'streakAt يعدّ سجلات ما قبل البداية فوق الأساس');
+  assert.match(appJs, /\[\^#&;\]\*view=/, '#foo=view=TOKEN يفلت من تنظيف العنوان');
+  // بحث 22:56 بدليل Unicode (UTS #55): محرف اتجاه حرفي في الكود المصدري
+  // يجعل ما يراه المراجع غير ما ينفذه المفسّر (Trojan Source)؛ العزل
+  // الشرعي يُكتب هروبًا مرئيًا. صفر حاليًا في الملفات المتعقبة.
+  const bidi = /[\u202A-\u202E\u2066-\u2069\u2028\u2029]/;
+  for (const [name, src] of [['app.js', appJs], ['sw.js', serviceWorker],
+    ['index.html', indexHtml], ['styles.css', stylesCss],
+    ['worker/src/bot.js', botJs], ['worker/src/index.js', workerIndex]]) {
+    assert.ok(!bidi.test(src), `محرف اتجاه حرفي خفي في ${name}`);
+  }
 });

@@ -1315,7 +1315,11 @@ test('حارس الخطة: توكن مزاح +128 لكل حرف مرفوض وت�
     headers: { 'content-type': 'application/json', authorization: 'Bearer same-secret' },
     body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
   }), same);
-  assert.equal(blocked.status, 503, 'تساوي التوكنين ما قفلش التسجيل');
+  // الرد يطابق رفض توكن غلط حرفيًا: 503 الصريحة كانت عرّافًا قبل
+  // المصادقة يؤكد أن التوكن المنشور هو توكن التسجيل (تدريب 22:56).
+  assert.equal(blocked.status, 401, 'تساوي التوكنين ما قفلش التسجيل أو كشف نفسه');
+  assert.equal((await blocked.json()).error, 'غير مصرح بالتسجيل.',
+    'رسالة تساوي التوكنين تفرّق عن رفض التوكن الغلط');
   assert.equal(fake.writes.length, 0, 'تساوي التوكنين كتب تسجيلًا');
 });
 
@@ -1558,4 +1562,37 @@ test('حارس الخطة: /adduser يرفض رقم موبايل ويقبل ال
   const rlm = fake.writes.filter((w) => w.sql.includes('telegram_users')).at(-1);
   assert.deepEqual(rlm.args.slice(0, 3), [555011, 'سليم', 'viewer'],
     'أمر بعد علامة اتجاه غير مرئية ما اتنفذش');
+});
+
+test('حارس الخطة: adduser يرفض موبايل دولي ومجموعات ويقبل مؤنث الدور ولاحقة البوت نفسه ومحارف داخل الأمر', async () => {
+  // تدريب ومراجعة 22:56 منفذان: 20... منح admin كامنًا، وRLM لاحقة بعد
+  // الدور أسقطت admin، و«مشرفة» ابتُلعت في الاسم، ورقم بمجموعات منح
+  // المجموعة الأولى، و/add\u200Buser صمت، و@اسم البوت الصحيح رُفض.
+  const { handleUpdate } = await import('../src/bot.js');
+  const run = async (text, extra = {}) => {
+    const fake = fakeDb(); const sent = [];
+    const fetchFn = async (url, opts) => {
+      sent.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ ok: true, result: {} }),
+        { headers: { 'content-type': 'application/json' } });
+    };
+    await handleUpdate(
+      { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB, ...extra }, fetchFn);
+    return { writes: fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')), sent };
+  };
+  for (const bad of ['/adduser 201012345678 أحمد admin', '/adduser 12345 67890 أحمد admin']) {
+    const r = await run(bad);
+    assert.equal(r.writes.length, 0, `صيغة هاتف/مجموعات كتبت مستخدمًا: ${bad}`);
+  }
+  const fem = await run('/adduser 123456789 كارما مشرفة\u200F');
+  assert.equal(fem.writes.length, 1, 'دور مؤنث مع RLM لاحقة لم يُكتب');
+  assert.deepEqual(fem.writes[0].args.slice(1, 3), ['كارما', 'admin'],
+    'مشرفة ابتُلعت في الاسم أو RLM اللاحقة أسقطت الدور');
+  const own = await run('/adduser@FajrBot 123456780 سليم admin', { BOT_USERNAME: 'fajrbot' });
+  assert.equal(own.writes.length, 1, 'لاحقة اسم البوت نفسه رُفضت');
+  const other = await run('/adduser@OtherBot 123456781 سليم admin', { BOT_USERNAME: 'fajrbot' });
+  assert.equal(other.writes.length, 0, 'أمر موجه لبوت آخر نُفذ');
+  const zwsp = await run('/add\u200Buser 123456782 حسين viewer');
+  assert.equal(zwsp.writes.length, 1, 'محرف غير مرئي داخل اسم الأمر أسكته');
 });

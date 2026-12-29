@@ -92,7 +92,11 @@ async function handleRecord(request, env) {
   // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
   // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
   if (env.ADMIN_TOKEN && env.VIEW_TOKEN && safeEqual(env.ADMIN_TOKEN, env.VIEW_TOKEN)) {
-    return json(request, env, { error: 'إعداد التوكنات غلط: توكن المشاهدة هو نفسه توكن المشرف.' }, 503);
+    // الرد الخارجي لازم يطابق رفض أي توكن غلط حرفيًا: رسالة 503 صريحة
+    // قبل المصادقة كانت عرّافًا يؤكد لأي غريب أن التوكن المنشور هو
+    // توكن التسجيل (تدريب 22:56). التشخيص في السجل الداخلي فقط.
+    console.error('token config error: VIEW_TOKEN equals ADMIN_TOKEN; record blocked');
+    return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
   }
   if (!safeEqual(bearerToken(request), env.ADMIN_TOKEN)) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);

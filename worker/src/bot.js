@@ -445,8 +445,14 @@ async function parseAddUser(env, text) {
   // /adduser 123456789 الاسم بالكامل admin|viewer   (الدور اختياري، الافتراضي viewer)
   // أمر موجه لبوت آخر (/adduser@OtherBot) كان يتنفذ هنا ويمنح admin
   // (تدريب 19:54): البوت خاص، فأي لاحقة @ مرفوضة في أمر منح الصلاحية.
-  if (/^\/adduser@/i.test(text)) return 'wrong-bot';
-  const body = text.replace(/^\/adduser\s*/i, '').trim();
+  // لاحقة @ باسم البوت نفسه صيغة Telegram قياسية (مراجعة 22:56): تُقبل
+  // لو طابقت BOT_USERNAME المعلن، وغيره أو غياب الإعلان رفض كالسابق.
+  const suffix = text.match(/^\/adduser@(\w+)/i);
+  if (suffix && suffix[1].toLowerCase() !== String(env.BOT_USERNAME ?? '').toLowerCase()) return 'wrong-bot';
+  // محارف غير مرئية في أي موضع (لاحقة بعد الدور خصوصًا) كانت تُسقط
+  // admin إلى viewer وتلوّث الاسم (تدريب 22:56): تطبيع النص كله.
+  const body = text.replace(/^\/adduser(@\w+)?\s*/i, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, '').trim();
   // حد أعلى 15 خانة: أطول من كده Number بيقرّب صامتًا لرقم شخص آخر
   // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
   const match = body.match(/^(\d{5,15})\s+(.+)$/s);
@@ -455,6 +461,12 @@ async function parseAddUser(env, text) {
   // الرقمي ويمنح صاحب معرّف مصادف admin وتوكن المشرف (تدريب 22:26):
   // معرّف Telegram لا يبدأ بصفر أبدًا فالصفر البادئ رفض صريح.
   if (match[1].startsWith('0')) return 'leading-zero';
+  // نفس الموبايل بكود الدولة العاري 20... عدّى كمعرّف ومنح admin كامنًا
+  // لصاحب معرّف مصادف (تدريب 22:56): صيغ الهاتف كلها رفض صريح.
+  if (/^20(10|11|12|15)\d{8}$/.test(match[1])) return 'phone-intl';
+  // رقم مكتوب بمجموعات (12345 67890) كان يمنح صاحب المجموعة الأولى
+  // admin والباقي يدخل الاسم (مراجعة 22:56): اسم يبدأ برقم رفض.
+  if (/^\d/.test(match[2].trim())) return 'grouped-id';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -464,9 +476,9 @@ async function parseAddUser(env, text) {
   let role = 'viewer';
   // الدور بالعربي «مشرف/مشاهد» كان يُبتلع في الاسم ويُمنح viewer صامتًا
   // (تدريب 22:26): كلمات دور لغة المستخدم تُقبل صراحة لا تُبتلع.
-  const roleMatch = rest.match(/\s+(admin|viewer|مشرف|مشاهد)$/i);
+  const roleMatch = rest.match(/\s+(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i); // المؤنث/أدمن كان يُبتلع في الاسم (مراجعة 22:56)
   if (roleMatch) {
-    role = { admin: 'admin', 'مشرف': 'admin' }[roleMatch[1].toLowerCase()] ?? 'viewer';
+    role = { admin: 'admin', 'مشرف': 'admin', 'مشرفة': 'admin', 'أدمن': 'admin' }[roleMatch[1].toLowerCase()] ?? 'viewer';
     rest = rest.slice(0, roleMatch.index).trim();
   }
   if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
@@ -516,14 +528,17 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         )
       : Promise.resolve();
 
-  const user = await getBotUser(env, fromId);
-  if (!user) {
-    await answerCallback('البوت خاص، مش مسجل عندنا.');
-    if (!callback) await sendMessage(env, chatId, REFUSAL_TEXT, undefined, fetchFn);
-    return { handled: true, reason: 'refused' };
-  }
-
+  // قراءة المستخدم ورد الرفض داخل try: فشل D1 أو إرسال الرفض كان يخرج
+  // بلا answerCallback ولا رسالة خطأ (مراجعة 22:56).
+  let user;
   try {
+    user = await getBotUser(env, fromId);
+    if (!user) {
+      await answerCallback('البوت خاص، مش مسجل عندنا.');
+      if (!callback) await sendMessage(env, chatId, REFUSAL_TEXT, undefined, fetchFn);
+      return { handled: true, reason: 'refused' };
+    }
+
     if (callback) {
       const data = String(callback.data ?? '');
       const [action, ...args] = data.split(':');
@@ -701,7 +716,10 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     // علامة اتجاه/محرف غير مرئي منسوخ قبل الأمر (RLM من نص عربي) كانت
     // تُسكت التنفيذ ويرد البوت بالقائمة كأن شيئًا لم يحدث (تدريب 22:26).
     const text = String(update.message?.text ?? '')
-      .replace(/^[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]+/, '').trim();
+      .replace(/^[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]+/, '').trim()
+      // محرف غير مرئي داخل اسم الأمر نفسه (/add\u200Buser) كان يُسكته
+      // (مراجعة 22:56): تنظيف رمز الأمر الأول فقط لا الاسم كله.
+      .replace(/^\S+/, (tok) => tok.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, ''));
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
       await sendMessage(
         env,
@@ -733,6 +751,10 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn);
       } else if (added === 'leading-zero') {
         await sendMessage(env, chatId, 'الرقم ده بيبدأ بصفر فده شكله رقم موبايل، مش رقم Telegram — رقم Telegram ما بيبدأش بصفر. هات رقم الشخص من حسابه (يبعتهولك أو يبعت /start هنا بعد ما تضيفه برقمه الصح).', undefined, fetchFn);
+      } else if (added === 'phone-intl') {
+        await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بكود الدولة (20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn);
+      } else if (added === 'grouped-id') {
+        await sendMessage(env, chatId, 'الاسم بيبدأ برقم، فشكل رقم Telegram مكتوب بمجموعات ومسافات — ما اتنفذش عشان ما نمنحش شخصًا غلط. ابعت الرقم كتلة واحدة من غير مسافات.', undefined, fetchFn);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
       } else if (!added) {

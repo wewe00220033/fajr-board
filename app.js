@@ -246,7 +246,9 @@ async function fetchBoardData() {
       const fallback = new AbortController();
       const fallbackTimer = setTimeout(() => fallback.abort(), 12000);
       try {
-        res = await fetch(url, {
+        // البديل بلا ?view= المكسور نفسه: وسيط يحجب البارامتر كان يحجب
+        // البديل أيضًا رغم قبول الخادم Bearer وحده (مراجعة 22:56).
+        res = await fetch(state.apiBase + '/api/board', {
           signal: fallback.signal,
           headers: { Accept: 'application/json', Authorization: 'Bearer ' + adminToken() },
         });
@@ -282,7 +284,9 @@ async function postRecord(date, participantId, status) {
 
 function statusOn(date, participantId) {
   const day = state.records[date];
-  return (day && day[participantId]) || null;
+  // معرّف مثل toString/constructor كان يقرأ خاصية موروثة truthy فيُعلن
+  // اليوم مكتملًا بلا تسجيل (مراجعة 22:56): ملكية صريحة فقط.
+  return (day && Object.prototype.hasOwnProperty.call(day, participantId) && day[participantId]) || null;
 }
 function recordDates() {
   return Object.keys(state.records).filter(isValidKey).sort();
@@ -634,8 +638,10 @@ function renderTable() {
 
 function streakAt(date, p) {
   let run = 0; let cursor = date;
-  while (statusOn(cursor, p.id) === 'present') { run += 1; cursor = addDays(cursor, -1); }
   const ks = knownStart();
+  // سجلات قبل البداية كانت تُعدّ ثم يُضاف الأساس فوقها فتخالف الخلية
+  // بطاقة السلسلة (مراجعة 22:56): العدّ يقف عند البداية كـcomputeStreak.
+  while (statusOn(cursor, p.id) === 'present' && (!ks || cursor >= ks)) { run += 1; cursor = addDays(cursor, -1); }
   if (ks && cursor < ks) return run + (p.baseStreak || 0);
   if (statusOn(cursor, p.id) === 'absent') return run;
   return null; // فجوة ناقصة: ✓ مؤقت من غير رقم نهائي
@@ -945,6 +951,7 @@ async function refresh(manual) {
     renderAll();
     if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
   } catch (err) {
+    if (seq !== state.refreshSeq) return; // فشل قديم لا يدهس نجاح أحدث (مراجعة 22:56)
     /* تحديث فاشل في النص: بنفضل على آخر بيانات حقيقية بدل ما نقلب تجريبي فجأة */
     if (manual) showMessage('التحديث فشل (' + err.message + ') — لسه عارضين آخر نسخة وصلت من الخادم.', 'error');
   }
@@ -964,7 +971,7 @@ async function init() {
       else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
       const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
-    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;])view(?:=|&|;|$)/i.test(location.hash)) {
+    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|&|;|$)/i.test(location.hash)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
       // أو بعد ; كانت تفلت (مراجعة 20:56).
@@ -974,8 +981,9 @@ async function init() {
       }
       clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
       // #view=TOKEN في الـfragment كان يفضل في العنوان والسجل (مراجعة 22:26)
-      clean.hash = clean.hash.replace(/(^#|[#&;])view(?:=[^&;]*)?/gi, (m, p) => (p === '#' ? '#' : ''))
-        .replace(/^#$/, '');
+      // #foo=view=TOKEN كان يفلت لأن view بعد = (مراجعة 22:56)
+      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*view=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
+        .replace(/^#&+/, '#').replace(/^#$/, '');
       history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
     }
   } catch (e) { /* تجاهل */ }
