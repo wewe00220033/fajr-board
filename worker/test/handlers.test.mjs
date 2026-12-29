@@ -44,7 +44,7 @@ test('حارس الخطة: غياب status خطأ مش مسح، وردود API �
 
 // DB وهمية بتلقط الكتابات: شكل الرد وسلوك المعالج بيتثبتوا فعليًا،
 // مش نصوص الزر والمسار بس (طفرتا M2/M3 عدّتا 33/33 قبل كده).
-function fakeDb() {
+function fakeDb({ settingsRows = [] } = {}) {
   const writes = [];
   const records = {};
   const prepare = (sql) => ({
@@ -53,7 +53,7 @@ function fakeDb() {
       return this;
     },
     async all() {
-      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('FROM settings')) return { results: settingsRows };
       if (sql.includes('FROM records')) {
         return {
           results: Object.entries(records).flatMap(([date, byPid]) =>
@@ -66,7 +66,19 @@ function fakeDb() {
         };
       }
       if (sql.includes('FROM participants')) {
-        return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+        // صفوف غير مرتبة وقيم base_streak مختلفة بوضوح عن sort: الـfake
+        // بيطبّق اتجاه ORDER BY المقروء من SQL فعليًا، فعكس الترتيب أو
+        // تمرير sort مكان base_streak يبان (طفرتا 03:56)
+        const rows = [
+          { id: 3, name: 'كارما', base_streak: 9, sort: 3 },
+          { id: 1, name: 'سليم', base_streak: 17, sort: 1 },
+          { id: 2, name: 'أحمد', base_streak: 15, sort: 2 },
+        ];
+        if (sql.includes('ORDER BY')) {
+          const dir = /ORDER BY sort DESC/.test(sql) ? -1 : 1;
+          rows.sort((a, b) => dir * (a.sort - b.sort || a.id - b.id));
+        }
+        return { results: rows };
       }
       return { results: [] };
     },
@@ -83,6 +95,10 @@ function fakeDb() {
         if (this.args?.[0] === 555) {
           return { telegram_id: 555, display_name: 'مشاهد', role: 'viewer', can_view: 1, can_edit: 1, active: 1 };
         }
+        // مشاهد بلا صلاحية مشاهدة أصلًا: canView لازم ترفضه (طفرة 03:56)
+        if (this.args?.[0] === 666) {
+          return { telegram_id: 666, display_name: 'محجوب', role: 'viewer', can_view: 0, can_edit: 0, active: 1 };
+        }
         // admin غير مالك: إدارة المستخدمين/الرؤية للمالك بس (طفرة 03:26)
         if (this.args?.[0] === 777) {
           return { telegram_id: 777, display_name: 'مشرف', role: 'admin', can_view: 1, can_edit: 1, active: 1 };
@@ -95,7 +111,12 @@ function fakeDb() {
       writes.push({ sql, args: this.args });
       if (sql.startsWith('INSERT INTO records')) {
         const [date, pid, status] = this.args;
-        (records[date] ??= {})[pid] = status;
+        // الـfake بيحترم DO NOTHING لو موجودة: تغيير يوم مسجل لازم
+        // يعدّي فعليًا مش يتجاهل بصمت (طفرة 03:56)
+        const exists = records[date]?.[pid] !== undefined;
+        if (!(exists && sql.includes('DO NOTHING'))) {
+          (records[date] ??= {})[pid] = status;
+        }
       }
       if (sql.startsWith('DELETE FROM records')) {
         const [date, pid] = this.args;
@@ -387,4 +408,61 @@ test('حارس الخطة: إدارة مستخدمين البوت للمالك �
       `admin غير مالك نفّذ ${data}`);
   }
   assert.equal(fake.writes.length, 0, 'admin غير مالك كتب في المستخدمين/الإعدادات');
+});
+
+test('حارس الخطة: قيم اللوحة وترتيبها وإعداداتها المخزنة بالضبط', async () => {
+  // عكس ORDER BY، أو baseStreak من sort، أو قلب قراءة قيمة settings
+  // المخزنة، كلها كانت بتعدّي لأن الـfake كان صفًا واحدًا وإعدادات
+  // فارغة واختبار الشكل بيبص على أسماء الحقول بس (طفرات 03:56)
+  const { DB } = fakeDb({
+    settingsRows: [
+      { key: 'showStreaks', value: '0' },
+      { key: 'showTable', value: '1' },
+      { key: 'showRecordCard', value: 'true' },
+    ],
+  });
+  const res = await worker.fetch(new Request('https://x.test/api/board?view=v-test'), {
+    VIEW_TOKEN: 'v-test',
+    ADMIN_TOKEN: 'a-test',
+    DB,
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body.participants, [
+    { id: 1, name: 'سليم', baseStreak: 17, sort: 1 },
+    { id: 2, name: 'أحمد', baseStreak: 15, sort: 2 },
+    { id: 3, name: 'كارما', baseStreak: 9, sort: 3 },
+  ], 'ترتيب المشاركين أو قيم baseStreak غلط');
+  assert.equal(body.settings.showStreaks, false, 'إعداد مخفي مخزّن ظهر');
+  assert.equal(body.settings.showTable, true, 'إعداد ظاهر مخزّن اختفى');
+  assert.equal(body.settings.showRecordCard, true, "قيمة 'true' المخزنة ما اتقرتش");
+});
+
+test('حارس الخطة: مستخدم بوت can_view=0 ما يشوفش اللوحة', async () => {
+  // تحويل canView لـtrue دائمًا كان بيعدّي: أي مستخدم نشط محجوب
+  // المشاهدة يقرأ اللوحة والسلاسل (طفرة 03:56)
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const pressed = await handleUpdate(
+    {
+      callback_query: {
+        id: 'cb-noview',
+        from: { id: 666 },
+        data: 'board',
+        message: { message_id: 10, chat: { id: 666 } },
+      },
+    },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
+    fetchFn,
+  );
+  assert.equal(pressed.reason, 'no-view', 'محجوب المشاهدة فتح اللوحة');
+  assert.ok(!sent.some((m) => typeof m.text === 'string' && m.text.includes('سليم')),
+    'نص اللوحة وصل لمحجوب المشاهدة');
 });

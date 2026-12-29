@@ -456,3 +456,21 @@ test('حارس الخطة: تنقل SW شبكة-أولًا مش كاش-أولً�
   assert.equal((await responded)?.tag, 'fresh-index',
     'تنقل SW رجّع الكاش القديم بدل الشبكة فالنشر الجديد مش هيبان');
 });
+
+test('حارس الخطة: أصول الواجهة تتحلّل كاملة وخروج المشرف يمسح المخزنين', () => {
+  // خطأ صياغة في آخر app.js كان بيعدّي 51/51 وينشر موقعًا واقفًا على
+  // «جاري التحميل»: الفحوص نصية والدالة المستخرجة وحدها بتتنفذ
+  // (مراجعة وتدريب ذاتي 03:56). التحليل الكامل بأداة الهدف قبل النشر.
+  assert.doesNotThrow(() => new vm.Script(appJs), 'app.js فيه خطأ صياغة');
+  assert.doesNotThrow(() => new vm.Script(serviceWorker), 'sw.js فيه خطأ صياغة');
+  assert.doesNotThrow(() => JSON.parse(read('manifest.webmanifest')),
+    'manifest.webmanifest مش JSON سليم فالتثبيت يكسر بصمت');
+  // حذف مسح localStorage من فرع خروج المشرف كان بيعدّي لأن نفس السطر
+  // موجود في فرع 401 فيخدع البحث العام: الفحص مقيد بمعالج adminBtn
+  // وحده (طفرة 03:56)
+  const adminHandler = section(appJs, "$('adminBtn').addEventListener", "$('adminCancelBtn')");
+  assert.match(adminHandler, /localStorage\.removeItem\(ADMIN_KEY\)/,
+    'خروج المشرف ما بيمسحش التوكن من localStorage فما بيخرجش فعليًا');
+  assert.match(adminHandler, /sessionStorage\.removeItem\(ADMIN_KEY\)/,
+    'خروج المشرف ما بيمسحش التوكن من sessionStorage');
+});
