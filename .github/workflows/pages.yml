@@ -22,6 +22,7 @@ jobs:
   # بوابة حارس الخطة: النشر ممنوع لو اختبار وقع أو ما اشتغلش أصلًا.
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "283"
+          FAJR_MIN_TESTS: "287"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -44,7 +45,7 @@ jobs:
       # وحده كان يعدّي أخضر (طفرة 06:56 تسربت).
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "604"
+          FAJR_MIN_TASKS: "619"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:
@@ -56,6 +57,7 @@ jobs:
       pages: write
       id-token: write
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -129,9 +131,13 @@ jobs:
             const cfg = {};
             for (;;) {
               skip(); if (text[i] === '}') { i++; break; }
-              const key = (text[i] === "'" || text[i] === '"') ? str()
+              // علم مقتبس صريح: فحص الحرف الحالي بعد المفتاح المقتبس
+              // رأى ':' فقفز فوقها ورفض config صالحًا بمفاتيح JSON
+              // (مراجعة 16:26 منفذة) فيوقف النشر.
+              const quoted = text[i] === "'" || text[i] === '"';
+              const key = quoted ? str()
                 : (text.slice(i).match(/^[A-Za-z_$][\w$]*/) ?? (() => { throw 0; })())[0];
-              if (text[i] !== "'" && text[i] !== '"') i += key.length;
+              if (!quoted) i += key.length;
               if (!['apiBase', 'viewToken'].includes(key) || key in cfg) throw 0;
               expect(':'); cfg[key] = str();
               skip(); if (text[i] === ',') { i++; continue; }

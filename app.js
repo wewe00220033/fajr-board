@@ -168,6 +168,16 @@ function normalizeBoard(data) {
     }))
     .sort((a, b) => (a.sort - b.sort) || (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name, 'ar'));
   if (participants.length === 0) throw new Error('الرد مش فيه مشاركين صالحين');
+  // هوية مكررة بعد التطبيع (1 و"1") صنعت شخصًا شبحًا يرث حضور غيره
+  // ويكمل اليوم كذبًا (تدريب 16:26 منفذ): الرد كله يُرفض بصوت عالٍ.
+  if (new Set(participants.map((p) => p.id)).size !== participants.length) {
+    throw new Error('الرد فيه مشارك مكرر الهوية');
+  }
+  // اسمان متطابقان لا يُميَّزان في الجدول/الأزرار (مراجعة 16:26):
+  // مميّز ثابت بالمعرّف عند التكرار فقط.
+  const nameCounts = {};
+  for (const p of participants) nameCounts[p.name] = (nameCounts[p.name] ?? 0) + 1;
+  for (const p of participants) if (nameCounts[p.name] > 1) p.name = `${p.name} (#${p.id})`;
 
   const records = {};
   if (data.records && typeof data.records === 'object') {
@@ -186,7 +196,10 @@ function normalizeBoard(data) {
 
   const s = (data.settings && typeof data.settings === 'object') ? data.settings : {};
   const settings = {
-    title: typeof s.title === 'string' && s.title.trim() ? s.title : 'مبادرة رجال الفجر',
+    // عنوان بسطر جديد يزوّر سطور حالة في أي سطح نصي (مراجعة 16:26)
+    title: typeof s.title === 'string' && s.title.trim()
+      ? [...s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 64).join('')
+      : 'مبادرة رجال الفجر',
     showStreaks: s.showStreaks !== false,
     showTable: s.showTable !== false,
     showRecordCard: s.showRecordCard !== false,
@@ -206,6 +219,16 @@ function normalizeBoard(data) {
 function applyBoard(board, keepSelected) {
   // رد أقدم التاريخ كانت بياناته تُطبق رغم رفض تاريخه فتخفي تسجيلات
   // أحدث (مراجعة 13:56 بـvm): الرد الأقدم يُرفض كله لا تاريخه فقط.
+  // serverDate مستقبلي بعيد واحد سمّم الجلسة: كل رد صحيح بعده اترفض
+  // كأقدم (مراجعة 16:26 بـvm). سقف معقولية يومين فوق تاريخ الجهاز
+  // (فارق منطقة زمنية/منتصف ليل) والرد الشاذ يُرفض كله كالأقدم.
+  const capDate = new Date(); capDate.setDate(capDate.getDate() + 2);
+  const capKey = capDate.getFullYear() + '-' + String(capDate.getMonth() + 1).padStart(2, '0')
+    + '-' + String(capDate.getDate()).padStart(2, '0');
+  if (board.serverDate && board.serverDate > capKey) {
+    state.staleServerDate = true;
+    return false;
+  }
   if (board.serverDate && state.lastServerDate && board.serverDate < state.lastServerDate) {
     state.staleServerDate = true;
     state.today = state.lastServerDate;

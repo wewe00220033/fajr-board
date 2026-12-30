@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v58';
+const CACHE = 'fajr-board-v59';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=58',
-  'app.js?v=58',
+  'styles.css?v=59',
+  'app.js?v=59',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -34,6 +34,19 @@ const withTimeout = (promise, ms, fallback) => Promise.race([
   promise,
   new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
 ]);
+// 200 مش إثبات هوية الأصل: صفحة صيانة HTML ردت على app.js فدهست
+// النسخة السليمة في الكاش (تدريب 16:26 منفذ). قبل التخزين نوع
+// المحتوى لازم يطابق المتوقع للأصل، والمخالف لا يُخزَّن ولا يدهس.
+const expectedType = (pathname) =>
+  pathname.endsWith('.js') ? /(?:java|ecma)script/
+  : pathname.endsWith('.css') ? /text\/css/
+  : pathname.endsWith('.webmanifest') ? /(?:manifest\+)?json/
+  : pathname.endsWith('.svg') ? /image\/svg/
+  : /text\/html/;
+const typeMatches = (request, response) => {
+  const type = response.headers?.get?.('content-type') ?? '';
+  return !type || expectedType(new URL(request.url).pathname).test(type);
+};
 const safeCacheMatch = (...args) => withTimeout(
   caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined),
   1500, undefined,
@@ -101,6 +114,10 @@ self.addEventListener('fetch', (event) => {
       const hangTimer = hangGuard ? setTimeout(() => hangGuard.abort(), 12000) : null;
       const network = fetch(hangGuard ? new Request(request, { signal: hangGuard.signal }) : request)
         .then((response) => {
+          if (response.ok && !typeMatches(request, response)) {
+            // محتوى غلط النوع (صيانة/SPA fallback): النسخة السليمة أولى
+            return (isNavigate ? cached : exactCached) || response;
+          }
           if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)).catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا ووعد الأوفلاين ما اتحدثش (تدريب 12:56)
@@ -133,7 +150,7 @@ self.addEventListener('fetch', (event) => {
     safeCacheMatch(request).then((cached) => {
       const network = fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && typeMatches(request, response)) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
           }

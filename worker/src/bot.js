@@ -78,7 +78,9 @@ export async function getSettings(env) {
   const bool = (key) =>
     raw[key] === undefined ? SETTING_DEFAULTS[key] : raw[key] === '1' || raw[key] === 'true';
   return {
-    title: (typeof raw.title === 'string' && raw.title.trim()) || SETTING_DEFAULTS.title, // عنوان مسافات كان يفرّغ العنوان (تدريب+مراجعة 17:26)
+    // عنوان بسطر جديد زوّر سطر اكتمال في /board (مراجعة 16:26 منفذة):
+    // تعقيم عند حد القراءة فيُحمى كل مستهلك، ومسافات فقط = الافتراضي.
+    title: typeof raw.title === 'string' && raw.title.trim() ? safeName(raw.title) : SETTING_DEFAULTS.title,
     showStreaks: bool('showStreaks'),
     showTable: bool('showTable'),
     showRecordCard: bool('showRecordCard'),
@@ -349,6 +351,35 @@ const safeName = (name) => {
   return points.length > 64 ? points.slice(0, 63).join('') + '…' : (flat || 'بدون اسم');
 };
 
+// اسمان متطابقان لا يُميَّزان في شاشة التسجيل (مراجعة 16:26 منفذة):
+// مميّز ثابت بالمعرّف عند التكرار فقط، في النص والأزرار معًا.
+const displayNames = (participants) => {
+  const counts = {};
+  for (const p of participants) counts[safeName(p.name)] = (counts[safeName(p.name)] ?? 0) + 1;
+  return new Map(participants.map((p) => {
+    const base = safeName(p.name);
+    return [String(p.id), counts[base] > 1 ? `${base} (#${p.id})` : base];
+  }));
+};
+
+// نص قائمة بميزانية حد Telegram 4096: 90 مشاركًا كسروا /board صامتًا
+// (تدريب 16:26 منفذ) — قصّ معلن بعدد المحذوف لا موت صامت، والتصفيح
+// الكامل مهمة 619.
+const fitTelegramText = (head, itemLines, tail) => {
+  const budget = 4000;
+  const lines = [...head];
+  let used = [...head, ...tail].join('\n').length;
+  let shown = 0;
+  for (const line of itemLines) {
+    if (used + line.length + 1 > budget) break;
+    lines.push(line); used += line.length + 1; shown++;
+  }
+  if (shown < itemLines.length) {
+    lines.push(`… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — اللوحة كاملة على الموقع.`);
+  }
+  return [...lines, ...tail].join('\n');
+};
+
 // ── شاشات البوت ───────────────────────────────────────────────────────────
 
 function mainMenu(env, user) {
@@ -421,7 +452,8 @@ async function boardText(env, user) {
   const { complete } = dayCompleteness(participants, records[today]);
 
   const showStreaks = settings.showStreaks || isOwner(user);
-  const lines = [`🕌 ${settings.title}`, `📅 النهاردة: ${today}`, ''];
+  const names = displayNames(participants);
+  const itemLines = [];
   for (const p of participants) {
     const todayStatus = normalizeStatus(records[today]?.[p.id]);
     const todayLabel =
@@ -430,18 +462,18 @@ async function boardText(env, user) {
         : todayStatus === 'absent'
           ? STATUS_AR.absent
           : 'لسه ما اتسجلش ؟';
-    let line = `• ${safeName(p.name)}: ${todayLabel}`;
+    let line = `• ${names.get(String(p.id))}: ${todayLabel}`;
     if (showStreaks) {
       const s = streaks[String(p.id)];
       line += ` — السلسلة: ${s.streak}${s.provisional ? ' (مؤقتة، فيها أيام ؟)' : ''}`;
     }
-    lines.push(line);
+    itemLines.push(line);
   }
-  lines.push('', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : complete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.');
+  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : complete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.'];
   if (!settings.showStreaks && isOwner(user)) {
-    lines.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
+    tail.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
   }
-  return lines.join('\n');
+  return fitTelegramText([`🕌 ${settings.title}`, `📅 النهاردة: ${today}`, ''], itemLines, tail);
 }
 
 // بصمة لقطة الغائبين لزر تأكيد «الكل حاضر»: حمل المعرّفات نصيًا كان
@@ -465,25 +497,29 @@ async function nameTag(name) {
 
 async function recordScreen(env, date) {
   const { participants, records } = await getBoardData(env);
-  const lines = [`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'];
+  const names = displayNames(participants);
+  const itemLines = [];
   const rows = [];
   for (const p of participants) {
     const status = normalizeStatus(records[date]?.[p.id]);
     const label =
       status === 'present' ? STATUS_AR.present : status === 'absent' ? STATUS_AR.absent : '؟';
-    lines.push(`• ${safeName(p.name)}: ${label}`);
+    itemLines.push(`• ${names.get(String(p.id))}: ${label}`);
     rows.push([
-      btn(`${safeName(p.name)}: حاضر ✓`, `set:${date}:${p.id}:present`),
+      btn(`${names.get(String(p.id))}: حاضر ✓`, `set:${date}:${p.id}:present`),
       btn('غائب #', `set:${date}:${p.id}:absent`),
       btn('مسح ؟', `set:${date}:${p.id}:none`),
     ]);
   }
   const { complete, missingIds } = dayCompleteness(participants, records[date]);
-  const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => safeName(p.name));
-  lines.push('', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingNames.join('، ')}`);
+  const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => names.get(String(p.id)));
+  const missingText = missingNames.length > 20
+    ? `${missingNames.slice(0, 20).join('، ')} … و${missingNames.length - 20} تانيين`
+    : missingNames.join('، ');
+  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
   rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
-  return { text: lines.join('\n'), replyMarkup: inline(rows) };
+  return { text: fitTelegramText([`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'], itemLines, tail), replyMarkup: inline(rows) };
 }
 
 async function usersScreen(env, page = 0, focusId = null) {

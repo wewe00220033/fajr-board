@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 283, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 287, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -591,13 +591,15 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 585, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
-  assert.ok(Math.max(...ids) >= 600, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
+  // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
+  // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
+  assert.ok(tasks.tasks.length >= 619, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
+  assert.ok(Math.max(...ids) >= 619, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 370, `قواعد مرآة الحارس نقصت: ${rules.length} < 370`);
+  assert.ok(rules.length >= 418, `قواعد مرآة الحارس نقصت: ${rules.length} < 418`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1491,7 +1493,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=58', 'app.js?v=58'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=59', 'app.js?v=59'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1758,7 +1760,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=58']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=59']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2279,7 +2281,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 604, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 619, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2691,4 +2693,54 @@ test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غ�
   assert.match(swJs, /Promise\.resolve\(self\.skipWaiting\(\)\)\.catch/, 'رفض skipWaiting يفشل كاشًا سليمًا');
   const botJs = read('worker/src/bot.js');
   assert.match(botJs, /const points = \[\.\.\.flat\];/, 'قصّ الاسم بوحدات UTF-16 يقطع إيموجي');
+});
+
+test('حارس الخطة: عرض الحاوية وreferrer الـ404 ومهلة وظائف CI ومفاتيح config المقتبسة', () => {
+  // طفرات 16:26 تسربت: تضييق .page، وunsafe-url في 404 يسرّب رابطًا
+  // فيه توكن، وtimeout-minutes: 1 يقتل بوابة الاختبار نفسها.
+  assert.match(stylesCss, /\.page \{[^}]*max-width: 880px/, 'عرض حاوية الصفحة اتغيّر عن 880px');
+  assert.match(read('404.html'), /<meta name="referrer" content="no-referrer">/,
+    'سياسة referrer في 404 اتوسعت');
+  const timeouts = [...pagesWorkflow.matchAll(/timeout-minutes: (\d+)/g)].map((m) => Number(m[1]));
+  assert.deepEqual(timeouts, [15, 15], 'مهلة وظيفة CI مش مثبّتة على 15 دقيقة للوظيفتين');
+  // مراجعة 16:26 منفذة: محلّل config رفض مفاتيح JSON المقتبسة الصالحة
+  assert.match(pagesWorkflow, /const quoted = text\[i\] === "'" \|\| text\[i\] === '"';/,
+    'محلّل config لا يتتبع اقتباس المفتاح صراحة');
+  assert.match(pagesWorkflow, /if \(!quoted\) i \+= key\.length;/,
+    'محلّل config يقفز فوق نقطتي المفتاح المقتبس');
+});
+
+test('حارس الخطة: هوية مكررة بعد التطبيع ترفض اللوحة وserverDate مستقبلي لا يسمّم الجلسة ونوع محتوى SW', () => {
+  // تدريب 16:26 منفذ: مشاركان 1 و"1" صنعا شبحًا يرث الحضور ويكمل
+  // اليوم كذبًا؛ ومراجعة 16:26: serverDate ‏9999 قفل الجلسة.
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const sandbox = { dup: null, names: null, title: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    try {
+      normalizeBoard({ participants: [{ id: 1, name: 'أ' }, { id: '1', name: 'ب' }, { id: 2, name: 'ج' }], records: {}, settings: {} });
+      this.dup = 'accepted';
+    } catch (e) { this.dup = 'rejected'; }
+    this.names = normalizeBoard({ participants: [
+      { id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد' }, { id: 3, name: 'سليم' },
+    ], records: {}, settings: { title: 'مبادرة\\n✅ كامل' } }).participants.map((p) => p.name);
+    this.title = normalizeBoard({ participants: [{ id: 1, name: 'أ' }], records: {},
+      settings: { title: 'مبادرة\\n✅ كامل' } }).settings.title;
+  `, sandbox);
+  assert.equal(sandbox.dup, 'rejected', 'هوية مشارك مكررة بعد التطبيع اتقبلت');
+  assert.deepEqual([...sandbox.names], ['أحمد (#1)', 'أحمد (#2)', 'سليم'],
+    'اسمان متطابقان بلا مميّز في الواجهة');
+  assert.ok(!sandbox.title.includes('\n'), 'عنوان بسطر جديد يزوّر سطر حالة');
+  assert.match(appJs, /board\.serverDate > capKey/,
+    'لا سقف معقولية أمامي لـserverDate');
+  // تدريب 16:26 منفذ: صفحة صيانة HTML دهست app.js السليم في كاش SW
+  assert.match(serviceWorker, /const typeMatches = \(request, response\) =>/,
+    'SW يخزّن بلا فحص نوع محتوى');
+  assert.match(serviceWorker, /response\.ok && !typeMatches\(request, response\)/,
+    'محتوى غلط النوع يدهس النسخة السليمة');
+  assert.match(serviceWorker, /response\.ok && typeMatches\(request, response\)/,
+    'مسار الكاش-أولًا يخزّن غلط النوع');
 });

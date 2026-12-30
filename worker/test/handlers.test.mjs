@@ -3345,3 +3345,80 @@ test('حارس الخطة: فشل قراءة مستقبلي التذكير ير�
   assert.ok(!text.includes('مزور'), 'قيمة مالك البيئة الخام زوّرت سطرًا في شاشة المستخدمين');
   assert.match(text, /صيغته غلط/, 'صيغة مالك البيئة الغلط بلا تحذير');
 });
+
+test('حارس الخطة: /board بتسعين مشاركًا لا يموت صامتًا وعنوان بسطر لا يزوّر اكتمالًا', async () => {
+  // تدريب 16:26 منفذ من الطرف للطرف: 90 مشاركًا = رسالة 4117 حرفًا
+  // اترفضت وصفر بديل وwebhook 200. ومراجعة 16:26: عنوان الإعدادات
+  // بسطر جديد زوّر سطر اكتمال.
+  const { handleUpdate } = await import('../src/bot.js');
+  const participants = Array.from({ length: 90 }, (_, i) => ({
+    id: i + 1, name: `مشارك رقم ${i + 1}`, base_streak: 0, sort: i + 1,
+  }));
+  const prepare = (sql) => ({
+    args: [],
+    bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [{ key: 'title', value: 'مبادرة\n✅ تسجيل النهاردة كامل.' }] };
+      if (sql.includes('FROM participants')) return { results: participants };
+      return { results: [] };
+    },
+    async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  });
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: { prepare } };
+  const res = await handleUpdate(
+    { message: { text: '/board', from: { id: 999 }, chat: { id: 999, type: 'private' } } },
+    env, fetchFn,
+  );
+  assert.equal(res.handled, true);
+  const text = sent.find((m) => m.text)?.text ?? '';
+  assert.ok(text.length > 0 && text.length <= 4096, `نص /board طوله ${text.length} بره حد Telegram`);
+  assert.match(text, /مش معروضين هنا لحد طول رسالة Telegram/, 'القصّ صامت بلا إعلان عدد المحذوف');
+  assert.ok(!text.startsWith('🕌 مبادرة\n✅'), 'عنوان بسطر جديد زوّر سطر اكتمال');
+});
+
+test('حارس الخطة: مشاركان بنفس الاسم مميّزان في شاشة تسجيل البوت', async () => {
+  // مراجعة 16:26 منفذة: صفا «أحمد» متطابقان نصًا وأزرارًا
+  const { handleUpdate } = await import('../src/bot.js');
+  const participants = [
+    { id: 1, name: 'أحمد', base_streak: 0, sort: 1 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2 },
+  ];
+  const prepare = (sql) => ({
+    args: [],
+    bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: participants };
+      return { results: [] };
+    },
+    async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  });
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: { prepare } };
+  await handleUpdate(
+    { callback_query: { id: 'cb-dup', from: { id: 999 }, data: 'rec:today',
+      message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    env, fetchFn,
+  );
+  const screen = sent.find((m) => m.reply_markup);
+  assert.ok(screen, 'شاشة التسجيل ما اتبعتتش');
+  assert.match(screen.text, /أحمد \(#1\)/, 'الأول بلا مميّز');
+  assert.match(screen.text, /أحمد \(#2\)/, 'الثاني بلا مميّز');
+  const buttons = screen.reply_markup.inline_keyboard.flat().map((b) => b.text);
+  assert.ok(buttons.some((t) => t.includes('أحمد (#1)')) && buttons.some((t) => t.includes('أحمد (#2)')),
+    'أزرار التسجيل متطابقة الاسم');
+});
