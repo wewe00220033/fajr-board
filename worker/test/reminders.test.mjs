@@ -678,3 +678,16 @@ test('حارس الخطة: عطل D1 في القراءة الطازجة بعد �
   assert.deepEqual(release?.args, ['2026-12-29', 'morning'],
     'عطل القراءة الطازجة بعد الحجز ما فكّش الحجز فلا إعادة محاولة');
 });
+
+test('حارس الخطة: ساعات تذكير ذهبية مثبّتة ومالك بصفر بادئ بره المستقبلين', async () => {
+  // طفرة 13:56: تغيير ثابت FNV أزاح الساعات وعدّى أخضر — قيم ذهبية لأيام بعينها
+  assert.deepEqual(reminderTimesForDate('2026-12-30'), {
+    morning: { slot: 'morning', hour: 10 }, evening: { slot: 'evening', hour: 21 },
+  });
+  assert.deepEqual(reminderTimesForDate('2027-01-15'), {
+    morning: { slot: 'morning', hour: 9 }, evening: { slot: 'evening', hour: 23 },
+  });
+  const DB = { prepare: () => ({ bind() { return this; }, async all() { return { results: [] }; } }) };
+  const ids = await reminderRecipients({ OWNER_TELEGRAM_ID: '01012345678', BOT_TOKEN: 'x', DB });
+  assert.deepEqual(ids, [], 'موبايل بصفر بادئ دخل مستقبلي التذكير');
+});

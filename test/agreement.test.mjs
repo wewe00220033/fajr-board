@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 271, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 275, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -1491,7 +1491,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=54', 'app.js?v=54'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=55', 'app.js?v=55'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1758,7 +1758,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=54']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=55']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2608,4 +2608,27 @@ test('حارس الخطة: آثار نظام التشغيل والمحرر مس�
   };
   walk('');
   assert.deepEqual(bad, [], `آثار بيئة عمل في الشجرة: ${bad}`);
+});
+
+test('حارس الخطة: جرد مغلق لعبارات schema وحد قصّ الجدول ورفض اللوحة الأقدم كاملة', () => {
+  // مراجعة 13:56: مشغل حذف مزروع في schema.sql عدّى 124 خضراء
+  const schema = read('worker/schema.sql').replace(/--.*$/gm, '');
+  const objects = [...schema.matchAll(/CREATE\s+(TABLE|INDEX|TRIGGER|VIEW)\s+IF NOT EXISTS\s+(\w+)/gi)]
+    .map((m) => `${m[1].toUpperCase()}:${m[2]}`).sort();
+  assert.deepEqual(objects, [
+    'INDEX:idx_records_date', 'TABLE:participants', 'TABLE:processed_updates',
+    'TABLE:records', 'TABLE:reminder_log', 'TABLE:settings', 'TABLE:telegram_users',
+  ], 'كائن schema غير مجرود دخل صامتًا');
+  const seeds = [...schema.matchAll(/INSERT OR IGNORE INTO\s+(\w+)/gi)].map((m) => m[1]).sort();
+  assert.deepEqual(seeds, ['participants', 'settings']);
+  assert.ok(!/\b(ALTER|DROP|DELETE|UPDATE)\b/i.test(schema), 'عبارة تعديل/حذف في schema');
+  // طفرة 13:56: رفع حد قصّ الجدول 2000 لعشرة أضعاف عدّى أخضر
+  assert.match(appJs, /totalDays > 2000/);
+  assert.match(appJs, /rows < 2000/);
+  // مراجعة 13:56: رد أقدم التاريخ تُرفض بياناته قبل أي استبدال
+  const apply = appJs.slice(appJs.indexOf('function applyBoard'));
+  assert.ok(apply.indexOf('board.serverDate < state.lastServerDate') < apply.indexOf('state.participants ='),
+    'فحص قدم اللوحة بعد استبدال البيانات');
+  assert.match(appJs, /refreshInFlight > 0\) state\.pendingRefresh = true/,
+    'تحديث أبطله تسجيل لا يُعاد جدولته');
 });

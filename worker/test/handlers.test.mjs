@@ -3067,3 +3067,65 @@ test('حارس الخطة: تحديثات Business تُتجاهل بسبب مم�
   await handleUpdate({ update_id: 132603, message: { message_id: 2, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣ سليم viewer' } }, envBot, fetchFn);
   assert.match(sent.at(-1).text, /اتضاف سليم/, 'معرّف مفتاحية ما اتطبّعش');
 });
+
+test('حارس الخطة: أمر محوّل لا يُنفذ ومالك بصفر بادئ لا يمنح غريبًا وشاشة المستخدمين بصفحات', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const writes = [];
+  const sent = [];
+  const users = Array.from({ length: 60 }, (_, i) => ({
+    telegram_id: 1000 + i, display_name: 'م'.repeat(64), role: 'viewer', can_view: 1, can_edit: 0, active: 1,
+  }));
+  const DB = { prepare: (sql) => ({
+    args: [],
+    bind(...a) { this.args = a; return this; },
+    async all() { return { results: sql.includes('ORDER BY role') ? users : [] }; },
+    async first() { return null; },
+    async run() { writes.push(sql); return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envF = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  // تدريب 13:56: adduser محوّل من غريب منح admin
+  const fwd = await handleUpdate({ update_id: 1, message: {
+    message_id: 1, chat: { id: 999, type: 'private' }, from: { id: 999 },
+    text: '/adduser 123456789 مهاجم admin', forward_origin: { type: 'user', sender_user: { id: 555 } },
+  } }, envF, fetchFn);
+  assert.equal(fwd.reason, 'forwarded-message');
+  assert.ok(!writes.some((s) => s.includes('INSERT INTO telegram_users')), 'أمر محوّل كتب مستخدمًا');
+  // تدريب 13:56: موبايل بصفر بادئ في OWNER منح غريبًا المالك
+  const stranger = await handleUpdate({ update_id: 2, message: {
+    message_id: 2, chat: { id: 1012345678, type: 'private' }, from: { id: 1012345678 }, text: '/start',
+  } }, { OWNER_TELEGRAM_ID: '01012345678', BOT_TOKEN: 'x', DB }, fetchFn);
+  assert.equal(stranger.reason, 'refused', 'صفر بادئ منح غريبًا المالك');
+  // تدريب 13:56: شاشة 60 مستخدمًا تعدّت 4096 وماتت
+  sent.length = 0;
+  const page = await handleUpdate({ update_id: 3, callback_query: {
+    id: 'cb-users', from: { id: 999 }, data: 'users:2',
+    message: { message_id: 5, chat: { id: 999, type: 'private' } },
+  } }, envF, fetchFn);
+  assert.equal(page.handled, true);
+  const screenText = sent.map((b) => b.text ?? '').join('\n');
+  assert.ok(screenText.length <= 4096, `شاشة المستخدمين ${screenText.length} حرفًا`);
+  assert.match(screenText, /صفحة 3 من 3/);
+  assert.match(screenText, /1059/, 'آخر مستخدم مش قابل للوصول');
+});
+
+test('حارس الخطة: فشل رد رسالة معدّلة لا يُختم كأنه تم', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const writes = [];
+  const DB = { prepare: (sql) => ({
+    bind() { return this; },
+    async all() { return { results: [] }; },
+    async first() { return null; },
+    async run() { writes.push(sql); return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const envE = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const res = await handleUpdate({ update_id: 7, edited_message: {
+    message_id: 3, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/adduser 1 س admin',
+  } }, envE, async () => { throw new Error('tg down'); });
+  assert.equal(res.handled, false);
+  assert.equal(res.reason, 'edited-reply-failed');
+  assert.ok(!writes.some((s) => s.includes("'+2 days'")), 'فشل الرد اتختم كأنه تم');
+});

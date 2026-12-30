@@ -111,6 +111,7 @@ const state = {
   pendingRefreshManual: false,
   demoSeedDay: null, // مرساة بداية الوضع التجريبي الثابتة
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
+  refreshInFlight: 0,
   lastServerDate: null, // serverDate أحادي الاتجاه داخل الجلسة (تدريب 12:56)
   staleServerDate: false,
   demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
@@ -197,6 +198,14 @@ function normalizeBoard(data) {
 }
 
 function applyBoard(board, keepSelected) {
+  // رد أقدم التاريخ كانت بياناته تُطبق رغم رفض تاريخه فتخفي تسجيلات
+  // أحدث (مراجعة 13:56 بـvm): الرد الأقدم يُرفض كله لا تاريخه فقط.
+  if (board.serverDate && state.lastServerDate && board.serverDate < state.lastServerDate) {
+    state.staleServerDate = true;
+    state.today = state.lastServerDate;
+    if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
+    return;
+  }
   state.participants = board.participants;
   state.records = board.records;
   state.settings = board.settings;
@@ -820,6 +829,9 @@ async function recordMany(entries) {
   // كتابة تبطل قراءة بدأت قبلها: تحديث جلب قبل الحفظ وردّه اتأخر كان
   // يدهس التسجيل الناجح ببيانات أقدم ورسالة «أحدث نسخة» (تدريب 04:26 منفذ).
   state.refreshSeq += 1;
+  // تحديث جارٍ أبطله التسجيل ولا يُعاد جدولته فتغييرات خارجية تغيب
+  // لحد الدورة التالية (مراجعة 13:56): جدوله بعد الحفظ.
+  if (state.refreshInFlight > 0) state.pendingRefresh = true;
   state.busy = true;
   renderRecord();
   // خروج المشرف أثناء حفظ متعدد قطع بقية التسجيلات 401 بعد جزء ناجح
@@ -1094,6 +1106,7 @@ async function refresh(manual) {
     return;
   }
   const seq = ++state.refreshSeq;
+  state.refreshInFlight += 1;
   try {
     const wasToday = state.today;
     const { board, reason } = await fetchBoardData();
@@ -1102,12 +1115,14 @@ async function refresh(manual) {
     applyBoard(board, true);
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
-    if (state.staleServerDate) showMessage('وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — تجاهلنا تاريخه وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
+    if (state.staleServerDate) showMessage('وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — رفضناه كله وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
     else if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
   } catch (err) {
     if (seq !== state.refreshSeq) return; // فشل قديم لا يدهس نجاح أحدث (مراجعة 22:56)
     /* تحديث فاشل في النص: بنفضل على آخر بيانات حقيقية بدل ما نقلب تجريبي فجأة */
     if (manual) showMessage('التحديث فشل (' + err.message + ') — لسه عارضين آخر نسخة وصلت من الخادم.', 'error');
+  } finally {
+    state.refreshInFlight -= 1;
   }
 }
 

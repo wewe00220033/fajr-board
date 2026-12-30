@@ -289,7 +289,7 @@ export async function getBotUser(env, telegramId) {
   // Number لرقم غريب فمنحه المالك ورابط المشرف (تدريب 12:56 منفذ):
   // صيغة قانونية واحدة أرقام ASCII فقط، وغيرها لا مالك.
   const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-  const ownerId = /^\d{1,15}$/.test(ownerRaw) ? Number(ownerRaw) : NaN;
+  const ownerId = /^[1-9]\d{0,14}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صفر بادئ (موبايل) لا يمنح غريبًا المالك (تدريب 13:56)
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && Number(telegramId) === ownerId) {
     return {
       telegram_id: ownerId,
@@ -442,7 +442,7 @@ async function recordScreen(env, date) {
   return { text: lines.join('\n'), replyMarkup: inline(rows) };
 }
 
-async function usersScreen(env) {
+async function usersScreen(env, page = 0) {
   const { results } = await env.DB.prepare(
     'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name',
   ).all();
@@ -452,7 +452,13 @@ async function usersScreen(env) {
     `• مالك البيئة (OWNER_TELEGRAM_ID) — ${env.OWNER_TELEGRAM_ID ?? 'غير مضبوط'}`];
   const rows = [];
   if (!results.length) lines.push('مفيش مستخدمين مسجلين لسه غيرك.');
-  for (const u of results) {
+  // شاشة بلا صفحات ماتت نهائيًا بعد ~41 مستخدمًا (حد Telegram 4096،
+  // تدريب 13:56): 20 في الصفحة وأزرار تنقّل، وآخر مستخدم قابل للوصول.
+  const PAGE = 20;
+  const pages = Math.max(1, Math.ceil(results.length / PAGE));
+  const cur = Math.min(Math.max(0, page), pages - 1);
+  if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
+  for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
       `• ${u.display_name || '(من غير اسم)'} — ${ROLE_AR[u.role]}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
@@ -465,6 +471,12 @@ async function usersScreen(env) {
     'أو من غير الدور يبقى viewer:',
     '/adduser رقم_التليجرام الاسم',
   );
+  if (pages > 1) {
+    const nav = [];
+    if (cur > 0) nav.push(btn('⬅️ السابق', `users:${cur - 1}`));
+    if (cur < pages - 1) nav.push(btn('التالي ➡️', `users:${cur + 1}`));
+    rows.push(nav);
+  }
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: lines.join('\n'), replyMarkup: inline(rows) };
 }
@@ -750,8 +762,9 @@ async function releaseUpdateClaim(env, updateId) {
   // 13:26 منفذة): محاولة ثانية وإعلان الفشل في اللوج والنتيجة.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
+      const released = await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
         .bind(updateId).run();
+      if (released?.success === false) throw new Error('D1 release success:false'); // مراجعة 13:56
       return true;
     } catch (err) {
       if (attempt === 1) console.error('bot claim release failed:', err);
@@ -781,9 +794,10 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     let stamped = false;
     for (let attempt = 0; attempt < 2 && !stamped; attempt += 1) {
       try {
-        await env.DB.prepare(
+        const stamp = await env.DB.prepare(
           "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
         ).bind(update.update_id).run();
+        if (stamp?.success === false) throw new Error('D1 stamp success:false'); // مراجعة 13:56
         stamped = true;
       } catch (err) {
         if (attempt === 1) console.error('bot claim stamp failed:', err);
@@ -833,7 +847,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
           .then(() => true).catch(() => false);
-        if (!sent) await releaseUpdateClaim(env, update.update_id);
+        if (!sent) {
+          await releaseUpdateClaim(env, update.update_id);
+          // فشل الرد كان يُختم كأنه تم فيمنع إعادة المحاولة (مراجعة 13:56)
+          return { handled: false, reason: 'edited-reply-failed' };
+        }
       }
     }
     return { handled: true, reason: 'edited-message' };
@@ -953,7 +971,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
 
       // قطع زائدة في أفعال قرائية/إفصاحية كانت تُبتلع وتنفّذ (menu:extra
       // يعرض رابط المشرف) عكس set/vis الصارمة (مراجعة 06:56 منفذة).
-      const arity = { menu: 0, board: 0, users: 0, rec: 1, user: 1, udel: 1, udel2: 5 };
+      const arity = { menu: 0, board: 0, rec: 1, user: 1, udel: 1, udel2: 5 }; // users: صفحة اختيارية تُفحص عند الاستعمال
       if (action in arity && args.length !== arity[action]) {
         await answerCallback('طلب غير صالح.');
         return { handled: true, reason: 'bad-request' };
@@ -1098,7 +1116,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         await answerCallback();
         if (action === 'users') {
-          const screen = await usersScreen(env);
+          if (args.length > 1 || (args[0] !== undefined && !/^\d{1,6}$/.test(args[0]))) {
+            await reply(env, ctx, '⚠️ طلب غير صالح — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
+            return { handled: true, reason: 'bad-request' };
+          }
+          const screen = await usersScreen(env, args[0] ? Number(args[0]) : 0);
           await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
         } else if (action === 'vis' && !args[0]) {
           const screen = await visibilityScreen(env);
@@ -1222,6 +1244,14 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         return { handled: true, reason: 'unknown-callback' };
       }
       return { handled: true, action };
+    }
+
+    // أمر محوّل من غريب نُفّذ كأنه مكتوب بإيد المالك فمنح admin
+    // (تدريب 13:56 منفذ): مصدر النص جزء من إثبات القصد، لا المرسل وحده.
+    const fwd = update.message;
+    if (fwd?.forward_origin || fwd?.forward_from || fwd?.forward_sender_name || fwd?.forward_date) {
+      await sendMessage(env, chatId, 'الرسالة المحوّلة ما بتتنفذش هنا — لو عاوز تنفّذ أمر اكتبه بنفسك كرسالة جديدة.', mainMenu(env, user), fetchFn, threadId);
+      return { handled: true, reason: 'forwarded-message' };
     }
 
     // أمر في وصف صورة/ملف (caption) كان يُبتلع في القائمة العامة فيظن

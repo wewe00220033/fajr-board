@@ -117,7 +117,7 @@ function reminderMarkup(env, date) {
 export async function reminderRecipients(env) {
   const ids = new Set();
   const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-  const ownerId = /^\d{1,15}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صيغة علمية لا تمنح غريبًا تذكير المالك (تدريب 12:56)
+  const ownerId = /^[1-9]\d{0,14}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صيغة علمية/صفر بادئ لا يمنح غريبًا تذكير المالك (تدريب 12:56/13:56)
   const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const { results } = await env.DB.prepare(
@@ -210,8 +210,9 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   let releaseFailed = false;
   const releaseClaim = async () => {
     try {
-      await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
+      const released = await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
         .bind(date, slot).run();
+      if (released?.success === false) releaseFailed = true; // success:false بلا رمي كان يجمّد الخانة خضراء (مراجعة 13:56)
     } catch { releaseFailed = true; }
   };
   // اكتمال اليوم أثناء التشغيلة بعد اللقطة كان لا يوقف الإرسال
