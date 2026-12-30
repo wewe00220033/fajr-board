@@ -954,7 +954,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
-  assert.ok(w?.sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,65279))) != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
+  assert.ok(w?.sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
 });
 
 test('حارس الخطة: vis بمفتاح خارج عناصر الإظهار مرفوض بلا كتابة', async () => {
@@ -3347,7 +3347,7 @@ test('حارس الخطة: فشل قراءة مستقبلي التذكير ير�
   { OWNER_TELEGRAM_ID: '123\n• مزور — مالك (owner) — 456', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const text = sent.map((m) => m.text ?? '').join('\n');
   assert.ok(!text.includes('مزور'), 'قيمة مالك البيئة الخام زوّرت سطرًا في شاشة المستخدمين');
-  assert.match(text, /صيغته غلط/, 'صيغة مالك البيئة الغلط بلا تحذير');
+  assert.match(text, /صلاحية المالك بس/, 'env فاسدة فتحت إدارة المستخدمين لمالك قاعدة (تدريب 21:56)');
 });
 
 test('حارس الخطة: /board بتسعين مشاركًا لا يموت صامتًا وعنوان بسطر لا يزوّر اكتمالًا', async () => {
@@ -3582,7 +3582,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
   const ownerDel = await press('udel:444444');
   assert.equal(ownerDel.reason, 'owner-protected', 'مالك بصيغة شاذة وصل لشاشة الحذف');
   await press('uactive:444444:0:0');
-  assert.ok(writes.some((s) => s.includes("lower(trim(role, char(9,10,11,12,13,32,160,65279))) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
+  assert.ok(writes.some((s) => s.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
   const downgrade = await handleUpdate({ message: { message_id: 9, from: { id: 999 },
     chat: { id: 999, type: 'private' }, text: '/adduser 55555 اسم جديد viewer' } }, envBot, fetchFn);
   assert.ok(!writes.some((s) => s.includes('INSERT INTO telegram_users')), 'مالك «Owner » اتخفّض بـ/adduser');
@@ -4163,4 +4163,42 @@ test('حارس الخطة: فواصل adduser العامة و429 إجابة ال
   const markup = JSON.stringify(sent.at(-1)?.reply_markup ?? {});
   assert.ok(markup.includes(':none:'), 'شاشة قبل البداية بلا زر مسح');
   assert.ok(!markup.includes(':present:') && !markup.includes('all:'), 'شاشة قبل البداية تعرض تسجيلًا ممنوعًا');
+});
+
+test('حارس الخطة: 429 فرع المالك وإجابة منتهية ودور ملزوق ومالك env فاسدة (21:56)', async () => {
+  const { handleUpdate, getBotUser, getSettings, SQL_WS } = await import('../src/bot.js');
+  const fake = fakeDb({ settingsRows: [{ key: 'start_date', value: ' 2026-12-25 ' }] });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  assert.equal((await getSettings(envBot)).startDate, '2026-12-25', 'بياض start_date لم يُقصّ');
+  for (const cp of [5760, 8195, 8232, 8239, 8287, 12288]) assert.ok(SQL_WS.includes(String(cp)), `SQL_WS ناقص ${cp}`);
+  const downgraded = await getBotUser({ ...envBot, OWNER_TELEGRAM_ID: '1.23E+9' }, 444444);
+  assert.equal(downgraded.role, 'admin', 'env فاسدة أحيت مالك قاعدة كاملًا');
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  const say = (text) => handleUpdate({ message: { message_id: 9, from: { id: 999 }, chat: { id: 999, type: 'private' }, text } }, envBot, okFetch);
+  await say('/adduser 123456789 أحمدadmin');
+  await say('/adduser 123456789 مشرفأحمد');
+  await say('/adduser 123456789 67890أحمد admin');
+  assert.ok(!fake.writes.some((w) => w.sql.includes('INSERT INTO telegram_users')), 'دور/معرّف ملزوق منح صامتًا');
+  const calls = [];
+  const floodFetch = async (url) => {
+    calls.push(String(url));
+    return String(url).endsWith('/answerCallbackQuery')
+      ? new Response(JSON.stringify({ ok: false, error_code: 429, parameters: { retry_after: 60 } }), { status: 429, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const writesBefore = fake.writes.length;
+  const flooded = await handleUpdate({ callback_query: { id: 'cb-vis429', from: { id: 999 }, data: 'vis:showStreaks:0:0', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, floodFetch);
+  assert.equal(flooded.reason, 'rate-limited', '429 فرع المالك لم يوقف الفعل');
+  assert.deepEqual(calls.filter((u) => !u.endsWith('/answerCallbackQuery')), [], 'إرسال ثانٍ من فرع المالك أثناء flood-wait');
+  assert.ok(!fake.writes.slice(writesBefore).some((w) => /showStreaks|visgen/.test(w.sql) || JSON.stringify(w.args??[]).includes('showStreaks')), `كتابة إعداد أثناء flood-wait: ${JSON.stringify(fake.writes.slice(writesBefore).map(w=>w.sql))}`);
+  const expiredCalls = [];
+  const expiredFetch = async (url) => {
+    expiredCalls.push(String(url));
+    return String(url).endsWith('/answerCallbackQuery')
+      ? new Response(JSON.stringify({ ok: false, error_code: 400, description: 'query is too old' }), { status: 400, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const expired = await handleUpdate({ callback_query: { id: 'cb-old', from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, expiredFetch);
+  assert.notEqual(expired.reason, 'rate-limited', 'إجابة منتهية سُمّيت rate-limited');
+  assert.ok(expiredCalls.some((u) => u.endsWith('/editMessageText') || u.endsWith('/sendMessage')), 'إجابة منتهية أوقفت الشاشة');
 });

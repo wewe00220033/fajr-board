@@ -142,8 +142,7 @@ export async function reminderRecipients(env) {
     const id = Number(row.telegram_id);
     // مالك قاعدة قديم بعد نقل env لا يبقى مستلمًا بصلاحية مالك
     // (تدريب 19:56): يدخل فقط لو admin فعليًا بـcan_edit.
-    const staleOwner = String(row.role ?? '').trim().toLowerCase() === 'owner'
-      && Number.isSafeInteger(ownerId) && ownerId > 0 && id !== ownerId;
+    const staleOwner = String(row.role ?? '').trim().toLowerCase() === 'owner' && id !== ownerId; // env فاسدة/غائبة لا تُحيي مالك قاعدة في التذكير (تدريب 21:56)
     if (id > 0 && id !== botId && !staleOwner) ids.add(id);
   }
   return [...ids];

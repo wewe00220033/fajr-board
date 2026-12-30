@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 326, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 328, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=68') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=69') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1513,7 +1513,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=68', 'index.html', 'styles.css?v=68'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=69', 'index.html', 'styles.css?v=69'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1786,7 +1786,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=68']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=69']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2307,7 +2307,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 632, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 635, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -3023,4 +3023,11 @@ test('حارس الخطة: مرساة start_date واحدة للبوت والو�
   // طفرة slice(0, 201) تسربت: حد إجابة callback عند Telegram هو 200
   assert.match(botJs, /slice\(0, 200\)/, 'قص إجابة callback عن حد 200 اختفى');
   assert.doesNotMatch(botJs, /slice\(0, 20[1-9]\)/, 'قص إجابة callback فوق حد Telegram');
+});
+
+test('حارس الخطة: سقوط مشرف التجريبي عند رجوع API معلن ونسخة واجهة متزامنة (21:56)', () => {
+  assert.match(appJs, /demoAdminDropped = isAdmin\(\) && !apiAdminToken\(\)/, 'فحص سقوط مشرف التجريبي غائب');
+  assert.match(appJs, /وضع المشرف التجريبي انتهى/, 'رسالة سقوط مشرف التجريبي غائبة');
+  const v = indexHtml.match(/app\.js\?v=(\d+)/)?.[1];
+  assert.ok(v && serviceWorker.includes(`fajr-board-v${v}`), 'نسخة كاش SW لا تطابق ?v=');
 });

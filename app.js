@@ -1206,10 +1206,11 @@ async function refresh(manual) {
         showMessage('الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
         return;
       }
+      const demoAdminDropped = isAdmin() && !apiAdminToken(); // مشرف التجريبي كان يسقط صامتًا عند رجوع API (تدريب 21:56)
       state.modeReason = reason;
       state.mode = 'api';
       renderAll();
-      showMessage('رجع الاتصال بالخادم ✓ دي البيانات الحقيقية دلوقتي.', 'ok');
+      showMessage('رجع الاتصال بالخادم ✓ دي البيانات الحقيقية دلوقتي.' + (demoAdminDropped ? ' وضع المشرف التجريبي انتهى — ادخل بتوكن المشرف الحقيقي للتسجيل.' : ''), 'ok');
       return;
     } catch (err) { /* لسه واقع: نكمل تجريبي تحت */ }
   }

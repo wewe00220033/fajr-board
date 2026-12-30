@@ -155,7 +155,7 @@ function reminderDb(users) {
     },
     async all() {
       if (sql.includes('FROM telegram_users')) {
-        const filtered = sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,65279))) = 'owner'")
+        const filtered = sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) = 'owner'")
           ? users.filter((u) => { const r = String(u.role).trim().toLowerCase();
               return u.active === 1 && (r === 'owner' || (r === 'admin' && u.can_edit === 1 && u.can_view === 1)); })
           : users;

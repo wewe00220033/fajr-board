@@ -25,7 +25,7 @@ export const TG_RETRY_CAP_SECONDS = 6 * 3600;
 // 'absent\t' غائب في الواجهة ومجهول في SQL فلا يدخل تأكيد «الكل حاضر»
 // و'owner\t' يفلت من حراس SQL (مراجعة 21:26 منفذة بـSQLite فعلي):
 // مجموعة بياض صريحة واحدة لكل trim في SQL.
-export const SQL_WS = 'char(9,10,11,12,13,32,160,65279)';
+export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)'; // مجموعة String.trim كاملة: ناقصها كان يفرّق SQL عن JS في U+2003 وأخواتها (مراجعة 21:56)
 
 // ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
 
@@ -100,7 +100,7 @@ export async function getSettings(env) {
     showTable: bool('showTable'),
     showRecordCard: bool('showRecordCard'),
     // تاريخ بداية التسجيل على اللوحة: إعداد يضبطه المالك، فارغ = كل السجلات.
-    startDate: raw.start_date || '',
+    startDate: typeof raw.start_date === 'string' ? raw.start_date.trim() : '', // بياض لصق يدوي كان يفرّق سلسلة البوت عن الموقع (مراجعة 21:56)
   };
 }
 
@@ -428,7 +428,7 @@ export async function getBotUser(env, telegramId) {
   // نقل الملكية في env لم يُسقط مالكًا قديمًا في القاعدة فبقيت له إدارة
   // المستخدمين وزر توكن المشرف (تدريب 19:56 منفذ): env هو مصدر السلطة،
   // وصف owner مختلف عنه يُعامل admin لحد ما يُراجع يدويًا.
-  const staleOwner = dbRole === 'owner' && Number.isSafeInteger(ownerId) && ownerId > 0;
+  const staleOwner = dbRole === 'owner'; // وصولنا هنا يعني env لا تساويه (مختلفة أو فاسدة/غائبة): فساد مصدر السلطة كان يُحيي صف مالك كاملًا (تدريب 21:56)
   return { ...row, role: staleOwner ? 'admin' : dbRole, staleOwnerRow: staleOwner,
     can_view: row.can_view === 1 ? 1 : 0, can_edit: row.can_edit === 1 ? 1 : 0,
     active: 1, isEnvOwner: false };
@@ -987,6 +987,12 @@ async function parseAddUser(env, text) {
   // فواصل بره القائمة (+ = — • إيموجي) كانت تُبتلع وتمنح المجموعة الأولى admin
   // (مراجعة 21:26 منفذة): أي فاصل غير حرفي بين مجموعتي أرقام مجموعة معرّف.
   if (/^\p{Nd}+(?:[^\p{L}\p{Nd}]+\p{Nd}+)*$/u.test(firstTok)) return 'grouped-id';
+  // مجموعة معرّف ملزوقة باسم (67890أحمد) كانت تُبتلع وتمنح admin، ودور
+  // ملزوق بلا فاصل (أحمدadmin/مشرفأحمد) كان يُبتلع viewer (مراجعة 21:56):
+  // توضيح ولا كتابة، وفرانكو برقم واحد (3laa) يفضل مقبولًا.
+  if (/^\p{Nd}{4,}\p{L}/u.test(firstTok)) return 'grouped-id';
+  if (match[2].trim().split(/\s+/).some((w) => /^(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)\p{L}|\p{L}(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/iu.test(w)
+    && !/^(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(w))) return 'role-ambiguous';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -1336,6 +1342,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // إجابة زر منتهية (query too old) ابتلعت سبب الرفض كله (تدريب
       // 09:26 منفذ): التنبيه المؤقت وحده قناة وحيدة، فالبديل رسالة دائمة.
       if (text) await sendMessage(env, chatId, text, undefined, fetchFn, threadId).catch(() => {});
+      return true; // غير 429 (إجابة منتهية) كان يرجع undefined فيُفسَّر وقوفًا وتضيع الشاشة (مراجعة 21:56)
     }
   };
 
@@ -1437,7 +1444,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // مسمّاة (تدريب 21:26). الأزرار القديمة بلا متوقعة لسه مقبولة.
         if (expectedArg !== undefined && expectedArg !== currentCode
           && status !== currentNorm) {
-          await answerCallback(`اتغيّرت من وقت ما فتحت الشاشة — دلوقتي ${currentNorm === 'present' ? 'حاضر ✓' : currentNorm === 'absent' ? 'غائب #' : 'ناقص ؟'}، راجع واضغط من جديد.`);
+          if (!(await answerCallback(`اتغيّرت من وقت ما فتحت الشاشة — دلوقتي ${currentNorm === 'present' ? 'حاضر ✓' : currentNorm === 'absent' ? 'غائب #' : 'ناقص ؟'}، راجع واضغط من جديد.`))) return { handled: true, reason: 'rate-limited' }; // 429 لا إرسال ثانٍ (21:56)
           const screenC = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
           await reply(env, ctx, screenC.text, screenC.replyMarkup, fetchFn);
           return { handled: true, reason: 'stale-set-button' };
@@ -1445,7 +1452,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // مسح يوم ناقص أصلًا كان يعلن «اتسجل» بلا أي تغيير (مراجعة 21:56)
         if (status === null) {
           if (!existing) {
-            await answerCallback('هو أصلًا ناقص ؟ — مفيش حاجة تتمسح.');
+            if (!(await answerCallback('هو أصلًا ناقص ؟ — مفيش حاجة تتمسح.'))) return { handled: true, reason: 'rate-limited' };
             const screen0 = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, action };
@@ -1503,7 +1510,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             && new Set(snapshot).size === snapshot.length
             && snapshot.every((id) => currentIds.includes(id)));
           if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
-            await answerCallback('فيه غياب مسجل — أكّد الأول.');
+            if (!(await answerCallback('فيه غياب مسجل — أكّد الأول.'))) return { handled: true, reason: 'rate-limited' };
             await reply(env, ctx,
               // قائمة غائبين بلا سقف كسرت حد 4096 فمات التأكيد (مراجعة
               // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
@@ -1538,7 +1545,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await answerCallback('دي صلاحية المالك بس.');
           return { handled: true, reason: 'owner-only' };
         }
-        await answerCallback();
+        if (!(await answerCallback())) return { handled: true, reason: 'rate-limited' }; // 429 فرع المالك كان يكتب صلاحية ويرسل ثانيًا (تدريب+مراجعة 21:56)
         if (action === 'users') {
           if (args.length > 1 || (args[0] !== undefined && !/^\d{1,6}$/.test(args[0]))) {
             await reply(env, ctx, '⚠️ طلب غير صالح — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
