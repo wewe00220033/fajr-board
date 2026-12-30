@@ -194,7 +194,16 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   };
   // اكتمال اليوم أثناء التشغيلة بعد اللقطة كان لا يوقف الإرسال
   // (تدريب 06:26 منفذ، مهمة 67): إعادة قراءة بعد الحجز قبل الإرسال.
-  const fresh = await getBoardData(env);
+  // عطل D1 عابر في القراءة الطازجة بعد الحجز جمّد الخانة بلا إرسال ولا
+  // إعادة محاولة (تدريب 09:26 منفذ): كل await بعد الحجز وقبل أول أثر
+  // خارجي جوه نطاق فك الحجز، لا نقطة واحدة ممثلة للباقي.
+  let fresh;
+  try {
+    fresh = await getBoardData(env);
+  } catch (err) {
+    await releaseClaim();
+    throw err;
+  }
   // صفر مشاركين في القراءة الطازجة كان يتصنف «complete» فراغيًا ويفك
   // الحجز بهدوء (مراجعة 06:56 منفذة): لا هدف أصلًا تصنيف مستقل أحمر.
   if (!fresh.participants.length) {

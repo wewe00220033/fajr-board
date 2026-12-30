@@ -36,7 +36,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "247"
+          FAJR_MIN_TESTS: "251"
         run: test "$(grep -rhoE "^test\(['\"\\`]" test worker/test --include='*.test.mjs' | wc -l)" -ge "$FAJR_MIN_TESTS"
       # حد عدد المهام مثبّت متقاطعًا هنا كمان: تخفيضه في ملف الاختبار
       # وحده كان يعدّي أخضر (طفرة 06:56 تسربت).

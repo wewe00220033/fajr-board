@@ -651,3 +651,29 @@ test('حارس الخطة: صفر مشاركين في القراءة الطاز�
   assert.equal(res.reason, 'no-participants');
   assert.ok(writes.some((s) => s.startsWith('DELETE FROM reminder_log')), 'حجز خانة بلا مشاركين ما اتفكش');
 });
+
+test('حارس الخطة: عطل D1 في القراءة الطازجة بعد حجز التذكير يفك الحجز', async () => {
+  // تدريب 09:26 منفذ: إعادة القراءة بعد الحجز كانت بره نطاق فك الحجز،
+  // فعطل عابر جمّد خانة الصباح وضاع التذكير رغم بقاء النافذة.
+  const { DB, writes } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  let participantReads = 0;
+  const flakyDb = { prepare: (sql) => {
+    const stmt = DB.prepare(sql);
+    if (!sql.includes('FROM participants')) return stmt;
+    return { bind(...a) { stmt.bind(...a); return this; },
+      all: async () => {
+        participantReads += 1;
+        if (participantReads === 2) throw new Error('D1 transient');
+        return stmt.all();
+      },
+      run: (...a) => stmt.run(...a) };
+  } };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: flakyDb };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  await assert.rejects(
+    runReminders(env, new Date('2026-12-29T09:00:00Z'), fetchFn), /D1 transient/);
+  const release = writes.find((w) => w.sql.startsWith('DELETE FROM reminder_log'));
+  assert.deepEqual(release?.args, ['2026-12-29', 'morning'],
+    'عطل القراءة الطازجة بعد الحجز ما فكّش الحجز فلا إعادة محاولة');
+});

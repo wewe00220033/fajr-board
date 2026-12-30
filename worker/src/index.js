@@ -153,8 +153,12 @@ async function handleRecord(request, env) {
   // باحترام الاقتباس، اسم charset بالضبط، والتكرار رفض قبل الكتابة.
   const ctParams = [];
   {
-    let cur = ''; let quoted = false;
+    let cur = ''; let quoted = false; let escaped = false;
     for (const ch of (request.headers.get('content-type') ?? '')) {
+      // اقتباس مهرب \" داخل بارامتر سابق قلب حالة الاقتباس فرفض طلبًا
+      // سليمًا 415 (مراجعة 09:26): الهروب داخل الاقتباس لا يبدّل الحالة.
+      if (escaped) { cur += ch; escaped = false; continue; }
+      if (quoted && ch === '\\') { cur += ch; escaped = true; continue; }
       if (ch === '"') quoted = !quoted;
       if (ch === ';' && !quoted) { ctParams.push(cur); cur = ''; } else cur += ch;
     }

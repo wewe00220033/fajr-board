@@ -17,7 +17,7 @@
       Authorization: Bearer ADMIN_TOKEN
       body { date, participantId, status: "present"|"absent"|null }  (null = مسح)
 
-  توكن المشرف: sessionStorage بس، عمره ما بيتحط في config ولا localStorage.
+  توكن المشرف: بيتحفظ على الجهاز (localStorage) لحد الخروج أو رفض 401، عمره ما بيتحط في config.
   المشاهد من غير أي أزرار تسجيل؛ التنقل بين الأيام متاح للكل.
 
   حساب السلسلة:
@@ -300,7 +300,7 @@ async function fetchBoardData() {
   }
 }
 
-async function postRecord(date, participantId, status) {
+async function postRecord(date, participantId, status, token = apiAdminToken()) {
   // طلب كتابة معلّق بلا مهلة كان يقفل busy للأبد والواجهة عارضة حاضر
   // متفائلًا كأنه تم (تدريب 02:26 منفذ): مهلة زي الجلب، ونتيجتها
   // «غير مؤكد» يحسمها استرداد اللوحة في recordMany.
@@ -313,7 +313,7 @@ async function postRecord(date, participantId, status) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiAdminToken(),
+      Authorization: 'Bearer ' + token,
     },
     body: JSON.stringify({ date, participantId: Number(participantId), status }),
     });
@@ -783,9 +783,12 @@ async function recordMany(entries) {
   state.refreshSeq += 1;
   state.busy = true;
   renderRecord();
+  // خروج المشرف أثناء حفظ متعدد قطع بقية التسجيلات 401 بعد جزء ناجح
+  // (مراجعة 09:26): هوية العملية تُلتقط مرة واحدة قبل الحلقة.
+  const token = apiAdminToken();
   try {
     for (const entry of entries) {
-      await postRecord(entry.date, entry.participantId, entry.status);
+      await postRecord(entry.date, entry.participantId, entry.status, token);
     }
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
     showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');

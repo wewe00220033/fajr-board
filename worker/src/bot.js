@@ -558,6 +558,9 @@ async function parseAddUser(env, text) {
     .replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6f0));
   // موبايل بصيغة +20/0020 الدولية كان يسقط في رسالة الصيغة العامة
   // (تدريب 23:26): رفض هاتف صريح زي بقية صيغ الهاتف.
+  // اسم مستخدم Telegram (@ahmed) صيغة طبيعية عند المالك سقطت في رسالة
+  // الصيغة العامة (تدريب 09:26 منفذ): تشخيص مسمّى، فالاسم لا يتحول لرقم.
+  if (/^@\S/.test(body)) return 'username';
   if (/^\+/.test(body) || /^0020(10|11|12|15)\d{8}\b/.test(body)) return 'phone-plus';
   // حد أعلى 15 خانة: أطول من كده Number بيقرّب صامتًا لرقم شخص آخر
   // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
@@ -842,10 +845,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   // Telegram يقبل إجابة callback واحدة: إجابة فارغة قبل الفعل كانت تحرق
   // قناة إبلاغ الخطأ فلا يصل المستخدم شيء (تدريب 07:26 منفذ).
   let callbackAnswered = false;
-  const answerCallback = (text) => {
-    if (!callback) return Promise.resolve();
+  const answerCallback = async (text) => {
+    if (!callback) return;
     callbackAnswered = true;
-    return tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn).catch(() => {});
+    try {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn);
+    } catch {
+      // إجابة زر منتهية (query too old) ابتلعت سبب الرفض كله (تدريب
+      // 09:26 منفذ): التنبيه المؤقت وحده قناة وحيدة، فالبديل رسالة دائمة.
+      if (text) await sendMessage(env, chatId, text, undefined, fetchFn, threadId).catch(() => {});
+    }
   };
 
   // قراءة المستخدم ورد الرفض داخل try: فشل D1 أو إرسال الرفض كان يخرج
@@ -1105,9 +1114,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     // أمر في وصف صورة/ملف (caption) كان يُبتلع في القائمة العامة فيظن
     // المالك إنه اتنفذ (تدريب 08:56 منفذ): رد صريح ولا تنفيذ — تنفيذ
     // caption أخطر لأن صورة محوّلة قد تحمل أمرًا جاهزًا.
-    const caption = String(update.message?.caption ?? '').trim();
-    if (/^\//.test(caption)
-      || (update.message?.caption_entities ?? []).some((e) => e?.type === 'bot_command')) {
+    // شبه أمر في caption (RLM قبل الشرطة/شرطة كاملة العرض) رجع للقائمة
+    // العامة، وcaption_entities غير المصفوفة أسكتت الرد (مراجعة 09:26):
+    // كشف الرفض بنفس تطبيع النص، ونوع الكيانات يُفحص قبل .some.
+    const caption = String(update.message?.caption ?? '')
+      .replace(/^[\u061C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]+/, '').trim();
+    const captionEntities = Array.isArray(update.message?.caption_entities)
+      ? update.message.caption_entities : [];
+    if (/^[/\uFF0F]/.test(caption)
+      || captionEntities.some((e) => e?.type === 'bot_command')) {
       await sendMessage(env, chatId, 'الأمر المكتوب في وصف صورة أو ملف ما بيتنفذش هنا — ابعت الأمر كنص لوحده عشان يتنفذ.', mainMenu(env, user), fetchFn, threadId);
       return { handled: true, reason: 'caption-command' };
     }
@@ -1176,6 +1191,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الإضافة ما اتكتبتش في قاعدة البيانات فما اتنفذتش — جرّب تاني، ولو اتكررت راجع حالة D1.', undefined, fetchFn, threadId);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn, threadId);
+      } else if (added === 'username') {
+        await sendMessage(env, chatId, 'اسم المستخدم (@...) ما بيتحولش لرقم Telegram وما ينفعش للإضافة — ابعت الرقم نفسه: الشخص يبعت /start للبوت أو يجيب رقمه من بوت معرفة الرقم، وبعدين /adduser الرقم الاسم admin', undefined, fetchFn, threadId);
       } else if (!added) {
         await sendMessage(
           env,

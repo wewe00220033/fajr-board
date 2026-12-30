@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 247, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 251, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=45', 'app.js?v=45',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=46', 'app.js?v=46',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1518,7 +1518,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.equal(manifest.orientation, 'portrait', 'اتجاه PWA مش portrait');
   assert.equal(manifest.theme_color, '#111111', 'theme_color الـmanifest انحرف');
-  assert.equal(manifest.background_color, '#ffffff', 'background_color الـmanifest انحرف');
+  assert.equal(manifest.background_color, '#111111', 'background_color الـmanifest انحرف');
   assert.deepEqual(
     [...pagesWorkflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]).sort(),
     ['actions/checkout@v4', 'actions/checkout@v4', 'actions/configure-pages@v5',
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=45']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=46']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2001,8 +2001,12 @@ test('حارس الخطة: توكن التجريبي معزول عن توكن AP
   // بتاريخ جهاز أسبق من البداية الحقيقية.
   assert.match(appJs, /DEMO_ADMIN_KEY = 'fajr-board-demo-admin-token'/, 'مفتاح توكن تجريبي منفصل غائب');
   assert.match(appJs, /tokenKey = state\.mode === 'demo' \? DEMO_ADMIN_KEY : ADMIN_KEY/, 'حفظ التوكن لا يفرّق الوضع');
-  assert.equal((appJs.match(/Authorization: 'Bearer ' \+ apiAdminToken\(\)/g) ?? []).length, 2,
+  // مسارا الشبكة: جلب بديل المشرف مباشرة، والتسجيل بهوية ملتقطة مرة
+  // واحدة من apiAdminToken قبل حلقة الحفظ (مراجعة 09:26).
+  assert.equal((appJs.match(/Authorization: 'Bearer ' \+ apiAdminToken\(\)/g) ?? []).length, 1,
     'مسار شبكة يرسل توكنًا غير توكن API');
+  assert.equal((appJs.match(/Authorization: 'Bearer ' \+ token,/g) ?? []).length, 1,
+    'مسار التسجيل لا يستعمل الهوية الملتقطة');
   assert.doesNotMatch(appJs, /Authorization: 'Bearer ' \+ adminToken\(\)/, 'توكن التجريبي قد يُرسل للخادم');
   assert.match(appJs, /state\.mode !== 'demo' && entries\.some\(\(e\) => e\.date < INITIATIVE_START\)/,
     'حارس بداية المبادرة يقيد التجريبي النسبي');
@@ -2280,7 +2284,7 @@ test('حارس الخطة: جسم اختبار فارغ وملف حالة إعا
   // طفرة 07:26 تسربت: تفريغ جسم اختبار عدّى 237/237 لأن الحد بيعدّ
   // إعلانات test بس. كل مقطع اختبار لازم فيه assert فعلي.
   const segments = allTestSources.split(/^test\(/m).slice(1);
-  assert.ok(segments.length >= 247, 'عدد مقاطع الاختبارات تحت الحد');
+  assert.ok(segments.length >= 251, 'عدد مقاطع الاختبارات تحت الحد');
   for (const seg of segments) {
     // assert لاحق في helper بعد الاختبار كان يقنّع جسمًا فارغًا لأن
     // المقطع يمتد للاختبار التالي (مراجعة 07:56 بمحاكاة): الفحص يقف
@@ -2388,4 +2392,32 @@ test('حارس الخطة: نهاية الجدول بعد النهاردة وت�
   // مراجعة 08:56: خطوة YAML بشرطة منفردة أفلتت من جرد الخطوات.
   assert.doesNotMatch(pagesWorkflow, /^\s*-\s*$/m,
     'خطوة YAML بصيغة شرطة منفردة تفلت من جرد الخطوات');
+});
+
+test('حارس الخطة: قائمة وسوم el مثبّتة ومحددات حالة مهربة أو بالسمة مرفوضة وتوكن محفوظ معلن', () => {
+  // طفرة 09:26 تسربت: توسيع قائمة el بـa عدّى أخضر لأن الاختبار فحص
+  // الوسوم المستعملة وscript بس. القائمة نفسها مثبّتة سلوكيًا.
+  const elFn = appJs.match(/function el\(tag, className, text\) \{[\s\S]*?\n\}/)?.[0];
+  const elRun = (tag) => vm.runInNewContext(`${elFn}; el(${JSON.stringify(tag)}, 'x', 'نص')`,
+    { document: { createElement: (t) => ({ tag: t }) } });
+  for (const tag of ['a', 'img', 'iframe', 'form', 'input', 'script']) {
+    assert.throws(() => elRun(tag), /غير مسموح/, `el يقبل وسمًا بره القائمة: ${tag}`);
+  }
+  // مراجعة 09:26: .badge\-present و[class~="badge-present"] قلبا لون
+  // حاضر وCI أخضر. أي هروب أو محدد سمة يستهدف كلاس حالة مرفوض.
+  const cssNoComments = stylesCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(cssNoComments, /\.(?:badge|cell)\\|\[class[~|^$*]?=/,
+    'محدد حالة مهرب أو بالسمة يتجاوز حارس الألوان');
+  // مراجعة 09:26: التوثيق وعد بـsessionStorage والتنفيذ localStorage.
+  for (const [name, src] of [['app.js', appJs], ['index.html', indexHtml],
+    ['config.example.js', read('config.example.js')]]) {
+    assert.doesNotMatch(src, /sessionStorage بس|بيتمسح لما (التبويب|تقفل)/,
+      `${name} يعد بمسح توكن المشرف عند إغلاق التبويب خلاف التنفيذ`);
+  }
+  // خروج المشرف أثناء حفظ متعدد: الهوية تُلتقط مرة قبل الحلقة.
+  assert.match(appJs, /const token = apiAdminToken\(\);[\s\S]{0,200}postRecord\(entry\.date, entry\.participantId, entry\.status, token\)/,
+    'حفظ متعدد يقرأ التوكن عند كل طلب فيقطعه الخروج');
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.background_color, manifest.theme_color,
+    'خلفية بداية PWA لا تطابق الغامق الافتراضي');
 });

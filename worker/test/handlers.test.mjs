@@ -2683,3 +2683,72 @@ test('حارس الخطة: زر تأكيد الكل حاضر تحت حد callbac
   assert.equal((await post('application/json; charset=utf-8; charset=utf-16')).status, 415,
     'charset مكرر متعارض عدّى وكتب');
 });
+
+test('حارس الخطة: شبه أمر caption وكيانات مشوهة واسم مستخدم وبديل إجابة زر فاشلة', async () => {
+  // مراجعة 09:26: caption بـRLM/شرطة كاملة رجع للقائمة، وكيانات غير
+  // مصفوفة أسكتت الرد. تدريب 09:26: @username بلا تشخيص، ورفض زر
+  // بإجابة منتهية بلا أي رسالة دائمة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push({ url: String(url), ...JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const caption of ['\u200F/adduser 123456789 أحمد admin', '／adduser 123456789 أحمد admin']) {
+    sent.length = 0;
+    const res = await handleUpdate({ message: { from: { id: 999 },
+      chat: { id: 999, type: 'private' }, caption } }, envBot, fetchFn);
+    assert.equal(res.reason, 'caption-command', `شبه أمر caption ابتُلع: ${caption}`);
+    assert.ok(sent.some((m) => String(m.text ?? '').includes('ما بيتنفذش')),
+      'شبه أمر caption بلا رد صريح');
+  }
+  sent.length = 0;
+  const malformed = await handleUpdate({ message: { from: { id: 999 },
+    chat: { id: 999, type: 'private' }, caption: 'صورة', caption_entities: 'bot_command' } },
+    envBot, fetchFn);
+  assert.notEqual(malformed.reason, 'error', 'caption_entities مشوهة أسكتت الرد');
+  sent.length = 0;
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser @ahmed_fajr أحمد admin' } }, envBot, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('اسم المستخدم (@...)')),
+    'اسم مستخدم Telegram سقط في رسالة الصيغة العامة');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
+    'اسم مستخدم كتب مستخدمًا');
+  // رفض زر بإجابة منتهية: البديل رسالة دائمة بنفس السبب
+  sent.length = 0;
+  const failingAnswer = async (url, init) => {
+    sent.push({ url: String(url), ...JSON.parse(init.body) });
+    if (String(url).endsWith('/answerCallbackQuery')) {
+      return new Response(JSON.stringify({ ok: false, description: 'query is too old' }),
+        { headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const rejected = await handleUpdate({ callback_query: { id: 'cb', from: { id: 555 },
+    data: 'set:2026-12-28:1:present',
+    message: { message_id: 7, chat: { id: 555, type: 'private' } } } }, envBot, failingAnswer);
+  assert.equal(rejected.reason, 'no-edit');
+  assert.ok(sent.some((m) => m.url.endsWith('/sendMessage')
+    && String(m.text ?? '').includes('مش مسموح لك تسجّل')),
+  'رفض زر بإجابة فاشلة بلا رسالة دائمة بديلة');
+});
+
+test('حارس الخطة: charset بعد اقتباس مهرب في بارامتر سابق لا يرفض طلبًا سليمًا', async () => {
+  // مراجعة 09:26 بتنفيذ: note="a\";charset=utf-16" قلب حالة الاقتباس
+  // فرفض charset=utf-8 الفعلي 415 برسالة مضللة.
+  const fake = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json; note="a\\";charset=utf-16"; charset=utf-8',
+      authorization: 'Bearer admin-x',
+    },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: 'view-x', ADMIN_TOKEN: 'admin-x', DB: fake.DB });
+  assert.equal(res.status, 200, 'اقتباس مهرب في بارامتر سابق رفض تسجيلًا سليمًا');
+  assert.equal(fake.records['2026-12-28']?.[1], 'present', 'التسجيل السليم ما اتكتبش');
+});

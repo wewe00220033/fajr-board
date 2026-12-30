@@ -8,14 +8,14 @@
   <title>مبادرة رجال الفجر</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=45">
+  <link rel="stylesheet" href="styles.css?v=46">
   <!--
     config.js غير موجود في الريبو عمدًا: انسخ config.example.js إلى config.js
     وحط فيه apiBase وviewToken. لو الملف مش موجود الصفحة بتشتغل بوضع تجريبي محلي.
-    توكن المشرف ما بيتحطش هنا أبدًا؛ بيتدخل من زرار «دخول المشرف» وبيتخزن sessionStorage بس.
+    توكن المشرف ما بيتحطش هنا أبدًا؛ بيتدخل من زرار «دخول المشرف» وبيتخزن على جهاز المشرف لحد الخروج.
   -->
   <script src="config.js" defer></script>
-  <script src="app.js?v=45" defer></script>
+  <script src="app.js?v=46" defer></script>
 </head>
 <body>
   <div class="page">
@@ -130,8 +130,8 @@
     <form id="adminForm" method="dialog">
       <h2 id="adminDialogTitle">دخول المشرف</h2>
       <p class="note" id="adminDialogNote">
-        حط توكن المشرف. التوكن بيتخزن في <code>sessionStorage</code> بس،
-        يعني بيتمسح لما تقفل التبويب، ومش بيتبعت غير للـAPI مع طلبات التسجيل.
+        حط توكن المشرف. التوكن بيتخزن على جهازك لحد ما تخرج بنفسك،
+        ومش بيتبعت غير للـAPI مع طلبات التسجيل.
       </p>
       <label class="token-label">توكن المشرف
         <input type="password" id="adminTokenInput" autocomplete="off" dir="ltr" required aria-describedby="adminDialogNote">
