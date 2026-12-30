@@ -309,7 +309,10 @@ async function boardText(env, user) {
   // من غير تاريخ بداية ومن غير أي سجلات ما نخترعش بداية: السلسلة = الأساسية.
   const recordedDates = Object.keys(records).filter((d) => d <= today).sort();
   const rangeStart =
-    startDate && startDate <= today ? startDate : recordedDates[0];
+    // تاريخ إعداد فاسد (1026) ضخّم السلسلة لـ365 ألفًا (تدريب 01:56):
+    // نفس عقد تواريخ التسجيل عند القراءة، والفاسد يسقط لأول سجل.
+    isValidDateString(startDate) && startDate >= INITIATIVE_START && startDate <= today
+      ? startDate : recordedDates[0];
   const dates = [];
   if (rangeStart) {
     const cursor = new Date(`${rangeStart}T00:00:00Z`);
@@ -415,16 +418,16 @@ async function userDetailScreen(env, telegramId) {
     rows.push([
       btn(
         u.role === 'admin' ? '⬇️ تخفيض لـ viewer' : '⬆️ ترقية لـ admin',
-        `urole:${u.telegram_id}`,
+        `urole:${u.telegram_id}:${u.role === 'admin' ? 'viewer' : 'admin'}`,
       ),
     ]);
   }
-  const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}`)];
+  const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}:${u.can_view ? '0' : '1'}`)];
   // زر تسجيل لمشاهد كان يقلب علمًا كامنًا ويعرض صلاحية وهمية (تدريب 19:54)
-  if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}`));
+  if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}:${u.can_edit ? '0' : '1'}`));
   rows.push(permRow);
   rows.push([
-    btn(u.active ? '🚫 تعطيل' : '✅ تفعيل', `uactive:${u.telegram_id}`),
+    btn(u.active ? '🚫 تعطيل' : '✅ تفعيل', `uactive:${u.telegram_id}:${u.active ? '0' : '1'}`),
     btn('🗑️ حذف', `udel:${u.telegram_id}`),
   ]);
   rows.push([btn('⬅️ المستخدمين', 'users')]);
@@ -768,32 +771,39 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
         } else {
           const targetId = Number(args[0]);
+          // قيمة مستهدفة صريحة لكل أزرار القلب لا vis وحدها: إعادة
+          // تسليم uactive كانت تعيد تفعيل المعطَّل صامتًا (تدريب 01:56).
+          // زر قديم بلا قيمة يترفض وتتعرض الشاشة الحالية.
+          const targeted = { urole: ['admin', 'viewer'], uview: ['0', '1'], uedit: ['0', '1'], uactive: ['0', '1'] };
+          if (targeted[action] && (args.length !== 2 || !targeted[action].includes(args[1]))) {
+            const screen0 = await userDetailScreen(env, targetId);
+            await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
+            return { handled: true, reason: 'bad-target' };
+          }
           if (action === 'urole') {
             await env.DB.prepare(
-              `UPDATE telegram_users
-                  SET role = CASE role WHEN 'admin' THEN 'viewer' ELSE 'admin' END,
-                      can_edit = CASE role WHEN 'admin' THEN 0 ELSE 1 END
+              `UPDATE telegram_users SET role = ?, can_edit = ?
                 WHERE telegram_id = ? AND role != 'owner'`,
             )
-              .bind(targetId)
+              .bind(args[1], args[1] === 'admin' ? 1 : 0, targetId)
               .run();
           } else if (action === 'uview') {
             await env.DB.prepare(
-              'UPDATE telegram_users SET can_view = 1 - can_view WHERE telegram_id = ?',
+              'UPDATE telegram_users SET can_view = ? WHERE telegram_id = ?',
             )
-              .bind(targetId)
+              .bind(Number(args[1]), targetId)
               .run();
           } else if (action === 'uedit') {
             await env.DB.prepare(
-              "UPDATE telegram_users SET can_edit = 1 - can_edit WHERE telegram_id = ? AND role = 'admin'", 
+              "UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND role = 'admin'",
             )
-              .bind(targetId)
+              .bind(Number(args[1]), targetId)
               .run();
           } else if (action === 'uactive') {
             await env.DB.prepare(
-              'UPDATE telegram_users SET active = 1 - active WHERE telegram_id = ?',
+              'UPDATE telegram_users SET active = ? WHERE telegram_id = ?',
             )
-              .bind(targetId)
+              .bind(Number(args[1]), targetId)
               .run();
           } else if (action === 'udel') {
             await reply(
@@ -903,6 +913,9 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         const screen = await usersScreen(env);
         await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn);
       }
+    } else if (/^\/(board|today|users)(@\w+)?\s+\S/i.test(text)) {
+      // أمر معروف بوسائط زائدة كان يبتلع في القائمة العامة (مراجعة 01:56)
+      await sendMessage(env, chatId, 'الأمر ده من غير وسائط — ابعته لوحده.', mainMenu(env, user), fetchFn);
     } else {
       await sendMessage(env, chatId, menuText(env, user, 'اختار من القائمة:'), mainMenu(env, user), fetchFn);
     }

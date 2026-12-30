@@ -105,6 +105,7 @@ const state = {
   showAll: (() => { try { return localStorage.getItem(SHOW_ALL_KEY) === '1'; } catch (e) { return false; } })(),
   period: loadPeriod(),     // فترة الجدول الافتراضية: قبل/بعد النهاردة
   busy: false,
+  pendingRefresh: false,
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
 };
 
@@ -764,6 +765,8 @@ async function recordMany(entries) {
   } finally {
     state.busy = false;
     renderAll();
+    // وعد «التحديث هيحصل بعده» كان بلا قائمة انتظار (مراجعة 01:56)
+    if (state.pendingRefresh) { state.pendingRefresh = false; refreshBoard(true); }
   }
 }
 
@@ -964,6 +967,7 @@ async function refresh(manual) {
   if (state.mode !== 'api') return;
   if (state.busy) {
     // حجز رقم التسلسل قبل الخروج كان يبطل جلبًا جاريًا صامتًا (تدريب 21:26)
+    state.pendingRefresh = true;
     if (manual) showMessage('فيه حفظ جارٍ دلوقتي — التحديث هيحصل بعده تلقائيًا.', '');
     return;
   }
@@ -994,10 +998,14 @@ async function init() {
       // بيتقطع عند أول حرف بره [A-Za-z0-9_-] ويتخزن ناقصًا (تدريب 04:56)
       let token = m[1];
       try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
-      if (/^[\x21-\x7E]+$/.test(token)) localStorage.setItem(ADMIN_KEY, token);
-      else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
+      // تنظيف الرابط قبل الحفظ: تخزين يرمي كان يسيب التوكن في العنوان
+      // والسجل والمشرف غير مفعّل صامتًا (مراجعة 01:56).
       const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
+      if (/^[\x21-\x7E]+$/.test(token)) {
+        try { localStorage.setItem(ADMIN_KEY, token); }
+        catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
+      } else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
     } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|&|;|$)/i.test(location.hash)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة

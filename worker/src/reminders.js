@@ -141,7 +141,10 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
   // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
   if (!participants.length) {
-    return { sent: false, date, hour, reason: 'no-participants', times: reminderTimesForDate(date) };
+    // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
+    // التصنيف الأحمر جوه النافذة المستحقة بس.
+    const due = dueReminderSlot({ date, hour, complete: false, sentSlots: [] });
+    return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', times: reminderTimesForDate(date) };
   }
   const { complete } = dayCompleteness(participants, records[date]);
 
@@ -173,11 +176,20 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     return { sent: false, date, hour, slot, reason: 'already-sent' };
   }
 
-  const recipients = await reminderRecipients(env);
-  const text = reminderText(date, missingNames(participants, records[date]));
-  const markup = reminderMarkup(env, date);
   let delivered = 0;
   const failures = [];
+  let recipients;
+  try {
+    recipients = await reminderRecipients(env);
+  } catch (err) {
+    // استثناء بعد الحجز وقبل أي إرسال جمّد الخانة (تدريب 01:56):
+    // فك الحجز على كل مخارج الفشل قبل أول أثر خارجي.
+    await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
+      .bind(date, slot).run();
+    throw err;
+  }
+  const text = reminderText(date, missingNames(participants, records[date]));
+  const markup = reminderMarkup(env, date);
   for (const chatId of recipients) {
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);

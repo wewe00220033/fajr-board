@@ -458,3 +458,35 @@ test('حارس الخطة: صفر مشاركين مش اكتمال وحد الم
   assert.equal(r.reason, 'no-participants', 'صفر مشاركين اتصنف اكتمالًا');
   assert.equal(r.sent, false);
 });
+
+test('حارس الخطة: صفر مشاركين برّه النافذة مش فشل واستثناء بعد الحجز يفكّه', async () => {
+  // مراجعة/تدريب 01:56: no-participants كل ساعة، وحجز تجمّد باستثناء
+  // استعلام المستلمين قبل أي إرسال.
+  const emptyDb = { prepare: () => ({ bind() { return this; },
+    async all() { return { results: [] }; }, async first() { return null; } }) };
+  const env0 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: emptyDb };
+  const r0 = await runReminders(env0, new Date('2026-12-30T01:00:00Z'),
+    async () => { throw new Error('ما يبعتش'); }); // 03:00 القاهرة
+  assert.equal(r0.reason, 'not-due', 'صفر مشاركين برّه النافذة فشّل cron');
+  // حجز ينجح ثم استعلام المستلمين يرمي: الحجز لازم يتفك
+  const sqls = [];
+  let call = 0;
+  const DB = { prepare(sql) { sqls.push(sql); return { bind() { return this; },
+    async all() {
+      call += 1;
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, active: 1, sort_order: 1 }] };
+      if (sql.includes('FROM records')) return { results: [] };
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('reminder_log')) return { results: [] };
+      if (sql.includes('telegram_users')) throw new Error('D1 transient');
+      return { results: [] };
+    },
+    async first() { return null; },
+    async run() { return { meta: { changes: 1 } }; } }; } };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:x', DB };
+  await assert.rejects(
+    runReminders(env, new Date('2026-12-30T08:00:00Z'), async () => { throw new Error('ما يبعتش'); }),
+    /D1 transient/);
+  assert.ok(sqls.some((s) => s.includes('DELETE FROM reminder_log')),
+    'الحجز ما اتفكش بعد استثناء قبل أي توصيل');
+});

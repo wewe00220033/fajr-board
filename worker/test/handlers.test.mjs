@@ -775,14 +775,14 @@ test('حارس الخطة: أزرار تبديل صلاحيات مستخدم ا�
   for (const [action, column] of [['uedit', 'can_edit'], ['uview', 'can_view'], ['uactive', 'active']]) {
     await handleUpdate({
       callback_query: {
-        id: 'cb-t', from: { id: 999 }, data: `${action}:555`,
+        id: 'cb-t', from: { id: 999 }, data: `${action}:555:0`,
         message: { message_id: 5, chat: { id: 999, type: 'private' } },
       },
     }, envT, fetchFn);
     const w = fake.writes.filter((x) => x.sql.includes('UPDATE telegram_users')).at(-1);
-    assert.ok(w?.sql.includes(`${column} = 1 - ${column}`),
-      `تبديل ${column} بقى بلا أثر: ${w?.sql}`);
-    assert.deepEqual(w.args, [555]);
+    assert.ok(w?.sql.includes(`${column} = ?`),
+      `تبديل ${column} مش بقيمة مستهدفة: ${w?.sql}`);
+    assert.deepEqual(w.args, [0, 555]);
   }
 });
 
@@ -913,7 +913,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
     headers: { 'content-type': 'application/json' },
   });
   await handleUpdate(
-    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:123',
+    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:123:viewer',
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
@@ -1488,14 +1488,16 @@ test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تع
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:secret', DB };
   const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
     { headers: { 'content-type': 'application/json' } });
+  let pressData = 'urole:555:admin';
   const press = (id) => handleUpdate(
-    { callback_query: { id, from: { id: 999 }, data: 'urole:555',
+    { callback_query: { id, from: { id: 999 }, data: pressData,
       message: { message_id: 7, from: { id: 111, is_bot: true }, chat: { id: 999, type: 'private' } } } },
     envBot, fetchFn);
   await press('cb-promote');
   let row = db.prepare('SELECT role, can_edit FROM telegram_users WHERE telegram_id = 555').get();
   assert.equal(row.role, 'admin', 'الترقية لـadmin ما حصلتش');
   assert.equal(row.can_edit, 1, 'admin مترقّي بلا صلاحية تسجيل');
+  pressData = 'urole:555:viewer';
   await press('cb-demote');
   row = db.prepare('SELECT role, can_edit FROM telegram_users WHERE telegram_id = 555').get();
   assert.equal(row.role, 'viewer', 'التخفيض لـviewer ما حصلش');
@@ -1840,4 +1842,34 @@ test('حارس الخطة: كلمة دور غير أخيرة واسم ترقيم
     assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
       `adduser كتب رغم الغموض: ${text}`);
   }
+});
+
+test('حارس الخطة: إعادة تسليم زر تعطيل لا تفعّل وتاريخ إعداد فاسد لا يضخم وأمر بوسائط صريح', async () => {
+  // تدريب/مراجعة 01:56 منفذة: uactive قلب أعمى، start_date=1026 سلسلة
+  // 365269، و/board please ابتلع في القائمة العامة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envT = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:x', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envT, fetchFn);
+  await press('uactive:555:0');
+  await press('uactive:555:0'); // إعادة تسليم: نفس القيمة المستهدفة
+  const writes = fake.writes.filter((x) => x.sql.includes('SET active'));
+  assert.equal(writes.length, 2);
+  assert.ok(writes.every((w) => w.args[0] === 0), 'إعادة التسليم قلبت التعطيل لتفعيل');
+  const before = fake.writes.length;
+  const old = await press('uactive:555'); // زر قديم بلا قيمة
+  assert.equal(old.reason, 'bad-target');
+  assert.equal(fake.writes.length, before, 'زر قديم بلا قيمة كتب');
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/board please' } }, envT, fetchFn);
+  assert.ok(sent.some((m) => String(m.text).includes('من غير وسائط')), 'أمر بوسائط ابتلع صامتًا');
+  const botJs = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
+  assert.match(botJs, /isValidDateString\(startDate\) && startDate >= INITIATIVE_START/,
+    'تاريخ إعداد فاسد يدخل حساب السلسلة');
 });

@@ -303,7 +303,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 203, `عدد الاختبارات نقص: ${count} < 203`);
+  assert.ok(count >= 206, `عدد الاختبارات نقص: ${count} < 206`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -1408,7 +1408,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.match(appJs, /prefers-reduced-motion: reduce/, 'تمرير سلس بلا احترام تقليل الحركة');
   assert.doesNotMatch(appJs, /behavior: 'smooth'/, 'smooth غير مربوطة بفحص تقليل الحركة');
   // توكن hash ببياض لا يُخزن فيعلق وضع المشرف (تدريب 16:26).
-  assert.ok(appJs.includes(String.raw`/^[\x21-\x7E]+$/.test(token)) localStorage.setItem(ADMIN_KEY, token)`),
+  assert.ok(appJs.includes(String.raw`/^[\x21-\x7E]+$/.test(token)) {`) && appJs.indexOf('history.replaceState') < appJs.indexOf('localStorage.setItem(ADMIN_KEY, token)'),
     'توكن رابط غير ASCII يُخزن فيعلق التسجيل بلا 401');
   assert.match(appJs, /\[\^\\x21-\\x7E\]/, 'حوار التوكن يقبل عربي/إيموجي يقع في هيدر Authorization');
   assert.match(appJs, /searchParams\.delete\('view'\)/, '?view= يفضل في العنوان بعد رابط المشرف');
@@ -1467,7 +1467,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=35', 'app.js?v=35',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=36', 'app.js?v=36',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1731,7 +1731,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=35']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=36']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2035,4 +2035,17 @@ test('حارس الخطة: اتجاه إخفاء الأقسام وتفرد مت�
   assert.deepEqual([...sandbox.r],
     ['يوم', 'يوم', 'يومين', 'أيام', 'أيام', 'يوم', 'يوم', 'يوم', 'يوم', 'أيام', 'يوم'],
     'حدود جمع اليوم انحرفت عن CLDR');
+});
+
+test('حارس الخطة: صفحة 404 عربية منشورة وتحديث معلّق بعد الحفظ', () => {
+  // بحث/مراجعة 01:56: لا 404.html فالرابط الغلط يقع على GitHub العام،
+  // ووعد تحديث بعد الحفظ بلا قائمة انتظار.
+  const notFound = read('404.html');
+  assert.match(notFound, /dir="rtl"/);
+  assert.match(notFound, /href="\/fajr-board\/"/, 'رابط رجوع 404 مش مطلق المسار');
+  assert.doesNotMatch(notFound, /<script|config\.js|app\.js/, '404 تحمل سكربت/توكن');
+  assert.match(pagesWorkflow, /cp index\.html 404\.html/, '404 بره قائمة نسخ _site');
+  assert.match(appJs, /pendingRefresh = true/, 'تحديث أثناء الحفظ بلا حجز');
+  assert.match(appJs, /if \(state\.pendingRefresh\) \{ state\.pendingRefresh = false; refreshBoard\(true\); \}/,
+    'التحديث المعلّق ما بيتنفذش بعد الحفظ');
 });
