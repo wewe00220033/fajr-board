@@ -632,7 +632,9 @@ function renderTable() {
     'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
     (state.showAll
       ? ' — كل السجل المعروف.'
-      : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
+      : end > addDays(state.today, state.period.after)
+        ? ' — النهاية ممتدة لآخر سجل مستقبلي موجود، أبعد من النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + '.'
+        : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
     (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '') + truncated;
 
   const head = $('boardHead');
@@ -1127,4 +1129,12 @@ function registerServiceWorker() {
   });
 }
 
+// استعادة bfcache: لقطة ذاكرة قديمة بأزرار مشرف وبيانات مجمّدة ترجع
+// بزر الرجوع بعد خروج من تبويب تاني (بحث 04:56): إعادة رسم من حالة
+// التخزين الحالية + تحديث فوري، لا انتظار مؤقّت الدقيقة.
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted) return;
+  renderAll();
+  refresh(false);
+});
 document.addEventListener('DOMContentLoaded', init);

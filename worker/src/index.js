@@ -207,10 +207,13 @@ async function handleWebhook(request, env) {
   let update;
   try {
     const parsed = await readJsonBody(request);
-    if (parsed.duplicate) return new Response('bad request', { status: 400 });
+    // جسم فاسد/مكرر بعد مصادقة صحيحة: 400 يدعو Telegram لإعادة تسليم
+    // تحديث سام للأبد (مراجعة 04:56)؛ يُسقَط بـ200 ولوج، لا تنفيذ.
+    if (parsed.duplicate) { console.error('webhook duplicate keys dropped'); return new Response('ok', { status: 200 }); }
     update = parsed.value;
   } catch {
-    return new Response('bad request', { status: 400 });
+    console.error('webhook bad json dropped');
+    return new Response('ok', { status: 200 });
   }
   // نرد 200 دايمًا بعد التحقق عشان Telegram ما يعيدش الإرسال وينتج تسجيل مكرر؛
   // الأخطاء الداخلية بتتسجل في لوج الـ Worker.
@@ -258,7 +261,9 @@ export default {
   // كله في reminders.js.
   async scheduled(event, env, ctx) {
     // هوية الـcron: إضافة cron صيانة مستقبلًا لا تشغّل التذكير (مراجعة 20:56)
-    if (event?.cron !== '0 * * * *') { console.log('ignored cron:', event?.cron); return; }
+    // تعبير مكافئ معدّل من لوحة Cloudflare كان يوقف التذكير وينجح
+    // صامتًا في Past Events (تدريب 04:56 منفذ): المجهول يفشل بصوت.
+    if (event?.cron !== '0 * * * *') throw new Error(`unknown cron: ${event?.cron}`);
     ctx.waitUntil(
       runReminders(env)
         .then((result) => {

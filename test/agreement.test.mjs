@@ -309,7 +309,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 218, `عدد الاختبارات نقص: ${count} < 218`);
+  assert.ok(count >= 222, `عدد الاختبارات نقص: ${count} < 222`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -578,13 +578,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 526, `عدد المهام نقص: ${tasks.tasks.length} < 526`);
-  assert.ok(Math.max(...ids) >= 526, 'أعلى رقم مهمة نقص عن 526: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 530, `عدد المهام نقص: ${tasks.tasks.length} < 530`);
+  assert.ok(Math.max(...ids) >= 530, 'أعلى رقم مهمة نقص عن 530: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 291, `قواعد مرآة الحارس نقصت: ${rules.length} < 291`);
+  assert.ok(rules.length >= 296, `قواعد مرآة الحارس نقصت: ${rules.length} < 296`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1473,7 +1473,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=38', 'app.js?v=38',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=39', 'app.js?v=39',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1738,7 +1738,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=38']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=39']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2177,5 +2177,23 @@ test('حارس الخطة: بديل المشرف عند فشل شبكة/جسم �
   assert.match(appJs, /الجدول مقصوص عند أول 2000 صف/, 'قصّ الجدول صامت');
   assert.match(appJs, /دوس دخول تاني/, 'رسالة الحوار تطلب زرًا غير موجود');
   assert.match(pagesWorkflow, /config\.js دلاليًا غلط/, 'config المولد بلا فحص دلالي قبل الرفع');
-  assert.match(pagesWorkflow, /urlparse/, 'فحص config الدلالي بلا تحقق أصل');
+  assert.match(pagesWorkflow, /new URL\(apiBase\)/, 'فحص config الدلالي مش بمحلّل المستهلك');
+});
+
+test('حارس الخطة: استعادة bfcache تعيد الرسم والتحديث وسطر المدى صادق', () => {
+  // بحث/مراجعة 04:56: لقطة bfcache بأزرار مشرف قديمة، وسطر مدى يصف
+  // نهاية غير المعروضة عند سجل مستقبلي.
+  assert.match(appJs, /addEventListener\('pageshow'/, 'لا معالج pageshow لاستعادة bfcache');
+  assert.match(appJs, /e\.persisted\) return;[\s\S]{0,120}renderAll\(\);[\s\S]{0,60}refresh\(false\)/,
+    'استعادة bfcache بلا إعادة رسم وتحديث فوري');
+  assert.match(appJs, /النهاية ممتدة لآخر سجل مستقبلي/, 'سطر المدى يكذب عند امتداد النهاية');
+  assert.match(pagesWorkflow, /JSEOF/, 'فحص config الدلالي مش Node بمحلّل المستهلك');
+  assert.doesNotMatch(pagesWorkflow, /urlparse/, 'فحص config رجع لمحلّل أرحم من المتصفح');
+});
+
+test('حارس الخطة: فشل تذكير جزئي يرمي في scheduled لا نجاح صامت', () => {
+  // طفرة M5 تسربت 04:56: حذف شرط failures خلّى الجزئي يبان ناجحًا.
+  const sched = workerIndex.slice(workerIndex.indexOf('async scheduled'));
+  assert.match(sched, /result\.failures\?\.length/, 'شرط فشل التذكير الجزئي غائب من scheduled');
+  assert.match(sched, /unknown cron/, 'cron مجهول لا يرمي بصوت');
 });

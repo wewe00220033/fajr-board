@@ -117,6 +117,9 @@ function fakeDb({ settingsRows = [] } = {}) {
         if (this.args?.[0] === 77777) {
           return { telegram_id: 77777, display_name: 'مشرف قائم', role: 'admin', can_view: 1, can_edit: 1, active: 1 };
         }
+        if (this.args?.[0] === 88888) {
+          return { telegram_id: 88888, display_name: 'مشرف موقوف التسجيل', role: 'admin', can_view: 1, can_edit: 0, active: 1 };
+        }
         if (this.args?.[0] === 888) {
           return { telegram_id: 888, display_name: 'معطّل', role: 'admin', can_view: 1, can_edit: 1, active: 0 };
         }
@@ -1460,7 +1463,11 @@ test('حارس الخطة: هوية ضاغط الزر من callback.from وtg ت
   assert.deepEqual(calls[0].body, { chat_id: 999, text: 'اختبار' });
   // cron غريب: صفر لمس لقاعدة البيانات (DB ترمي لو اتلمست)
   const boomDb = { prepare() { throw new Error('DB touched'); } };
-  await worker.scheduled({ cron: '*/5 * * * *' }, { DB: boomDb }, { waitUntil() { throw new Error('waitUntil'); } });
+  // ومن فحص 04:56: cron مجهول يرمي بصوت (تعبير مكافئ معدّل من اللوحة
+  // كان يوقف التذكير بنجاح صامت) مع صفر لمس لقاعدة البيانات.
+  await assert.rejects(
+    () => worker.scheduled({ cron: '*/5 * * * *' }, { DB: boomDb }, { waitUntil() { throw new Error('waitUntil'); } }),
+    /unknown cron/);
 });
 
 test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تعديلات المالك وurole يمنح التسجيل فعليًا', async () => {
@@ -1665,20 +1672,21 @@ test('حارس الخطة: دور ملتبس ومحارف تنسيق وأرقا�
   }
   assert.equal(fake.writes.filter((w) => w.sql.includes('records')).length, 0,
     'طلب بمفاتيح مكررة كتب سجلًا رغم الرفض');
-  // webhook: جسم فاسد بسر صحيح 400، وبسر غلط 403، ومفاتيح مكررة 400.
+  // webhook: جسم فاسد/مكرر بسر صحيح يُسقَط بـ200 (400 يدعو لإعادة
+  // تسليم سام، مراجعة 04:56)، وبسر غلط 403 قبل أي تحليل.
   const hookEnv = { WEBHOOK_SECRET: 'hook-secret', DB: fakeDb().DB };
   const badJson = await worker.fetch(new Request('https://x.test/telegram/webhook', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
     body: 'not-json{',
   }), hookEnv);
-  assert.equal(badJson.status, 400, 'webhook بجسم فاسد رجع غير 400 فاختفى عن المراقبة');
+  assert.equal(badJson.status, 200, 'webhook بجسم فاسد بعد مصادقة رجع غير 200 فيُعاد تسليمه');
   const dupHook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
     body: '{"update_id":1,"update_id":2}',
   }), hookEnv);
-  assert.equal(dupHook.status, 400, 'webhook بمفاتيح مكررة عدّى');
+  assert.equal(dupHook.status, 200, 'webhook بمفاتيح مكررة بعد مصادقة رجع غير 200 فيُعاد تسليمه');
 });
 
 test('حارس الخطة: معرّف مجمع بأرقام عربية ودور قريب الصيغة ما يمنحوش صلاحية غلط', async () => {
@@ -2071,4 +2079,66 @@ test('حارس الخطة: خطأ بعد كتابة ملتزمة لا يفك ح�
   await handleUpdate(edited, envBot, fetchFn);
   assert.equal(sent.filter((m) => String(m.text).includes('ما بيتنفذش')).length, 1,
     'تعديل مكرر رد مرتين');
+});
+
+test('حارس الخطة: اسم فرانكو برقم وحفظ can_edit وحجز بلا meta يفشل مغلقًا', async () => {
+  // تدريب/مراجعة 04:56: 3laa اترفض كرقم مقسّم، وإعادة adduser بلا دور
+  // رجّعت can_edit، وحجز بلا meta.changes فشل مفتوحًا.
+  const { handleUpdate, allowedOrigin } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } });
+  await handleUpdate(msg('/adduser 555002 3laa admin'), envBot, fetchFn);
+  assert.deepEqual(
+    fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1)?.args,
+    [555002, '3laa', 'admin', 1], 'اسم فرانكو مشروع اترفض أو اتشوّه');
+  const before = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length;
+  await handleUpdate(msg('/adduser 12345 67890 admin'), envBot, fetchFn);
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length,
+    before, 'رقم مقسّم منح صاحب المجموعة الأولى');
+  await handleUpdate(msg('/adduser 88888 اسم جديد'), envBot, fetchFn);
+  assert.deepEqual(
+    fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1)?.args,
+    [88888, 'اسم جديد', 'admin', 0], 'إعادة adduser بلا دور رجّعت can_edit الموقوف');
+  // حجز بلا meta: لا تنفيذ أصلًا
+  const noMetaDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return null; },
+    async all() { return { results: [] }; },
+    async run() { return { success: true }; },
+  }) };
+  const claimed = await handleUpdate(
+    { update_id: 313131, ...msg('/adduser 555003 أحمد admin') },
+    { ...envBot, DB: noMetaDb }, fetchFn);
+  assert.equal(claimed.reason, 'duplicate-update', 'حجز بلا meta.changes اتصدّق ونفّذ');
+  // طفرة M4: ALLOWED_ORIGIN باستعلام/هاش يُرفض لا يُطبَّع صامتًا
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://x.test/?a=1' }), null);
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://x.test/#h' }), null);
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://x.test' }), 'https://x.test');
+});
+
+test('حارس الخطة: ويبهوك سام بعد المصادقة يُسقَط بـ200 وcron مجهول يرمي', async () => {
+  // مراجعة/تدريب 04:56: 400 يدعو لإعادة تسليم سام، وcron مكافئ معدّل
+  // من اللوحة كان يوقف التذكير بنجاح صامت.
+  const fake = fakeDb();
+  const envHook = { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', WEBHOOK_SECRET: 's3cret', DB: fake.DB };
+  const headers = { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 's3cret' };
+  const badJson = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers, body: '{bad',
+  }), envHook);
+  assert.equal(badJson.status, 200, 'جسم فاسد بعد مصادقة رجع غير 200 فيُعاد تسليمه');
+  const dupKeys = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers, body: '{"update_id":1,"update_id":2}',
+  }), envHook);
+  assert.equal(dupKeys.status, 200, 'مفاتيح مكررة بعد مصادقة رجعت غير 200');
+  await assert.rejects(
+    () => worker.scheduled({ cron: '0 */1 * * *' }, envHook, { waitUntil() {} }),
+    /unknown cron/, 'cron مكافئ مجهول عدّى صامتًا');
 });

@@ -71,23 +71,30 @@ jobs:
           # فحص دلالي لا صياغة بس (تدريب 04:26 منفذ): سر فيه مسار أو
           # بياض طرفي كان يعدّي node --check أخضر وينزّل المشاهدين
           # للتجريبي. نفس عقد مستهلكه في app.js قبل الرفع.
-          python3 - <<'PYEOF'
-          import json, re, sys
-          from urllib.parse import urlparse
-          text = open('_site/config.js').read()
-          def field(name):
-              m = re.search(name + r':\s*("(?:[^"\\]|\\.)*")', text)
-              return json.loads(m.group(1)) if m else None
-          api_base, view_token = field('apiBase'), field('viewToken')
-          u = urlparse(api_base or '')
-          ok = (u.scheme == 'https' and bool(u.netloc) and u.path in ('', '/')
-                and not u.query and not u.fragment and not u.username and not u.password
-                and isinstance(view_token, str) and bool(view_token)
-                and not any(c.isspace() for c in view_token))
-          if not ok:
-              print('::error::config.js دلاليًا غلط (apiBase لازم أصل https بجذر فقط والتوكن بلا بياض) — النشر واقف')
-              sys.exit(1)
-          PYEOF
+          # محلّل المستهلك نفسه (new URL) لا محلّل Python الأرحم: منفذ
+          # 99999 كان يعدّي CI ويرمي في المتصفح فينشر تجريبيًا أخضر
+          # (تدريب/مراجعة 04:56 منفذان)، والاقتباس المفرد صيغة المثال.
+          node - <<'JSEOF'
+          const fs = require('fs');
+          const text = fs.readFileSync('_site/config.js', 'utf8');
+          const field = (name) => {
+            const m = text.match(new RegExp(name + ":\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)')"));
+            if (!m) return null;
+            try { return JSON.parse('"' + (m[1] ?? m[2].replace(/"/g, '\\"')) + '"'); } catch { return null; }
+          };
+          const apiBase = field('apiBase'), viewToken = field('viewToken');
+          let ok = false;
+          try {
+            const u = new URL(apiBase);
+            ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash
+              && !u.username && !u.password
+              && typeof viewToken === 'string' && viewToken.length > 0 && !/\s/.test(viewToken);
+          } catch { ok = false; }
+          if (!ok) {
+            console.error('::error::config.js دلاليًا غلط (apiBase لازم أصل https بجذر فقط والتوكن بلا بياض) — النشر واقف');
+            process.exit(1);
+          }
+          JSEOF
         env:
           FAJR_API_BASE: ${{ secrets.FAJR_API_BASE }}
           FAJR_VIEW_TOKEN: ${{ secrets.FAJR_VIEW_TOKEN }}

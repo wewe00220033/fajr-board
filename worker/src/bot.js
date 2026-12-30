@@ -528,7 +528,11 @@ async function parseAddUser(env, text) {
   // admin والباقي يدخل الاسم (مراجعة 22:56): اسم يبدأ برقم رفض.
   // مجموعة ثانية مغلّفة بعلامة ((67890)/"67890"/+67890) كانت تُبتلع في
   // الاسم وتمنح صاحب المجموعة الأولى admin (مراجعة 00:26 منفذة).
-  if (/^[\s"'«»“”‘’()\[\]{}<>+\-._#*]*[\d\u0660-\u0669\u06F0-\u06F9]/.test(match[2].trim())) return 'grouped-id';
+  // بس اسم فرانكو يبدأ برقم وفيه حروف (3laa) اسم مشروع لا مجموعة رقم
+  // (تدريب 04:56 منفذ): الرفض للتوكن الرقمي الصرف بس.
+  const firstTok = match[2].trim().split(/\s+/)[0]
+    .replace(/^[\s"'«»“”‘’()\[\]{}<>+\-._#*]+|[\s"'«»“”‘’()\[\]{}<>+\-._#*]+$/g, '');
+  if (/^[\d\u0660-\u0669\u06F0-\u06F9]+$/.test(firstTok)) return 'grouped-id';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -582,6 +586,10 @@ async function parseAddUser(env, text) {
   // (مراجعة 02:26): غياب الدور يعني «ما تغيّرش دور قائم»، والتخفيض
   // الصريح بكلمة viewer بس.
   if (!roleMatch && existing?.role === 'admin') role = 'admin';
+  // إعادة /adduser بلا دور كانت ترجّع can_edit=1 لمشرف أُوقف تسجيله
+  // عمدًا بزر uedit (مراجعة 04:56): غياب الدور يحفظ علم التسجيل كمان.
+  const canEdit = role !== 'admin' ? 0
+    : (!roleMatch && existing?.role === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
   await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -591,7 +599,7 @@ async function parseAddUser(env, text) {
        can_edit = excluded.can_edit,
        active = 1`,
   )
-    .bind(telegramId, rest, role, role === 'admin' ? 1 : 0)
+    .bind(telegramId, rest, role, canEdit)
     .run();
   return { telegramId, name: rest, role };
 }
@@ -607,7 +615,9 @@ async function claimUpdate(env, updateId) {
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
   ).bind(updateId).run();
-  if (claim.meta?.changes === 0) return false;
+  // غياب meta.changes كان يفشل مفتوحًا فيتنفذ الأمر وربما مرتين عند
+  // إعادة التسليم (مراجعة 04:56): الحجز لا يُصدَّق إلا بـchanges=1.
+  if (claim.meta?.changes !== 1) return false;
   await env.DB.prepare(
     "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-30 days')",
   ).run().catch(() => {});
