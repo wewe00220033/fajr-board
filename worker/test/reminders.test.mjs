@@ -819,3 +819,54 @@ test('حارس الخطة: مهلة 429 محفوظة عبر تشغيلات ال�
   assert.equal(second.reason, 'rate-limited', `تشغيلة جوه الحظر ما وقفتش: ${second.reason}`);
   assert.equal(attempts, 1, 'تشغيلة جوه مهلة 429 ضربت الشبكة من جديد');
 });
+
+
+test('حارس الخطة: فشل إدراج حجز التذكير claim-failed لا already-sent أخضر', async () => {
+  // مراجعة 18:26 منفذة: success:false في حجز reminder_log اتصنف
+  // already-sent فالتشغيلة خضراء والتذكير ضاع بلا إشارة.
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const origPrepare = DB.prepare;
+  DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (sql.includes('INSERT OR IGNORE INTO reminder_log')) {
+      stmt.run = async () => ({ success: false, meta: { changes: 0 } });
+    }
+    return stmt;
+  };
+  let sends = 0;
+  const fetchFn = async () => {
+    sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.reason, 'claim-failed', 'فشل الحجز اتصنف نجاحًا أخضر');
+  assert.equal(sends, 0);
+});
+
+test('حارس الخطة: tg_retry_until أبعد من السقف فساد لا يقفل التذكيرات', async () => {
+  // مراجعة 18:26: retry_after=315360000 اتحفظ لسنة 2036. قيمة محفوظة
+  // أبعد من سقف 6 ساعات تُتجاهل فالخانة تحاول بدل موت دائم.
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const origPrepare = DB.prepare;
+  DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (sql.includes("key = 'tg_retry_until'")) {
+      stmt.all = async () => ({ results: [{ key: 'tg_retry_until', value: String(Date.UTC(2036, 0, 1)) }] });
+    }
+    return stmt;
+  };
+  let sends = 0;
+  const fetchFn = async () => {
+    sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.notEqual(result.reason, 'rate-limited', 'قيمة مهلة فاسدة قفلت التذكير');
+  assert.ok(sends > 0, 'التذكير ما حاولش رغم فساد المهلة المحفوظة');
+});

@@ -196,9 +196,20 @@ function normalizeBoard(data) {
   const nameKey = (n) => n.normalize('NFC')
     .replace(/[\u200B\u2060\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643');
-  const nameCounts = new Map();
-  for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
-  for (const p of participants) if (nameCounts.get(nameKey(p.name)) > 1) p.name = `${p.name} (#${p.id})`;
+  // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
+  // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
+  // التسميات النهائية لحد التفرّد.
+  for (let round = 0; round < 4; round += 1) {
+    const nameCounts = new Map();
+    for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
+    let changed = false;
+    for (const p of participants) {
+      const forged = p.name.match(/\(#(\d+)\)$/);
+      if ((nameCounts.get(nameKey(p.name)) > 1 || (forged && forged[1] !== String(p.id)))
+        && !p.name.endsWith(`(#${p.id})`)) { p.name = `${p.name} (#${p.id})`; changed = true; }
+    }
+    if (!changed) break;
+  }
 
   const records = {};
   if (data.records && typeof data.records === 'object') {

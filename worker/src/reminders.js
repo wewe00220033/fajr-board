@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { INITIATIVE_START, assertD1Read, cairoNowParts, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
+import { INITIATIVE_START, TG_RETRY_CAP_SECONDS, assertD1Read, cairoNowParts, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -215,7 +215,10 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   ).all(), 'tg-retry-until');
   const retryRow = retryRows[0];
   const retryUntil = Number(retryRow?.value);
-  if (Number.isFinite(retryUntil) && retryUntil > now.getTime()) {
+  // قيمة أبعد من سقف الحفظ فساد/قيمة شاذة قبل السقف: تجاهلها بدل قفل
+  // التذكيرات لسنين (مراجعة 18:26).
+  if (Number.isFinite(retryUntil) && retryUntil > now.getTime()
+    && retryUntil <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
     return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil };
   }
 
@@ -225,7 +228,13 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   )
     .bind(date, slot)
     .run();
-  if (claim.success === false || !claim.meta?.changes) { // حجز متناقض لا يُصدَّق (مراجعة 14:56)
+  // فشل إدراج الحجز نفسه كان يتصنف already-sent أخضر فيضيع التذكير
+  // بلا إشارة (مراجعة 18:26): خسارة السباق changes=0 وحدها already،
+  // وsuccess:false/غياب meta فشل صريح يدخل رمي scheduled.
+  if (!claim || claim.success === false || !claim.meta) {
+    return { sent: false, date, hour, slot, reason: 'claim-failed' };
+  }
+  if (!claim.meta.changes) {
     return { sent: false, date, hour, slot, reason: 'already-sent' };
   }
 
@@ -307,10 +316,14 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
       if (err?.errorCode === 429) {
         retryAfter = err.retryAfter ?? null;
         if (retryAfter !== null && Number.isFinite(Number(retryAfter))) {
-          await env.DB.prepare(
+          // سقف وفحص نجاح: قيمة شاذة قفلت سنين وsuccess:false ابتُلع
+          // (مراجعة 18:26). tg() بيحفظ مركزيًا كمان؛ ده تأكيد بوقت التشغيلة.
+          const capped = Math.min(Math.max(0, Number(retryAfter)), TG_RETRY_CAP_SECONDS);
+          const saved = await env.DB.prepare(
             "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-          ).bind(String(now.getTime() + Number(retryAfter) * 1000)).run()
-            .catch((e) => console.error('reminder retry_until save failed:', e));
+          ).bind(String(now.getTime() + capped * 1000)).run()
+            .catch((e) => { console.error('reminder retry_until save failed:', e); return null; });
+          if (saved?.success === false) console.error('reminder retry_until save success:false');
         }
         break;
       }

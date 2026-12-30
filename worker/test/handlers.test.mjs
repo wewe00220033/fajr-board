@@ -812,7 +812,7 @@ test('حارس الخطة: أزرار تبديل صلاحيات مستخدم ا�
   for (const [action, column] of [['uedit', 'can_edit'], ['uview', 'can_view'], ['uactive', 'active']]) {
     await handleUpdate({
       callback_query: {
-        id: 'cb-t', from: { id: 999 }, data: `${action}:555:0`,
+        id: 'cb-t', from: { id: 999 }, data: `${action}:555:0:0`,
         message: { message_id: 5, chat: { id: 999, type: 'private' } },
       },
     }, envT, fetchFn);
@@ -950,7 +950,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
     headers: { 'content-type': 'application/json' },
   });
   await handleUpdate(
-    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:123:viewer',
+    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:123:viewer:0',
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
@@ -1530,7 +1530,7 @@ test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تع
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:secret', DB };
   const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
     { headers: { 'content-type': 'application/json' } });
-  let pressData = 'urole:555:admin';
+  let pressData = 'urole:555:admin:0';
   const press = (id) => handleUpdate(
     { callback_query: { id, from: { id: 999 }, data: pressData,
       message: { message_id: 7, from: { id: 111, is_bot: true }, chat: { id: 999, type: 'private' } } } },
@@ -1539,7 +1539,7 @@ test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تع
   let row = db.prepare('SELECT role, can_edit FROM telegram_users WHERE telegram_id = 555').get();
   assert.equal(row.role, 'admin', 'الترقية لـadmin ما حصلتش');
   assert.equal(row.can_edit, 1, 'admin مترقّي بلا صلاحية تسجيل');
-  pressData = 'urole:555:viewer';
+  pressData = 'urole:555:viewer:1'; // الجيل زاد بعد الترقية
   await press('cb-demote');
   row = db.prepare('SELECT role, can_edit FROM telegram_users WHERE telegram_id = 555').get();
   assert.equal(row.role, 'viewer', 'التخفيض لـviewer ما حصلش');
@@ -1903,8 +1903,8 @@ test('حارس الخطة: إعادة تسليم زر تعطيل لا تفعّل
   };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
     message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envT, fetchFn);
-  await press('uactive:555:0');
-  await press('uactive:555:0'); // إعادة تسليم: نفس القيمة المستهدفة
+  await press('uactive:555:0:0');
+  await press('uactive:555:0:0'); // إعادة تسليم: نفس القيمة المستهدفة
   const writes = fake.writes.filter((x) => x.sql.includes('SET active'));
   assert.equal(writes.length, 2);
   assert.ok(writes.every((w) => w.args[0] === 0), 'إعادة التسليم قلبت التعطيل لتفعيل');
@@ -3570,7 +3570,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
     message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
-  const view = await press('uview:555:0');
+  const view = await press('uview:555:0:0');
   assert.equal(view.reason, 'write-failed', 'uview فاشل أُعلن نجاحًا');
   assert.match(sent.at(-1).text, /ما اتكتبش/);
   await press('udel:555');
@@ -3581,7 +3581,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
   assert.doesNotMatch(sent.at(-1).text, /^اتحذف ✅/);
   const ownerDel = await press('udel:444444');
   assert.equal(ownerDel.reason, 'owner-protected', 'مالك بصيغة شاذة وصل لشاشة الحذف');
-  await press('uactive:444444:0');
+  await press('uactive:444444:0:0');
   assert.ok(writes.some((s) => s.includes("lower(trim(role)) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
   const downgrade = await handleUpdate({ message: { message_id: 9, from: { id: 999 },
     chat: { id: 999, type: 'private' }, text: '/adduser 55555 اسم جديد viewer' } }, envBot, fetchFn);
@@ -3659,4 +3659,167 @@ test('حارس الخطة: إعادة adduser لمشرف مشاهدته مقفو
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   assert.ok(sent.some((m) => /المشاهدة لسه مقفولة/.test(m.text ?? '')),
     'إعادة إضافة مشرف can_view=0 نجحت بلا إعلان قيد المشاهدة');
+});
+
+
+test('حارس الخطة: لاحقة بوت آخر ترفض كل الأوامر وأعلام الصلاحية فشل مغلق', async () => {
+  // تدريب 18:26 منفذ: /start@OtherBot بعت قائمة رابط المشرف لأن حارس
+  // المخاطَب كان على adduser بس. ومراجعة 18:26: active='false' نصية
+  // truthy فمعطّل يدويًا لسه يسجّل.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', BOT_USERNAME: 'fajr_board_bot', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  for (const cmd of ['/start@OtherBot', '/board@OtherBot', '/today@OtherBot', '/users@OtherBot']) {
+    const r = await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: cmd } }, envBot, fetchFn);
+    assert.equal(r.reason, 'wrong-bot', `${cmd} اتنفذ هنا`);
+  }
+  assert.ok(!JSON.stringify(sent).includes('#admin='), 'قائمة رابط المشرف خرجت لأمر موجه لبوت آخر');
+  const own = await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start@fajr_board_bot' } }, envBot, fetchFn);
+  assert.equal(own.handled, true, 'أمر موجه للبوت نفسه اترفض');
+
+  const flagDb = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: [] }; },
+    async first() {
+      return sql.includes('telegram_users')
+        ? { telegram_id: 555, display_name: 'مشرف', role: 'admin', can_view: 'false', can_edit: 'false', active: 'false' }
+        : null;
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const refused = await handleUpdate({ message: { from: { id: 555 }, chat: { id: 555, type: 'private' }, text: '/today' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: flagDb }, fetchFn);
+  assert.equal(refused.reason, 'refused', "active='false' النصية عدّت كنشط");
+});
+
+test('حارس الخطة: زر ترقية قديم بعد حذف وإعادة إضافة لا يدهس القرار الأحدث', async () => {
+  // تدريب 18:26 منفذ: حذف ثم إعادة إضافة viewer ثم زر urole قديم رقّى
+  // admin صامتًا. الجيل في الزر يبطل مع كل كتابة إدارية.
+  const { handleUpdate } = await import('../src/bot.js');
+  const users = new Map([[555001, { telegram_id: 555001, display_name: 'أحمد', role: 'viewer', can_view: 1, can_edit: 0, active: 1 }]]);
+  const settings = new Map();
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM telegram_users')) return { results: [...users.values()] };
+      if (sql.includes('FROM settings')) return { results: [...settings].map(([key, value]) => ({ key, value })) };
+      return { results: [] };
+    },
+    async first() {
+      if (sql.includes('FROM telegram_users')) return users.get(this.args[0]) ?? null;
+      if (sql.includes('FROM settings')) return settings.has(this.args[0]) ? { value: settings.get(this.args[0]) } : null;
+      return null;
+    },
+    async run() {
+      if (sql.includes('INSERT INTO settings')) settings.set(this.args[0], this.args[1]);
+      else if (sql.includes('INSERT INTO telegram_users')) {
+        const [id, name, role, canEdit] = this.args;
+        const prev = users.get(id);
+        users.set(id, { telegram_id: id, display_name: name, role,
+          can_view: prev?.can_view ?? 1, can_edit: canEdit, active: prev?.active ?? 1 });
+      } else if (sql.includes('DELETE FROM telegram_users')) users.delete(this.args[0]);
+      else if (sql.includes('UPDATE telegram_users SET role')) {
+        const u = users.get(this.args[2]); if (u) { u.role = this.args[0]; u.can_edit = this.args[1]; }
+      }
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  await press('user:555001');
+  const promoteBtn = JSON.stringify(sent.at(-1).reply_markup).match(/urole:555001:admin:\d+/)?.[0];
+  assert.ok(promoteBtn, 'زر الترقية بلا جيل');
+  await press('udel:555001');
+  const delBtn = JSON.stringify(sent.at(-1).reply_markup).match(/udel2:555001:[^"]+/)?.[0];
+  await press(delBtn);
+  assert.equal(users.has(555001), false, 'الحذف ما حصلش');
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 555001 أحمد viewer' } }, envBot, fetchFn);
+  assert.equal(users.get(555001)?.role, 'viewer');
+  const stale = await press(promoteBtn);
+  assert.equal(stale.reason, 'stale-user-button', 'زر قديم نفّذ بعد إعادة الإضافة');
+  assert.equal(users.get(555001)?.role, 'viewer', 'زر قديم رقّى admin فوق قرار أحدث');
+  await press('user:555001');
+  const freshBtn = JSON.stringify(sent.at(-1).reply_markup).match(/urole:555001:admin:\d+/)?.[0];
+  await press(freshBtn);
+  assert.equal(users.get(555001)?.role, 'admin', 'زر طازج ما رقّاش');
+});
+
+test('حارس الخطة: تسميات مكررة نقطة ثابتة و429 بلا رسالة ثانية وبسقف', async () => {
+  // تدريب 18:26: أحمد/أحمد/«أحمد (#1)» طلعوا تسميتين متطابقتين في
+  // أزرار التسجيل. ومراجعة 18:26: 429 من رد بوت ما اتحفظش ورد الخطأ
+  // ضرب الشبكة تاني، وretry_after شاذ قفل سنين.
+  const { handleUpdate } = await import('../src/bot.js');
+  const participants = [
+    { id: 1, name: 'أحمد', base_streak: 0, sort: 1 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2 },
+    { id: 3, name: 'أحمد (#1)', base_streak: 0, sort: 3 },
+  ];
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: participants };
+      return { results: [] };
+    },
+    async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({ callback_query: { id: 'cb-rec', from: { id: 999 }, data: 'rec:today',
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB }, fetchFn);
+  const presentBtns = (sent.at(-1).reply_markup.inline_keyboard.flat())
+    .filter((b) => String(b.callback_data).endsWith(':present')).map((b) => b.text);
+  assert.equal(new Set(presentBtns).size, 3, `أزرار حاضر متطابقة النص: ${presentBtns}`);
+
+  const fake = fakeDb();
+  let calls = 0;
+  const floodFetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ ok: false, error_code: 429,
+      description: 'Too Many Requests', parameters: { retry_after: 315360000 } }),
+      { status: 429, headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, floodFetch);
+  assert.equal(calls, 1, 'رسالة خطأ ثانية ضربت flood-wait');
+  const saved = fake.writes.find((w) => w.sql.includes('tg_retry_until'));
+  assert.ok(saved, 'مهلة 429 من رد بوت ما اتحفظتش');
+  assert.ok(Number(saved.args[0]) <= Date.now() + 6 * 3600 * 1000 + 5000,
+    'retry_after الشاذ اتحفظ بلا سقف');
+});
+
+test('حارس الخطة: إعادة إضافة admin مقفول التسجيل تُعلن وأمر adduser الطويل مرفوض', async () => {
+  // مراجعة 18:26: stillNoEdit غائبة فالمالك ظن التسجيل شغالًا.
+  // وطفرة 18:26 تسربت: سقف طول adduser 256 بلا اختبار حدودي.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 88888 مشرف موقوف التسجيل admin' } }, envBot, fetchFn);
+  assert.match(sent.at(-1).text, /التسجيل لسه مقفول/, 'قيد التسجيل المحفوظ بلا إعلان');
+  const before = fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')).length;
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 777777 أحمد' + ' '.repeat(300) + 'admin' } }, envBot, fetchFn);
+  assert.match(sent.at(-1).text, /طويل زيادة/, 'أمر فوق 256 ما اترفضش بسقف الطول');
+  assert.equal(fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')).length, before,
+    'أمر طويل منح admin رغم السقف');
 });

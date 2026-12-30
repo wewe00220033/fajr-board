@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 304, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 311, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=63') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=64') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1331,11 +1331,14 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   // عدّوا 75/75+75/75؛ العدد ثابت والتوقيت لا تراه الاختبارات الوظيفية.
   const trivial = new RegExp('assert' + '\\.(ok\\(true\\)|equal\\(true,\\s*true\\)|notEqual\\(.*,\\s*(undefined|null)\\))'); // notEqual(x, undefined) تسربت في طفرات 23:56
   assert.doesNotMatch(allTestSources, trivial, 'تأكيد تافه يفرّغ اختبارًا والعدد ثابت');
+  // طفرة 18:26 تسربت: equal(1,1) فرّغ اختبارًا والنمط ما شافوش.
+  const trivialLiteral = new RegExp('assert' + '\\.(?:equal|strictEqual|deepEqual)\\(\\s*(\\d+|\'[^\']*\'|"[^"]*")\\s*,\\s*\\1\\s*\\)');
+  assert.doesNotMatch(allTestSources, trivialLiteral, 'تأكيد حرفي متماثل يفرّغ اختبارًا');
   const floors = {
-    'test/agreement.test.mjs': 457,
-    'worker/test/handlers.test.mjs': 220,
-    'worker/test/reminders.test.mjs': 51,
-    'worker/test/streaks.test.mjs': 46,
+    'test/agreement.test.mjs': 708,
+    'worker/test/handlers.test.mjs': 512,
+    'worker/test/reminders.test.mjs': 104,
+    'worker/test/streaks.test.mjs': 51,
   };
   for (const [file, floor] of Object.entries(floors)) {
     const count = (read(file).match(/assert[.]/g) ?? []).length;
@@ -1504,7 +1507,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=63', 'index.html', 'styles.css?v=63'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=64', 'index.html', 'styles.css?v=64'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1578,6 +1581,12 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   assert.equal(sandbox.seen.url, 'https://api.test/api/record', 'وجهة postRecord انحرفت');
   assert.equal(sandbox.seen.opts.headers.Authorization, 'Bearer tok', 'هيدر توكن postRecord انحرف');
   assert.ok(sandbox.seen.opts.signal, 'طلب التسجيل بلا مهلة إلغاء');
+  // طفرة 18:26 تسربت: method PUT عدّى لأن الاختبار أكد URL والهيدر بس.
+  assert.equal(sandbox.seen.opts.method, 'POST', 'طريقة postRecord مش POST');
+  assert.equal(sandbox.seen.opts.headers['Content-Type'], 'application/json',
+    'نوع محتوى postRecord انحرف');
+  assert.deepEqual(JSON.parse(sandbox.seen.opts.body),
+    { date: '2026-12-29', participantId: 2, status: 'present' }, 'جسم postRecord انحرف');
   // SW cache-first: جلب manifest ناجح يكتب بمفتاح الطلب نفسه لا index.html.
   const handlers = {};
   const puts = [];
@@ -1771,7 +1780,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=63']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=64']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2292,7 +2301,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 622, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 624, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2468,11 +2477,15 @@ test('حارس الخطة: أسباب فشل scheduled مثبّتة وبذرة �
   // طفرة 10:26 تسربت: حذف no-participants من شرط رمي scheduled عدّى
   // لأن الاختبار ثبّت failures بس. قائمة الأسباب كاملة مثبّتة.
   const sched = workerIndex.slice(workerIndex.indexOf('async scheduled'));
-  for (const reason of ['no-delivery', 'no-participants', 'missed-morning', 'missed-evening']) {
+  for (const reason of ['no-delivery', 'no-participants', 'missed-morning', 'missed-evening', 'claim-failed']) {
     assert.match(sched, new RegExp(`result\\.reason === '${reason}'`),
       `سبب فشل ${reason} سقط من scheduled`);
   }
   assert.match(sched, /result\.releaseFailed/, 'releaseFailed سقط من scheduled');
+  // طفرة 18:26 تسربت: حذف missedMorning من شرط الرمي عدّى لأن القائمة
+  // ثبّتت الأسباب النصية بس لا الشرطين المركّبين.
+  assert.match(sched, /result\.missedMorning/, 'missedMorning سقط من scheduled');
+  assert.match(sched, /result\.failures\?\.length/, 'failures سقطت من scheduled');
   // تدريب 10:26: بذرة تجريبي مستقبلية بعد تصحيح ساعة الجهاز.
   assert.match(appJs, /board\.seedDay > board\.serverDate/,
     'بذرة مستقبلية لا تُرفض عند التحميل');
@@ -2869,4 +2882,29 @@ test('حارس الخطة: مسار مرمّز لا يتجاوز حظر كاش c
     assert.ok(setupMd.includes(cmd), `SETUP بلا ${cmd}`);
   }
   assert.match(appJs, /normalize\('NFC'\)/, 'مفتاح تكرار الواجهة بلا NFC');
+});
+
+
+test('حارس الخطة: ثابت بداية المبادرة واحد في الواجهة والworker وتسميات نقطة ثابتة', () => {
+  // طفرة 18:26 تسربت: INITIATIVE_START في app.js بقى 2026-12-23 وعدّى
+  // لأن اختبارات knownStart حقنت الثابت stub فالقيمة الحقيقية ما اتقرتش.
+  const appStart = appJs.match(/const INITIATIVE_START = '([^']+)'/)?.[1];
+  const botStart = botJs.match(/export const INITIATIVE_START = '([^']+)'/)?.[1];
+  assert.equal(appStart, '2026-12-22', 'بداية الواجهة انحرفت عن اتفاق 22/12');
+  assert.equal(botStart, appStart, 'بداية worker تختلف عن الواجهة');
+  // تدريب 18:26: ثالث اسمه حرفيًا «أحمد (#1)» صارع المميَّز الأول في
+  // الواجهة كمان؛ التسميات النهائية لازم فريدة كلها.
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const sandbox = { names: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    this.names = normalizeBoard({ participants: [
+      { id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد' }, { id: 3, name: 'أحمد (#1)' },
+      { id: 5, name: 'سارة (#2)' }, { id: 6, name: 'سارة' },
+    ], records: {}, settings: {} }).participants.map((p) => p.name);
+  `, sandbox);
+  assert.equal(new Set(sandbox.names).size, 5, `تسميات واجهة متصارعة: ${sandbox.names}`);
+  assert.ok(!sandbox.names.includes('سارة (#2)'), 'اسم مزوّر المميّز عدّى كما هو');
 });

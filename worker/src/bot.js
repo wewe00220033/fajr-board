@@ -16,6 +16,11 @@ export const TIME_ZONE = 'Africa/Cairo';
 // غلطة سنة (1026 بدل 2026) كانت تسمّم السلاسل والجدول صامتًا (تدريب 15:26).
 export const INITIATIVE_START = '2026-12-22';
 
+// سقف مهلة flood-wait المحفوظة: retry_after شاذ من المزوّد لا يقفل
+// التذكيرات سنين (مراجعة 18:26). 6 ساعات أطول من أي حظر معتاد وأقصر
+// من دورة التذكير اليومية، وقيمة محفوظة أبعد من السقف فساد يُتجاهل.
+export const TG_RETRY_CAP_SECONDS = 6 * 3600;
+
 // ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
 
 /** أجزاء التاريخ/الساعة الحالية بتوقيت Africa/Cairo. */
@@ -241,6 +246,19 @@ export async function tg(env, method, payload, fetchFn = fetch) {
     err.errorCode = data?.error_code ?? res.status;
     const retryAfter = Number(data?.parameters?.retry_after);
     if (Number.isFinite(retryAfter) && retryAfter >= 0) err.retryAfter = retryAfter;
+    // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
+    // رد بوت لم يوقف التذكير و429 التذكير لم يوقف الردود، وقيمة شاذة
+    // (315360000) قفلت التذكيرات لسنين. الحفظ مركزي هنا بسقف معلن،
+    // وفشل الحفظ لا يخفي خطأ Telegram الأصلي.
+    if (err.errorCode === 429 && env.DB && Number.isFinite(retryAfter) && retryAfter >= 0) {
+      const capped = Math.min(retryAfter, TG_RETRY_CAP_SECONDS);
+      try {
+        const saved = await env.DB.prepare(
+          "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        ).bind(String(Date.now() + capped * 1000)).run();
+        if (saved?.success === false) console.error('tg retry_until save success:false');
+      } catch (e) { console.error('tg retry_until save failed:', e); }
+    }
     throw err;
   }
   return data.result;
@@ -343,15 +361,20 @@ export async function getBotUser(env, telegramId) {
   )
     .bind(Number(telegramId))
     .first();
-  if (!row || !row.active) return null;
+  // أعلام صلاحية بقيم غير قانونية ('false' نصية/2) كانت truthy فتعطيل
+  // يدوي في D1 يبان ناجحًا والمستخدم يسجّل (مراجعة 18:26 منفذة):
+  // العلم 1 الرقمي فقط، وغيره مقفول — فشل مغلق كـSQL التذكير.
+  if (!row || row.active !== 1) return null;
   // دور Admin بمسافة/حروف كبيرة أسقط الصلاحية وعرض undefined (مراجعة
   // 17:14 منفذة): تطبيع الدور عند حد القراءة لكل مستهلك.
-  return { ...row, role: String(row.role ?? '').trim().toLowerCase(), isEnvOwner: false };
+  return { ...row, role: String(row.role ?? '').trim().toLowerCase(),
+    can_view: row.can_view === 1 ? 1 : 0, can_edit: row.can_edit === 1 ? 1 : 0,
+    active: 1, isEnvOwner: false };
 }
 
-const canView = (user) => user.role === 'owner' || Boolean(user.can_view);
+const canView = (user) => user.role === 'owner' || user.can_view === 1;
 const canEdit = (user) =>
-  user.role === 'owner' || (user.role === 'admin' && Boolean(user.can_edit));
+  user.role === 'owner' || (user.role === 'admin' && user.can_edit === 1);
 const isOwner = (user) => user.role === 'owner';
 
 const ROLE_AR = { owner: 'مالك', admin: 'مشرف (admin)', viewer: 'مشاهد (viewer)' };
@@ -386,19 +409,27 @@ export const nameKeyOf = (name) => safeName(name).normalize('NFC')
 
 // اسمان متطابقان لا يُميَّزان في شاشة التسجيل (مراجعة 16:26 منفذة):
 // مميّز ثابت بالمعرّف عند التكرار فقط، في النص والأزرار معًا.
-const displayNames = (participants) => {
-  // عدّاد كائن عادي يقرأ constructor/__proto__ من البروتوتايب فلا
-  // يتميّز المكرر (مراجعة+تدريب 16:56 منفذان): Map صريح.
-  // اسم يختلف بـZWSP بس متطابق بصريًا فلا مميّز (مراجعة 17:14 منفذة):
-  // مفتاح المقارنة يجرّد محارف العرض الصفرية والعرض كما هو.
-  const keyOf = nameKeyOf;
-  const counts = new Map();
-  for (const p of participants) counts.set(keyOf(p.name), (counts.get(keyOf(p.name)) ?? 0) + 1);
-  return new Map(participants.map((p) => {
-    const base = safeName(p.name);
-    return [String(p.id), counts.get(keyOf(p.name)) > 1 ? `${base} (#${p.id})` : base];
-  }));
+// تسميات معروضة فريدة كنقطة ثابتة (تدريب+مراجعة 18:26): التمييز كان
+// يفحص المدخلات بس، فاسم حرفي «أحمد (#1)» لشخص ثالث صارع المميَّز
+// الأول، واسم ينتهي بـ(#رقم غيره) زوّر مميّزًا. الفحص على المخرجات
+// النهائية ويتكرر لحد التفرّد، وعدّاد Map لا كائن عادي (16:56).
+const displayLabels = (items) => {
+  const labels = items.map((it) => ({ id: it.id, label: safeName(it.name) }));
+  for (let round = 0; round < 4; round += 1) {
+    const counts = new Map();
+    for (const l of labels) counts.set(nameKeyOf(l.label), (counts.get(nameKeyOf(l.label)) ?? 0) + 1);
+    let changed = false;
+    for (const l of labels) {
+      const forged = l.label.match(/\(#(\d+)\)$/);
+      if (counts.get(nameKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
+        if (!l.label.endsWith(`(#${l.id})`)) { l.label = `${l.label} (#${l.id})`; changed = true; }
+      }
+    }
+    if (!changed) break;
+  }
+  return new Map(labels.map((l) => [String(l.id), l.label]));
 };
+const displayNames = (participants) => displayLabels(participants);
 
 // شبه-أمر: شرطة قيادية بعد محارف غير مرئية أو كيان bot_command.
 // الرفض الصريح للمعدّل/المحوّل للأمري بس؛ غير الأمري صمت (تدريب 16:56:
@@ -571,6 +602,21 @@ async function recordScreen(env, date) {
   return { text: fitTelegramText([`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'], itemLines, tail), replyMarkup: inline(rows) };
 }
 
+// جيل كتابات إدارة المستخدم في settings (لا عمود جديد يحتاج ترحيل):
+// يزيد مع adduser وكل زر كتابة وحذف، فزر من شاشة أقدم يترفض بصوت.
+async function userGen(env, telegramId) {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?')
+    .bind(`ugen:${telegramId}`).first();
+  const gen = Number(row?.value);
+  return Number.isSafeInteger(gen) && gen >= 0 ? gen : 0;
+}
+async function bumpUserGen(env, telegramId) {
+  const next = (await userGen(env, telegramId)) + 1;
+  await env.DB.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+  ).bind(`ugen:${telegramId}`, String(next)).run();
+}
+
 async function usersScreen(env, page = 0, focusId = null) {
   const results = assertD1Read(await env.DB.prepare(
     'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name, telegram_id',
@@ -595,15 +641,13 @@ async function usersScreen(env, page = 0, focusId = null) {
   if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
   // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
-  const userNameCounts = new Map();
-  for (const u of results) { const k = nameKeyOf(u.display_name); userNameCounts.set(k, (userNameCounts.get(k) ?? 0) + 1); }
+  const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: u.display_name || u.telegram_id })));
   const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? safeName(role);
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
-      `• ${safeName(u.display_name)} — ${roleLabel(u.role)}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
+      `• ${userLabels.get(String(u.telegram_id))} — ${roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
-    const dup = userNameCounts.get(nameKeyOf(u.display_name)) > 1;
-    rows.push([btn(`⚙️ ${safeName(u.display_name || u.telegram_id)}${dup ? ` (#${u.telegram_id})` : ''}`, `user:${u.telegram_id}`)]);
+    rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
   }
   lines.push(
     '',
@@ -629,7 +673,13 @@ async function userDetailScreen(env, telegramId) {
     .bind(telegramId)
     .first();
   if (!rawU) return { text: 'المستخدم ده مش موجود.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
-  const u = { ...rawU, role: String(rawU.role ?? '').trim().toLowerCase() }; // دور شاذ الصيغة (مراجعة 17:14)
+  const u = { ...rawU, role: String(rawU.role ?? '').trim().toLowerCase(),
+    can_view: rawU.can_view === 1 ? 1 : 0, can_edit: rawU.can_edit === 1 ? 1 : 0,
+    active: rawU.active === 1 ? 1 : 0 }; // أعلام غير قانونية مقفولة (مراجعة 18:26)
+  // جيل حالة المستخدم في أزرار الكتابة (تدريب 18:26): زر ترقية قديم
+  // بعد حذف وإعادة إضافة مشاهدًا رقّى admin صامتًا؛ القيمة المستهدفة
+  // تحمي إعادة التسليم لا قِدَم القصد، والجيل يتبدل مع كل كتابة إدارية.
+  const gen = await userGen(env, telegramId);
 
   const text = [
     `👤 ${safeName(u.display_name)}`,
@@ -645,19 +695,19 @@ async function userDetailScreen(env, telegramId) {
     rows.push([
       btn(
         u.role === 'admin' ? '⬇️ تخفيض لـ viewer' : '⬆️ ترقية لـ admin',
-        `urole:${u.telegram_id}:${u.role === 'admin' ? 'viewer' : 'admin'}`,
+        `urole:${u.telegram_id}:${u.role === 'admin' ? 'viewer' : 'admin'}:${gen}`,
       ),
     ]);
   }
   // صف owner كان يتعطّل ويُحذف من الأزرار رغم حمايته في باقي الأسطح
   // (تدريب 17:26 منفذ): لا أزرار كتابة للمالك أصلًا.
   if (u.role === 'owner') { rows.push([btn('⬅️ المستخدمين', 'users')]); return { text, replyMarkup: inline(rows) }; }
-  const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}:${u.can_view ? '0' : '1'}`)];
+  const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}:${u.can_view ? '0' : '1'}:${gen}`)];
   // زر تسجيل لمشاهد كان يقلب علمًا كامنًا ويعرض صلاحية وهمية (تدريب 19:54)
-  if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}:${u.can_edit ? '0' : '1'}`));
+  if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}:${u.can_edit ? '0' : '1'}:${gen}`));
   rows.push(permRow);
   rows.push([
-    btn(u.active ? '🚫 تعطيل' : '✅ تفعيل', `uactive:${u.telegram_id}:${u.active ? '0' : '1'}`),
+    btn(u.active ? '🚫 تعطيل' : '✅ تفعيل', `uactive:${u.telegram_id}:${u.active ? '0' : '1'}:${gen}`),
     btn('🗑️ حذف', `udel:${u.telegram_id}`),
   ]);
   rows.push([btn('⬅️ المستخدمين', 'users')]);
@@ -857,7 +907,7 @@ async function parseAddUser(env, text) {
   // وإعادة إضافة مشرف قائم بدور admin صريح لتغيير الاسم كانت تعيد
   // تفعيل تسجيل موقوف عمدًا بلا إعلان (مراجعة 09:56 منفذة).
   const canEdit = role !== 'admin' ? 0
-    : (existingRole === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
+    : (existingRole === 'admin' ? (existing.can_edit === 1 ? 1 : 0) : 1);
   const upsert = await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -873,9 +923,13 @@ async function parseAddUser(env, text) {
   if (!upsert || upsert.success === false) return 'write-failed'; // غياب النتيجة ليس نجاحًا (مراجعة 14:56)
   // إعادة إضافة مشرف مشاهدته مقفولة نجحت ظاهريًا بلا إعلان القيد
   // المحفوظ (تدريب 17:56 منفذ): كل قيد محفوظ يُسمّى في رسالة النجاح.
+  await bumpUserGen(env, telegramId); // أزرار شاشات قبل الإضافة تبطل (تدريب 18:26)
   return { telegramId, name: rest, role,
-    stillDisabled: existing ? !existing.active : false,
-    stillNoView: existing ? !existing.can_view : false };
+    stillDisabled: existing ? existing.active !== 1 : false,
+    stillNoView: existing ? existing.can_view !== 1 : false,
+    // إعادة إضافة admin وتسجيله مقفول نجحت بلا إعلان القيد (مراجعة
+    // 18:26): كل قيد محفوظ يُسمّى، لا أخواته بس.
+    stillNoEdit: role === 'admin' && canEdit === 0 };
 }
 
 
@@ -1336,12 +1390,19 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // تسليم uactive كانت تعيد تفعيل المعطَّل صامتًا (تدريب 01:56).
           // زر قديم بلا قيمة يترفض وتتعرض الشاشة الحالية.
           const targeted = { urole: ['admin', 'viewer'], uview: ['0', '1'], uedit: ['0', '1'], uactive: ['0', '1'] };
-          if (targeted[action] && (args.length !== 2 || !targeted[action].includes(args[1]))) {
+          if (targeted[action] && (args.length !== 3 || !targeted[action].includes(args[1]) || !/^\d+$/.test(args[2] ?? ''))) {
             const screen0 = await userDetailScreen(env, targetId);
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-target' };
           }
           if (['urole', 'uview', 'uedit', 'uactive'].includes(action)) {
+            // زر من شاشة أقدم من آخر قرار إداري (حذف/إعادة إضافة/تغيير)
+            // كان يدهس القرار الأحدث صامتًا (تدريب 18:26 منفذ).
+            if (Number(args[2]) !== await userGen(env, targetId)) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, `⚠️ المستخدم اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'stale-user-button' };
+            }
             // كتابات إدارة المستخدمين كانت تتجاهل success:false فيُعلن
             // النجاح والشاشة كما هي (تدريب+مراجعة 17:26 منفذان)، وحراس
             // الدور حرفية فمالك «Owner » يُخفَّض وزر «Admin » ميت.
@@ -1356,6 +1417,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               ? [args[1], args[1] === 'admin' ? 1 : 0, targetId]
               : [Number(args[1]), targetId];
             const write = await env.DB.prepare(sql).bind(...binds).run();
+            if (write && write.success !== false) await bumpUserGen(env, targetId);
             const screen = await userDetailScreen(env, targetId);
             if (!write || write.success === false) {
               await reply(env, ctx, `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
@@ -1383,7 +1445,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               ctx,
               `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[targetRole] ?? safeName(targetRole)}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
-                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${targetRole}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}:${await nameTag(target.display_name)}`)],
+                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${targetRole}:${target.can_view === 1 ? 1 : 0}:${target.can_edit === 1 ? 1 : 0}:${target.active === 1 ? 1 : 0}:${await nameTag(target.display_name)}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
               ]),
               fetchFn,
@@ -1395,7 +1457,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             ).bind(targetId).first();
             const targetRole2 = String(target?.role ?? '').trim().toLowerCase();
             const fingerprint = target
-              ? [targetRole2, target.can_view ? '1' : '0', target.can_edit ? '1' : '0', target.active ? '1' : '0', await nameTag(target.display_name)]
+              ? [targetRole2, target.can_view === 1 ? '1' : '0', target.can_edit === 1 ? '1' : '0', target.active === 1 ? '1' : '0', await nameTag(target.display_name)]
               : null;
             if (!target || args.slice(1).join(':') !== fingerprint.join(':')) {
               const screen0 = await userDetailScreen(env, targetId);
@@ -1409,6 +1471,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const del = await env.DB.prepare("DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role)) != 'owner'")
               .bind(targetId)
               .run();
+            if (del && del.success !== false) await bumpUserGen(env, targetId);
             const screen = await usersScreen(env);
             if (!del || del.success === false) {
               await reply(env, ctx, `⚠️ الحذف ما اتكتبش في قاعدة البيانات فالمستخدم لسه موجود — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
@@ -1492,6 +1555,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       'write_access_allowed', 'proximity_alert_triggered', 'boost_added']
       .find((kind) => update.message?.[kind]);
     if (!text && serviceKind) return { handled: true, reason: 'service-message' };
+    // حارس المخاطَب كان على /adduser بس وباقي الأوامر تنفذ بلاحقة بوت
+    // آخر و/start@OtherBot يبعت قائمة رابط المشرف (تدريب 18:26 منفذ):
+    // الفحص مركزي قبل التفرع لكل الأوامر المعروفة.
+    const addressed = text.match(/^\/(?:start|menu|board|today|users|adduser)@(\w+)/i);
+    if (addressed && addressed[1].toLowerCase()
+      !== String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '').toLowerCase()) {
+      await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn, threadId);
+      return { handled: true, reason: 'wrong-bot' };
+    }
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
       // BOARD_URL مضبوط ومرفوض (إعادة تسمية/دومين مخصص) كان يُسقط زراري
       // اللوحة والمشرف صامتًا والموقع شغال (تدريب+مراجعة 08:26): الفشل
@@ -1566,7 +1638,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}\n\n${screen.text}`,
+          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,
@@ -1612,9 +1684,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     } else {
       // خطأ أمر نصي كان يُبتلع بلا أي رد (تدريب 17:14): رسالة صريحة،
       // والغامض الملتزم يقول ما تعيدش الأمر بنفس الصيغة قبل المراجعة.
-      await sendMessage(env, chatId, committedEffect
-        ? '⚠️ حصل خطأ بعد ما العملية بدأت تتنفذ — ممكن تكون اتنفذت فعلًا. راجع الحالة من القائمة قبل ما تعيد الأمر.'
-        : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
+      // رسالة خطأ ثانية أثناء flood-wait تفاقم الحظر (مراجعة 18:26):
+      // 429 نفسه إشارة الوقوف، والمهلة اتحفظت مركزيًا في tg().
+      if (err?.errorCode !== 429) {
+        await sendMessage(env, chatId, committedEffect
+          ? '⚠️ حصل خطأ بعد ما العملية بدأت تتنفذ — ممكن تكون اتنفذت فعلًا. راجع الحالة من القائمة قبل ما تعيد الأمر.'
+          : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
+      }
     }
     return { handled: false, committed: committedEffect, reason: 'error', error: String(err?.message ?? err) };
   }
