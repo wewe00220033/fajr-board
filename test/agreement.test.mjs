@@ -314,6 +314,9 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
   assert.equal(floor, 271, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
+  // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
+  // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
+  assert.ok(!pagesWorkflow.includes('`'), 'backtick في pages.yml يكسر خطوة العدّ في CI');
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
