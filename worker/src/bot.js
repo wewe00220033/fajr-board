@@ -178,7 +178,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
     const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy });
-    if (outcome === true) recorded += 1; else failed.push(p);
+    if (outcome === true) recorded += 1; else failed.push({ ...p, reason: outcome }); // معطّل أثناء الحلقة شُخّص فشل كتابة (مراجعة 12:56)
   }
   return { recorded, skipped, failed, total: results.length };
 }
@@ -274,8 +274,12 @@ export async function getBotUser(env, telegramId) {
   // المالك الحقيقي (مراجعة 19:54): البوت مش شخص أبدًا.
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (botId > 0 && Number(telegramId) === botId) return null;
-  const ownerId = Number(env.OWNER_TELEGRAM_ID);
-  if (Number.isFinite(ownerId) && ownerId > 0 && Number(telegramId) === ownerId) {
+  // OWNER_TELEGRAM_ID بصيغة علمية من لصق جدول بيانات (1.23E+9) حوّله
+  // Number لرقم غريب فمنحه المالك ورابط المشرف (تدريب 12:56 منفذ):
+  // صيغة قانونية واحدة أرقام ASCII فقط، وغيرها لا مالك.
+  const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
+  const ownerId = /^\d{1,15}$/.test(ownerRaw) ? Number(ownerRaw) : NaN;
+  if (Number.isSafeInteger(ownerId) && ownerId > 0 && Number(telegramId) === ownerId) {
     return {
       telegram_id: ownerId,
       display_name: 'المالك',
@@ -316,7 +320,7 @@ function mainMenu(env, user) {
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
   const adminBoardUrl = safeBoardUrl(env);
-  if (adminBoardUrl && env.ADMIN_TOKEN && canEdit(user)) {
+  if (adminBoardUrl && String(env.ADMIN_TOKEN ?? '').trim() && canEdit(user)) { // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
     rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(String(env.ADMIN_TOKEN).trim()) }]);
   }
   // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
@@ -334,7 +338,7 @@ function ownerHealthWarning(env, user) {
   if (!isOwner(user)) return '';
   const parts = [];
   if (env.BOARD_URL && !safeBoardUrl(env)) parts.push('BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN');
-  if (!env.ADMIN_TOKEN) parts.push('ADMIN_TOKEN غير مضبوط فزرار فتح الموقع كمشرف مخفي');
+  if (!String(env.ADMIN_TOKEN ?? '').trim()) parts.push('ADMIN_TOKEN غير مضبوط (أو بياض فقط) فزرار فتح الموقع كمشرف مخفي');
   return parts.length ? `\n\n⚠️ تنبيه للمالك: ${parts.join('؛ ')}.` : '';
 }
 
@@ -656,8 +660,9 @@ async function parseAddUser(env, text) {
     return 'role-ambiguous';
   }
   // اسم علامات ترقيم فقط (--- admin) كان يُقبل ويمنح admin (مراجعة 01:26)
-  if (!/[\p{L}\p{N}]/u.test(rest)) return 'role-ambiguous';
-  if (!rest || rest.length > 64) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
+  if (!/[\p{L}\p{N}]/u.test(rest)) return 'name-no-letters'; // اسم إيموجي فقط شُخّص دورًا ملتبسًا (مراجعة 12:56)
+  if (rest.length > 64) return 'name-too-long';
+  if (!rest) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
   // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
   // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.
   const existing = await env.DB.prepare(
@@ -878,7 +883,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     if (!callback) return;
     callbackAnswered = true;
     try {
-      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn);
+      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? String(text).slice(0, 200) : text }, fetchFn);
     } catch {
       // إجابة زر منتهية (query too old) ابتلعت سبب الرفض كله (تدريب
       // 09:26 منفذ): التنبيه المؤقت وحده قناة وحيدة، فالبديل رسالة دائمة.
@@ -1029,10 +1034,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         const { recorded: count, skipped, failed } = await recordAllPresent(
           env, date, `telegram:${fromId}`, snapshot ?? confirmedIds);
         // فشل كتابة واحد كان يُعلن «الكل حاضر (2)» لثلاثة (مراجعة 09:56)
+        // نص إجابة callback فوق حد Telegram (200) رُفض فأُرسل مكررًا رسالةً
+        // (مراجعة 12:56 منفذة 367 حرفًا): الإجابة بالعدد والسبب فقط،
+        // والأسماء في شاشة التسجيل اللي بعدها.
+        const writeFailed = failed.filter((p) => p.reason === 'write-failed').length;
+        const notFound = failed.length - writeFailed;
         await answerCallback(failed.length
-          ? `⚠️ اتسجل حاضر (${count}) وفشلت كتابة: ${failed.map((p) => p.name).join('، ')} — جرّب تاني.`
+          ? `⚠️ اتسجل حاضر (${count})` + (writeFailed ? ` وفشلت كتابة ${writeFailed} — جرّب تاني` : '') + (notFound ? ` و${notFound} مش موجود/معطّل فما اتسجلش` : '') + '.'
           : skipped.length
-          ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد: ${skipped.map((p) => p.name).join('، ')}`
+          ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد (${skipped.length}).`
           : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
@@ -1081,7 +1091,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // Number() متسامح: udel2:1e9 كان يحذف معرّف المليار (تدريب
           // 11:26 منفذ). صيغة قانونية واحدة كـset، ورفض بصفر كتابات.
           if (!/^\d+$/.test(args[0] ?? '')) {
-            await reply(env, ctx, '⚠️ طلب غير صالح — ما اتغيّرش حاجة.', undefined, fetchFn);
+            await reply(env, ctx, '⚠️ طلب غير صالح — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn); // شاشة خطأ بلا زر تنقّل حبست المالك (مراجعة 12:56)
             return { handled: true, reason: 'bad-request' };
           }
           const targetId = Number(args[0]);
@@ -1126,7 +1136,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
             ).bind(targetId).first();
             if (!target) {
-              await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتحذفش حاجة.', undefined, fetchFn);
+              await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتحذفش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'no-such-user' };
             }
             await reply(
@@ -1251,6 +1261,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الأمر فيه محارف تنسيق غير مرئية حوالين الدور أو الاسم فما اتنفذش عشان ما يمنحش دور غلط. اكتبه يدويًا من غير نسخ: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
       } else if (added === 'role-ambiguous') {
         await sendMessage(env, chatId, 'الدور مكتوب بصيغة ملتبسة (لوحده أو ملزوق في ترقيم/أقواس) فما اتنفذش عشان ما يمنحش دور أقل من قصدك. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
+      } else if (added === 'name-no-letters') {
+        await sendMessage(env, chatId, 'الاسم لازم فيه حرف أو رقم على الأقل — الإيموجي/الترقيم لوحده ما ينفعش اسمًا. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
+      } else if (added === 'name-too-long') {
+        await sendMessage(env, chatId, 'الاسم أطول من 64 حرفًا فما اتنفذش — قصّره لـ64 حرفًا أو أقل وابعت تاني.', undefined, fetchFn, threadId);
       } else if (added === 'owner-exists') {
         await sendMessage(env, chatId, 'الشخص ده مسجل مالك (owner) في قاعدة البيانات — /adduser ما بيغيّرش دور مالك. لو ده مش مقصود راجع صفّه يدويًا الأول.', undefined, fetchFn, threadId);
       } else if (added === 'write-failed') {

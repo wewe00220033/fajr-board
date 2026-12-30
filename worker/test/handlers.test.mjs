@@ -2990,3 +2990,25 @@ test('حارس الخطة: بياض طرفي في أسرار env لا يقتل �
   }), envW);
   assert.notEqual(hook.status, 403, 'WEBHOOK_SECRET بسطر جديد قتل الويبهوك');
 });
+
+test('حارس الخطة: مالك بصيغة علمية لا يُمنح وتوكن بياض بلا زر وتشخيص adduser', async () => {
+  // تدريب 12:56 منفذ: OWNER_TELEGRAM_ID='1.23456789E+9' منح غريبًا
+  // المالك؛ ومراجعة 12:56: ADMIN_TOKEN بياض صنع زر #admin= فارغًا،
+  // واسم إيموجي/طويل شُخّصا خطأ.
+  const { getBotUser, handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sci = await getBotUser({ OWNER_TELEGRAM_ID: '1.23456789E+9', BOT_TOKEN: 'x', DB: fake.DB }, 1234567890);
+  assert.notEqual(sci?.role, 'owner', 'صيغة علمية منحت المالك');
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', ADMIN_TOKEN: '   ',
+    BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://wewe00220033.github.io', DB: fake.DB };
+  await handleUpdate({ update_id: 125601, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } }, envBot, fetchFn);
+  assert.doesNotMatch(JSON.stringify(sent.at(-1)), /#admin=/, 'زر مشرف بتوكن بياض');
+  assert.match(sent.at(-1).text, /ADMIN_TOKEN غير مضبوط/, 'تحذير توكن البياض غائب');
+  await handleUpdate({ update_id: 125602, message: { message_id: 2, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 123456 🌙🌙 admin' } }, envBot, fetchFn);
+  assert.match(sent.at(-1).text, /حرف أو رقم/, 'اسم إيموجي بلا تشخيصه');
+  await handleUpdate({ update_id: 125603, message: { message_id: 3, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 123456 ' + 'أ'.repeat(70) + ' admin' } }, envBot, fetchFn);
+  assert.match(sent.at(-1).text, /64 حرفًا/, 'اسم طويل بلا ذكر الحد');
+});

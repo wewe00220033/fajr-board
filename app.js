@@ -111,6 +111,9 @@ const state = {
   pendingRefreshManual: false,
   demoSeedDay: null, // مرساة بداية الوضع التجريبي الثابتة
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
+  lastServerDate: null, // serverDate أحادي الاتجاه داخل الجلسة (تدريب 12:56)
+  staleServerDate: false,
+  demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
 };
 
 function loadPeriod() {
@@ -198,7 +201,19 @@ function applyBoard(board, keepSelected) {
   state.records = board.records;
   state.settings = board.settings;
   state.demoSeedDay = board.seedDay || null;
-  if (board.serverDate) state.today = board.serverDate;
+  if (board.serverDate) {
+    // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
+    // السريع كتب على امبارح وهو فاكره النهاردة (تدريب 12:56 منفذ):
+    // serverDate لا يرجع داخل الجلسة، والرد الأقدم يُعلن ولا يُطبق تاريخه.
+    if (state.lastServerDate && board.serverDate < state.lastServerDate) {
+      state.staleServerDate = true;
+      state.today = state.lastServerDate;
+    } else {
+      state.staleServerDate = false;
+      state.lastServerDate = board.serverDate;
+      state.today = board.serverDate;
+    }
+  }
   if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
 }
 
@@ -298,8 +313,12 @@ async function fetchBoardData() {
       });
       if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
       const board = normalizeBoard(await res.json());
-      const reason = (primaryError.status === 401 || primaryError.status === 403)
+      // 403 من وسيط/WAF شُخّص «viewToken مرفوض» فالمالك يدوّر توكنًا سليمًا
+      // (مراجعة 12:56 منفذة): 401 وحده رفض توكن، و403 حظر شبكة محتمل.
+      const reason = primaryError.status === 401
         ? '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. '
+        : primaryError.status === 403
+        ? '⚠ جلب اللوحة برابط المشاهدة اترفض (403) وإنت داخل بتوكن المشرف — ده غالبًا حظر شبكة/وسيط مش توكن غلط، والمشاهدون قد يشوفون التجريبي لحد ما الحظر يزول. '
         : '⚠ جلب اللوحة برابط المشاهدة فشل وإنت داخل بتوكن المشرف — المشاهدون قد يشوفون التجريبي لحد ما الشبكة أو config.js يتظبط. ';
       return { board, reason };
     } catch (e) {
@@ -791,6 +810,7 @@ async function recordMany(entries) {
 
   if (state.mode === 'demo') {
     const demoSaved = saveDemoData();
+    state.demoUnsaved = !demoSaved;
     showMessage(demoSaved
       ? 'اتسجل محليًا في الوضع التجريبي بس — ما راحش لأي خادم.'
       : 'اتسجل في ذاكرة الصفحة بس — التخزين المحلي مقفول أو ممتلئ، فهيضيع لو قفلت الصفحة، وما راحش لأي خادم.', demoSaved ? 'ok' : 'error');
@@ -1044,6 +1064,16 @@ async function refresh(manual) {
     } catch (err) { /* لسه واقع: نكمل تجريبي تحت */ }
   }
   if (state.mode === 'demo') {
+    // تسجيل تجريبي ما اتحفظش (تخزين ممتلئ) كان يختفي عند تحديث الرجوع
+    // والرسالة القديمة باقية كأنه موجود (مراجعة 12:56 منفذة): إعادة
+    // محاولة الحفظ أولًا، ولو لسه فاشل الحالة في الذاكرة لا تُدهس.
+    if (state.demoUnsaved) {
+      if (saveDemoData()) { state.demoUnsaved = false; }
+      else {
+        if (manual) showMessage('لسه فيه تسجيل تجريبي في ذاكرة الصفحة بس ما اتحفظش — ما حدّثناش البيانات عشان ما يضيعش. فضّي مساحة تخزين وحاول تاني.', 'error');
+        return;
+      }
+    }
     const wasToday = state.today;
     state.today = todayLocalKey();
     applyBoard(loadDemoData(), true);
@@ -1069,7 +1099,8 @@ async function refresh(manual) {
     applyBoard(board, true);
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
-    if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
+    if (state.staleServerDate) showMessage('وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — تجاهلنا تاريخه وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
+    else if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
   } catch (err) {
     if (seq !== state.refreshSeq) return; // فشل قديم لا يدهس نجاح أحدث (مراجعة 22:56)
     /* تحديث فاشل في النص: بنفضل على آخر بيانات حقيقية بدل ما نقلب تجريبي فجأة */

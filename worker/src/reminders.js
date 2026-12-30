@@ -116,9 +116,10 @@ function reminderMarkup(env, date) {
  */
 export async function reminderRecipients(env) {
   const ids = new Set();
-  const ownerId = Number(env.OWNER_TELEGRAM_ID);
+  const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
+  const ownerId = /^\d{1,15}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صيغة علمية لا تمنح غريبًا تذكير المالك (تدريب 12:56)
   const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
-  if (Number.isFinite(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
+  if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const { results } = await env.DB.prepare(
     `SELECT telegram_id FROM telegram_users
       WHERE active = 1 AND (role = 'owner' OR (role = 'admin' AND can_edit = 1))`,

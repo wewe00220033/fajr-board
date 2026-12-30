@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v52';
+const CACHE = 'fajr-board-v53';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=52',
-  'app.js?v=52',
+  'styles.css?v=53',
+  'app.js?v=53',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -89,7 +89,7 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy));
+            caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)).catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا ووعد الأوفلاين ما اتحدثش (تدريب 12:56)
             return response;
           }
           /* رد خطأ HTTP (404/500) مش نجاح: النسخة المخزنة السليمة أولى
@@ -121,7 +121,7 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
+            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
           }
           return response;
         })

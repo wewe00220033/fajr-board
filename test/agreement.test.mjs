@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 266, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 268, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -589,7 +589,7 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
   assert.ok(tasks.tasks.length >= 585, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
-  assert.ok(Math.max(...ids) >= 598, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
+  assert.ok(Math.max(...ids) >= 600, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -1485,7 +1485,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=52', 'app.js?v=52'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=53', 'app.js?v=53'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1752,7 +1752,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=52']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=53']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2273,7 +2273,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 598, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 600, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2567,4 +2567,18 @@ test('حارس الخطة: رابط مشرف مثبّت البداية ومست�
   const reminders = read('worker/src/reminders.js');
   assert.match(reminders, /role = 'owner' OR \(role = 'admin' AND can_edit = 1\)/,
     'مستلمو التذكير لا يطابقون canEdit');
+});
+
+test('حارس الخطة: serverDate أحادي و403 لا يُشخَّص توكنًا وcache.put ملتقط وتجريبي غير محفوظ لا يُدهس', () => {
+  // تدريب+مراجعة 12:56 منفذان: رد قديم رجّع النهاردة، و403 وسيط شُخّص
+  // viewToken، ورفض cache.put unhandled، وتسجيل تجريبي بالذاكرة اختفى
+  // عند تحديث الرجوع.
+  assert.match(appJs, /board\.serverDate < state\.lastServerDate/, 'serverDate يرجع للخلف داخل الجلسة');
+  assert.match(appJs, /primaryError\.status === 401\s*\n\s*\? '⚠ رابط المشاهدة مكسور/, 'تشخيص viewToken مش مقصور على 401');
+  assert.match(appJs, /primaryError\.status === 403[\s\S]{0,200}حظر شبكة\/وسيط/, '403 بلا تشخيص حظر شبكة');
+  const sw = read('sw.js');
+  assert.equal((sw.match(/cache\.put\(/g) ?? []).length, (sw.match(/cache\.put\([\s\S]*?\)\.catch\(\(\) => \{\}\)/g) ?? []).length,
+    'cache.put بلا catch في مسار ما');
+  assert.match(appJs, /state\.demoUnsaved = !demoSaved/, 'علم تجريبي غير محفوظ غائب');
+  assert.match(appJs, /if \(state\.demoUnsaved\) \{[\s\S]{0,300}saveDemoData\(\)/, 'تحديث التجريبي يدهس غير المحفوظ');
 });
