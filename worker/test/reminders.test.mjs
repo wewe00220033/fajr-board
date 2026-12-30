@@ -395,14 +395,14 @@ test('حارس الخطة: نص التذكير المرسل يسمي اللي ل
 });
 
 test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء التوقيت الصيفي ترسل مرة واحدة', async () => {
-  // تدريب 00:26 منفذ وصمد: لحظتا 20:00Z و21:00Z كلتاهما 23:00 قاهرة
-  // 2026-10-29؛ الحجز (تاريخ+خانة) لازم يمنع الإرسال الثاني.
+  // تدريب 00:26 منفذ وصمد (اتنقل ل2027 بعد حارس ما قبل البداية 03:56): لحظتا 20:00Z و21:00Z كلتاهما 23:00 قاهرة
+  // 2027-10-28؛ الحجز (تاريخ+خانة) لازم يمنع الإرسال الثاني.
   assert.deepEqual(
-    (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2026-10-29T20:00:00Z'))),
-    { date: '2026-10-29', hour: 23 });
+    (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2027-10-28T20:00:00Z'))),
+    { date: '2027-10-28', hour: 23 });
   assert.deepEqual(
-    (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2026-10-29T21:00:00Z'))),
-    { date: '2026-10-29', hour: 23 });
+    (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2027-10-28T21:00:00Z'))),
+    { date: '2027-10-28', hour: 23 });
   const { DB, writes } = reminderDb([]);
   const origPrepare = DB.prepare;
   DB.prepare = (sql) => {
@@ -421,8 +421,8 @@ test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء ال
     return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
   };
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
-  const first = await runReminders(env, new Date('2026-10-29T20:00:00Z'), fetchFn);
-  const second = await runReminders(env, new Date('2026-10-29T21:00:00Z'), fetchFn);
+  const first = await runReminders(env, new Date('2027-10-28T20:00:00Z'), fetchFn);
+  const second = await runReminders(env, new Date('2027-10-28T21:00:00Z'), fetchFn);
   assert.equal(first.sent, true, 'التشغيلة الأولى ما بعتتش');
   assert.equal(second.sent, false, 'الساعة المكررة بعتت تاني');
   assert.equal(sends, 1, 'إجمالي الإرسال مش واحد');
@@ -528,4 +528,17 @@ test('حارس الخطة: اكتمال اليوم موصول في runReminders 
     new Date('2026-12-29T09:00:00Z'), noFetch);
   assert.equal(zeroAfterSent.reason, 'not-due',
     'صفر مشاركين بعد إرسال خانة الصباح اتصنف فشلًا');
+});
+
+test('حارس الخطة: لا تذكير قبل بداية المبادرة', async () => {
+  // تدريب 03:56 منفذ: 2026-12-21 11:00 القاهرة أرسل تذكيرًا بأزرار تسجيل
+  // ليوم ممنوع تسجيله فردّت «تاريخ غير صالح». قبل البداية حالة صريحة
+  // بلا لمس قاعدة البيانات أصلًا (لا حجز ولا إرسال).
+  const env = { DB: { prepare() { throw new Error('DB touched before start'); } } };
+  const result = await runReminders(env, new Date('2026-12-21T09:00:00Z'), async () => {
+    throw new Error('fetch called before start');
+  });
+  assert.equal(result.sent, false);
+  assert.equal(result.reason, 'not-started');
+  assert.equal(result.date, '2026-12-21');
 });

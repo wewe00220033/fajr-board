@@ -1959,3 +1959,31 @@ test('حارس الخطة: إعادة تسليم تحديث منح لا تعيد
   assert.ok(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length > writesBefore,
     'التأكيد الصريح ما كتبش');
 });
+
+test('حارس الخطة: اسم بإيموجي قلب وZWNJ يُحفظ كما هو وVS16 بعد الدور مرفوض', async () => {
+  // تدريب 03:56 منفذ: «أحمد ❤️ admin» رُفض بمحارف تنسيق وZWNJ حُذف صامتًا
+  // من الاسم؛ محارف التركيب المشروعة ليست محارف تزوير اتجاه.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 999003 أحمد ❤️ admin' } },
+    envBot, fetchFn);
+  let added = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1);
+  assert.deepEqual(added?.args, [999003, 'أحمد ❤️', 'admin', 1],
+    'اسم بإيموجي قلب ما اتحفظش بدوره');
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 999004 أحمد‌رضا viewer' } },
+    envBot, fetchFn);
+  added = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1);
+  assert.equal(added?.args?.[1], 'أحمد‌رضا', 'ZWNJ اتحذف صامتًا من الاسم');
+  const before = fake.writes.length;
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 999005 اسم admin️' } },
+    envBot, fetchFn);
+  assert.equal(fake.writes.length, before, 'VS16 بعد كلمة الدور منح دورًا صامتًا');
+});

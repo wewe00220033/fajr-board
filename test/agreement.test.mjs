@@ -309,7 +309,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 211, `عدد الاختبارات نقص: ${count} < 211`);
+  assert.ok(count >= 212, `عدد الاختبارات نقص: ${count} < 212`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -578,13 +578,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 517, `عدد المهام نقص: ${tasks.tasks.length} < 517`);
-  assert.ok(Math.max(...ids) >= 517, 'أعلى رقم مهمة نقص عن 517: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 522, `عدد المهام نقص: ${tasks.tasks.length} < 522`);
+  assert.ok(Math.max(...ids) >= 522, 'أعلى رقم مهمة نقص عن 522: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 275, `قواعد مرآة الحارس نقصت: ${rules.length} < 275`);
+  assert.ok(rules.length >= 285, `قواعد مرآة الحارس نقصت: ${rules.length} < 285`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -2095,4 +2095,29 @@ test('حارس الخطة: ربط أسرار CI بأسمائها وSW لا يع�
   }
   assert.match(appJs, /state\.mode === 'loading'[\s\S]{0,200}ادخل كمشرف/,
     'دخول المشرف أثناء التحميل بلا حارس');
+});
+
+test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطوات النشر وأقسام wrangler ومفتاح تخطٍ محسوب', () => {
+  // طفرة 03:56: run += 2 في streakAt عدّت 101/101 — حساب سلسلة الموقع
+  // بلا تثبيت لقيمة الزيادة في موضعيه.
+  assert.equal((appJs.match(/run \+= 1;/g) ?? []).length, 2,
+    'موضعا عدّ سلسلة الواجهة مش run += 1 بالظبط');
+  assert.doesNotMatch(appJs, /run \+= (?!1;)/, 'زيادة سلسلة الواجهة اتغيرت عن 1');
+  // مراجعة 03:56: خطوة run جديدة في وظيفة النشر أو وظيفة إضافية كانت
+  // تعدّل المنشور والحارس يبحث عن نصوص معروفة بس — جرد أسماء الخطوات.
+  const stepNames = [...pagesWorkflow.matchAll(/^\s*- name: (.+)$/gm)].map((m) => m[1].trim());
+  assert.deepEqual(stepNames, [
+    'Agreement contract tests', 'Worker tests (streaks + reminders)',
+    'Checkout', 'Configure GitHub Pages', 'Stage frontend files only',
+    'Upload site artifact', 'Deploy to GitHub Pages',
+  ], `خطوات workflow النشر اتغيرت: ${stepNames}`);
+  // مراجعة 03:56: قسم wrangler جديد (KV/route/env) كان يمر أخضر لأن
+  // الاختبارات تثبّت سطورًا بعينها — جرد الأقسام كاملة.
+  const wrangler = read('worker/wrangler.toml');
+  const sections = [...wrangler.matchAll(/^\[+([^\]]+)\]+$/gm)].map((m) => m[1]);
+  assert.deepEqual(sections, ['d1_databases', 'triggers', 'vars'],
+    `أقسام wrangler.toml اتغيرت: ${sections}`);
+  // مراجعة 03:56: مفتاح محسوب ملزوق يعطّل اختبارًا والعدّ النصي ثابت.
+  assert.doesNotMatch(allTestSources, /\[\s*['"](?:sk|on)['"]\s*\+|\+\s*['"](?:ip|ly)['"]\s*\]/,
+    'مفتاح تخطي محسوب باللزق في ملفات الاختبار');
 });

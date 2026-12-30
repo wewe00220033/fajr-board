@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { cairoNowParts, getBoardData, safeBoardUrl, sendMessage } from './bot.js';
+import { INITIATIVE_START, cairoNowParts, getBoardData, safeBoardUrl, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -137,6 +137,12 @@ export async function reminderRecipients(env) {
  */
 export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   const { date, hour } = cairoNowParts(now);
+  // قبل بداية المبادرة التذكير كان يطلب تسجيل يوم ممنوع تسجيله وأزراره
+  // ترد «تاريخ غير صالح» (تدريب 03:56 منفذ): حالة «لسه ما بدأناش» صريحة
+  // قبل الحجز والإرسال، وثابت البداية حد في التذكير كما في التسجيل.
+  if (date < INITIATIVE_START) {
+    return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
+  }
   const { participants, records } = await getBoardData(env);
   const { results: sentRows } = await env.DB.prepare(
     'SELECT slot FROM reminder_log WHERE date = ?',
