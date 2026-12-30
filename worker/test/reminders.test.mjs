@@ -542,3 +542,46 @@ test('حارس الخطة: لا تذكير قبل بداية المبادرة', 
   assert.equal(result.reason, 'not-started');
   assert.equal(result.date, '2026-12-21');
 });
+
+test('حارس الخطة: اكتمال أثناء التشغيلة يوقف التذكير وفشل فك الحجز لا يخفي السبب', async () => {
+  // تدريب 06:26: اكتمال بعد اللقطة أرسل تذكيرًا قديمًا. مراجعة 06:26:
+  // فك حجز يرمي جمّد الخانة وأخفى سبب الفشل الأصلي.
+  const mk = ({ completeAfterClaim, releaseThrows }) => {
+    const writes = [];
+    let claimed = false;
+    const DB = { prepare: (sql) => ({
+      bind(...args) { this.args = args; return this; },
+      async all() {
+        if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+        if (sql.includes('FROM records')) {
+          return { results: claimed && completeAfterClaim
+            ? [{ date: '2026-12-29', participant_id: 1, status: 'present' }] : [] };
+        }
+        if (sql.includes('FROM telegram_users')) return { results: [] };
+        return { results: [] };
+      },
+      async run() {
+        writes.push(sql);
+        if (sql.includes('INSERT OR IGNORE INTO reminder_log')) claimed = true;
+        if (releaseThrows && sql.startsWith('DELETE FROM reminder_log')) throw new Error('delete-claim-failed');
+        return { success: true, meta: { changes: 1 } };
+      },
+    }) };
+    return { DB, writes };
+  };
+  const noFetch = async () => { throw new Error('fetch must not be called'); };
+  const a = mk({ completeAfterClaim: true, releaseThrows: false });
+  const done = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: a.DB },
+    new Date('2026-12-29T09:00:00Z'), noFetch);
+  assert.equal(done.reason, 'complete', 'تذكير اتبعت رغم اكتمال اليوم أثناء التشغيلة');
+  assert.ok(a.writes.some((s) => s.startsWith('DELETE FROM reminder_log')), 'حجز خانة مكتملة ما اتفكش');
+
+  const b = mk({ completeAfterClaim: false, releaseThrows: true });
+  const failed = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: b.DB },
+    new Date('2026-12-29T09:00:00Z'),
+    async () => { throw new Error('telegram down'); });
+  assert.equal(failed.reason, 'no-delivery', 'فشل فك الحجز أخفى سبب فشل التوصيل');
+  assert.equal(failed.releaseFailed, true);
+});

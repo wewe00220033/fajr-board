@@ -2230,3 +2230,78 @@ test('حارس الخطة: الرد يصدي موضوع المحادثة وتن�
   assert.ok(cleanup !== -1 && claim !== -1 && cleanup < claim,
     'تنظيف الحجز البائت لا يسبق الحجز أو الاحتفاظ مش 48 ساعة');
 });
+
+test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح متداخلة وزر set صارم وIPv6 وسنة قديمة', async () => {
+  // طفرات/تدريب/مراجعة 06:26: admin بـcan_view=0، مفاتيح JSON متداخلة،
+  // قطعة زائدة ومعرّف 0x2 في set، [::1]، سنة <1000، غلاف D1 فاشل،
+  // وTelegram 200 بـok:false يحبس الحجز.
+  const { handleUpdate, allowedOrigin, cairoNowParts, recordStatus } = await import('../src/bot.js');
+  const { computeStreaks } = await import('../../shared/streaks.js');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://[::1]:8787' }), 'http://[::1]:8787');
+  assert.equal(cairoNowParts(new Date('0999-06-15T12:00:00Z')).date, '0999-06-15');
+  assert.equal(isValidDateString('0099-01-01'), true);
+  const proto = computeStreaks([{ id: '__proto__', baseStreak: 1 }], {}, []);
+  assert.deepEqual(Object.keys(proto), ['__proto__'], 'معرّف __proto__ اختفى من خريطة السلاسل');
+
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const press = (data, fromId = 999) => handleUpdate(
+    { callback_query: { id: 'cb', from: { id: fromId }, data,
+      message: { message_id: 5, chat: { id: fromId, type: 'private' } } } }, envBot, okFetch);
+  const writesBefore = fake.writes.length;
+  assert.equal((await press('set:2026-12-28:0x2:present:extra')).reason, 'bad-request');
+  assert.equal((await press('set:2026-12-28:1:present:extra')).reason, 'bad-request', 'قطعة زائدة في set اتبتلعت ونفذت');
+  assert.equal((await press('set:2026-12-28:2.0:absent')).reason, 'bad-request');
+  assert.equal(fake.writes.length, writesBefore, 'زر set غير قياسي كتب');
+
+  const nested = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: '{"date":"2026-12-28","participantId":1,"status":"present","x":{"a":1,"a":2}}',
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB });
+  assert.equal(nested.status, 400, 'مفاتيح JSON متداخلة مكررة عدّت');
+
+  const adminDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() {
+      if (sql.includes('FROM telegram_users')) {
+        return { telegram_id: 7777, display_name: 'مشرف محجوب', role: 'admin', can_view: 0, can_edit: 1, active: 1 };
+      }
+      return null;
+    },
+    async all() { return { results: [] }; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const noView = await handleUpdate(
+    { callback_query: { id: 'cb', from: { id: 7777 }, data: 'board',
+      message: { message_id: 5, chat: { id: 7777, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: adminDb }, okFetch);
+  assert.equal(noView.reason, 'no-view', 'admin بـcan_view=0 شاف اللوحة');
+
+  const failDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return sql.includes('FROM participants') ? { id: 1 } : null; },
+    async run() { return { success: false, meta: { changes: 0 } }; },
+  }) };
+  assert.equal(await recordStatus({ DB: failDb },
+    { date: '2026-12-28', participantId: 1, status: 'present' }), false,
+    'غلاف D1 فاشل اتعلن نجاحًا');
+
+  const claimWrites = [];
+  const claimDb = { prepare: (sql) => ({
+    bind(...args) { this.args = args; return this; },
+    async first() { return null; },
+    async all() { return { results: [] }; },
+    async run() { claimWrites.push(sql); return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const refused = await handleUpdate(
+    { update_id: 99001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: claimDb },
+    async () => new Response(JSON.stringify({ ok: false, description: 'nope' }),
+      { headers: { 'content-type': 'application/json' } }));
+  assert.equal(refused.handled, false);
+  assert.ok(claimWrites.some((s) => s.startsWith('DELETE FROM processed_updates WHERE update_id')),
+    'رد Telegram بـok:false حبس حجز التحديث فلا إعادة محاولة');
+});

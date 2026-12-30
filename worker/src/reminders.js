@@ -183,6 +183,23 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     return { sent: false, date, hour, slot, reason: 'already-sent' };
   }
 
+  // فك الحجز نفسه قد يرمي فيجمّد الخانة ويخفي سبب الفشل الأصلي
+  // (مراجعة 06:26 بمحاكاة): أفضل جهد مع علم يبقي cron أحمر.
+  let releaseFailed = false;
+  const releaseClaim = async () => {
+    try {
+      await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
+        .bind(date, slot).run();
+    } catch { releaseFailed = true; }
+  };
+  // اكتمال اليوم أثناء التشغيلة بعد اللقطة كان لا يوقف الإرسال
+  // (تدريب 06:26 منفذ، مهمة 67): إعادة قراءة بعد الحجز قبل الإرسال.
+  const fresh = await getBoardData(env);
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'complete', releaseFailed };
+  }
+
   let delivered = 0;
   const failures = [];
   let recipients;
@@ -191,8 +208,7 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   } catch (err) {
     // استثناء بعد الحجز وقبل أي إرسال جمّد الخانة (تدريب 01:56):
     // فك الحجز على كل مخارج الفشل قبل أول أثر خارجي.
-    await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
-      .bind(date, slot).run();
+    await releaseClaim();
     throw err;
   }
   const text = reminderText(date, missingNames(participants, records[date]));
@@ -208,10 +224,8 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
 
   if (delivered === 0) {
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
-    await env.DB.prepare('DELETE FROM reminder_log WHERE date = ? AND slot = ?')
-      .bind(date, slot)
-      .run();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures };
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed };
   }
 
   return { sent: true, date, hour, slot, recipients, delivered, failures };

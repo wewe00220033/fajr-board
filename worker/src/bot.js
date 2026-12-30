@@ -35,7 +35,7 @@ export function cairoNowParts(now = new Date()) {
   const day = get('day');
   const pad = (n) => String(n).padStart(2, '0');
   return {
-    date: `${year}-${pad(month)}-${pad(day)}`,
+    date: `${String(year).padStart(4, '0')}-${pad(month)}-${pad(day)}`, // سنة <1000 بلا حشو كسرت صيغة YYYY-MM-DD (مراجعة 06:26)
     year,
     month,
     day,
@@ -49,7 +49,8 @@ export function isValidDateString(value) {
   // وبعدين ترمي TypeError عند split فتطلع 500 بدل 400 (مراجعة 04:26)
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dt = new Date(0);
+  dt.setUTCFullYear(y, m - 1, d); // Date.UTC يحوّل 0-99 لـ1900+ فيرفض سنوات صالحة الصيغة
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
@@ -131,12 +132,13 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     .first();
   if (!participant) return false;
 
+  let result;
   if (status === null) {
-    await env.DB.prepare('DELETE FROM records WHERE date = ? AND participant_id = ?')
+    result = await env.DB.prepare('DELETE FROM records WHERE date = ? AND participant_id = ?')
       .bind(date, participantId)
       .run();
   } else {
-    await env.DB.prepare(
+    result = await env.DB.prepare(
       `INSERT INTO records (date, participant_id, status, updated_by, updated_at)
        VALUES (?, ?, ?, ?, datetime('now'))
        ON CONFLICT (date, participant_id) DO UPDATE SET
@@ -147,6 +149,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
       .bind(date, participantId, status, updatedBy ?? null)
       .run();
   }
+  // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
+  if (result?.success === false) return false;
+  if (status !== null && result?.meta && result.meta.changes === 0) return false;
   return true;
 }
 
@@ -214,7 +219,7 @@ export function allowedOrigin(env) {
     const url = new URL(raw);
     // http على 127.0.0.1 كان مرفوضًا وftp://localhost مقبولًا (مراجعة
     // 05:56 منفذة): مخططات صريحة، http للمحلي فقط بكل صيغه.
-    const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname); // hostname يعيد [::1] بالأقواس (مراجعة 06:26 منفذة)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/' && url.pathname !== '') return null;
@@ -317,7 +322,7 @@ async function boardText(env, user) {
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
   // من غير تاريخ بداية ومن غير أي سجلات ما نخترعش بداية: السلسلة = الأساسية.
-  const recordedDates = Object.keys(records).filter((d) => d <= today).sort();
+  const recordedDates = Object.keys(records).filter((d) => d >= INITIATIVE_START && d <= today).sort(); // سجل قبل البداية كان يضخّم سلسلة البوت فوق الأساس (مراجعة 06:26)
   const rangeStart =
     // تاريخ إعداد فاسد (1026) ضخّم السلسلة لـ365 ألفًا (تدريب 01:56):
     // نفس عقد تواريخ التسجيل عند القراءة، والفاسد يسقط لأول سجل.
@@ -737,7 +742,14 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   const rawFetch = fetchFn;
   fetchFn = async (url, init) => {
     const res = await rawFetch(url, init);
-    if (res?.ok && /\/(sendMessage|editMessageText)(\?|$)/.test(String(url))) committedEffect = true;
+    if (res?.ok && /\/(sendMessage|editMessageText)(\?|$)/.test(String(url))) {
+      // HTTP 200 بـok:false رفض Telegram لا أثر ملتزم: تعليم الالتزام
+      // بـres.ok وحده حبس الحجز فلا إعادة محاولة (مراجعة 06:26 بمحاكاة)
+      try {
+        const data = await res.clone().json();
+        if (data?.ok === true) committedEffect = true;
+      } catch { committedEffect = true; } // جسم غير قابل للقراءة: غامض، لا نعيد التنفيذ
+    }
     return res;
   };
 
@@ -804,10 +816,11 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         // حالات عرض مش تسجيل؛ تمريرهم كان بيصطدم بقيد CHECK في قاعدة البيانات.
         const status = rawStatus === 'none' ? null : rawStatus;
         if (
+          args.length !== 3 || // قطعة زائدة من زر نسخة مستقبلية كانت تُبتلع وتنفذ (تدريب 06:26)
           !isValidDateString(date) ||
           date > cairoNowParts().date ||
           date < INITIATIVE_START ||
-          !Number.isInteger(Number(pid)) ||
+          !/^\d+$/.test(pid ?? '') || // 0x2 و2.0 كانتا تكتبان مشارك 2
           Number(pid) <= 0 ||
           !['present', 'absent', 'none'].includes(rawStatus)
         ) {

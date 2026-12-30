@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 227, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 230, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -582,13 +582,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 539, `عدد المهام نقص: ${tasks.tasks.length} < 539`);
+  assert.ok(tasks.tasks.length >= 547, `عدد المهام نقص: ${tasks.tasks.length} < 547`);
   assert.ok(Math.max(...ids) >= 539, 'أعلى رقم مهمة نقص عن 539: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 302, `قواعد مرآة الحارس نقصت: ${rules.length} < 302`);
+  assert.ok(rules.length >= 314, `قواعد مرآة الحارس نقصت: ${rules.length} < 314`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=39', 'app.js?v=39',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=40', 'app.js?v=40',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=39']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=40']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2220,4 +2220,26 @@ test('حارس الخطة: مرجع خطوة النشر وحقل التوكن و
     'قارئ أول مطابقة regex رجع لفحص config');
   assert.match(pagesWorkflow, /one of FAJR_API_BASE\/FAJR_VIEW_TOKEN secrets is missing/,
     'غياب سر واحد من سرّي النشر لا يقف صراحة');
+});
+
+test('حارس الخطة: foreign_keys وuserinfo CI ويوم فارغ وخيارات تخطي غير أولى', () => {
+  // طفرات 06:26 تسربت: قلب PRAGMA، حذف رفض userinfo من بوابة CI،
+  // وحذف تنظيف اليوم الفارغ — كلها بلا اختبار يثبّتها.
+  assert.match(schemaSql, /^PRAGMA foreign_keys = ON;$/m, 'foreign_keys اتقلبت أو اتشالت من المخطط');
+  assert.match(pagesWorkflow, /!u\.username && !u\.password/, 'بوابة CI لا ترفض userinfo في apiBase');
+  assert.match(pagesWorkflow, /!\/\\s\/\.test\(apiBase\)/, 'بوابة CI تقبل مسافة في apiBase تكسر لصق المسار');
+  assert.match(appJs, /\[::1\]/, 'الواجهة لا تعرف IPv6 المحلي');
+  const applyFn = section(appJs, 'function applyLocally', '/*\n  تسجيل واحد');
+  const sandbox = { state: { records: { '2026-12-28': { 1: 'present' } } } };
+  vm.createContext(sandbox);
+  vm.runInContext(`${applyFn}\napplyLocally([{ date: '2026-12-28', participantId: 1, status: null }]);`, sandbox);
+  assert.deepEqual(Object.keys(sandbox.state.records), [], 'يوم فارغ فضل في السجلات بعد مسح آخر سجل');
+  // خيار تخطي/حصر ليس أول مفتاح كان يفلت من الأنماط (مراجعة 06:26 منفذة)
+  const sp = 'sk' + 'ip'; const on = 'on' + 'ly';
+  const notFirst = new RegExp('\\{[^}]*?,\\s*\\[?\\s*[\u0022\u0027`]?(?:' + sp + '|todo|' + on + ')[\u0022\u0027`]?\\s*\\]?\\s*:');
+  assert.doesNotMatch(allTestSources, notFirst, 'خيار تخطي/حصر غير أول مفتاح في اختبار');
+  assert.match(`{timeout: 1, ${sp}: true}`, notFirst, 'نمط غير الأول ما بيمسكش التخطي');
+  assert.match(`{timeout: 1, ${on}: true}`, notFirst, 'نمط غير الأول ما بيمسكش الحصر');
+  const reset = section(appJs, "$('resetDemoBtn')", '/* دخول/خروج المشرف */');
+  assert.match(reset, /state\.refreshSeq \+= 1/, 'إعادة تعيين التجريبي لا تبطل رد رجوع API جارٍ');
 });

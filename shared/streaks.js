@@ -101,7 +101,7 @@ export function computeStreak(baseStreak, statuses) {
  */
 export function computeStreaks(participants, records, dates) {
   const orderedDates = (dates ? [...dates] : Object.keys(records ?? {})).sort();
-  const result = {};
+  const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
     const statuses = orderedDates.map(
       (date) => records?.[date]?.[participant.id] ?? records?.[date]?.[String(participant.id)],

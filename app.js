@@ -46,10 +46,12 @@ function isValidKey(key) {
 /* بنتعامل مع التواريخ كـUTC عشان مفيش يوم يزحف بسبب المنطقة الزمنية */
 function parseKey(key) {
   const [y, m, d] = key.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d));
+  const date = new Date(0);
+  date.setUTCFullYear(y, m - 1, d); // Date.UTC يحوّل 99 لـ1999 (مراجعة 06:26)
+  return date;
 }
 function toKey(date) {
-  return date.getUTCFullYear() + '-' + pad2(date.getUTCMonth() + 1) + '-' + pad2(date.getUTCDate());
+  return String(date.getUTCFullYear()).padStart(4, '0') + '-' + pad2(date.getUTCMonth() + 1) + '-' + pad2(date.getUTCDate());
 }
 function addDays(key, n) {
   const d = parseKey(key);
@@ -59,7 +61,7 @@ function addDays(key, n) {
 /* النهاردة بتوقيت جهاز المستخدم (في وضع الـAPI بنفضل serverDate) */
 function todayLocalKey() {
   const now = new Date();
-  return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+  return String(now.getFullYear()).padStart(4, '0') + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
 }
 function formatDate(key, style) {
   const opts = style === 'short'
@@ -162,7 +164,7 @@ function normalizeBoard(data) {
   if (data.records && typeof data.records === 'object') {
     for (const [date, day] of Object.entries(data.records)) {
       if (!isValidKey(date) || !day || typeof day !== 'object') continue;
-      const clean = {};
+      const clean = Object.create(null); // pid __proto__ كان يسقط صامتًا (مراجعة 06:26)
       for (const [pid, status] of Object.entries(day)) {
         if (status === 'present' || status === 'absent') clean[String(pid)] = status;
       }
@@ -912,6 +914,7 @@ function wireEvents() {
   $('refreshBtn').addEventListener('click', () => refresh(true));
 
   $('resetDemoBtn').addEventListener('click', () => {
+    state.refreshSeq += 1; // رد رجوع API جارٍ كان يدهس إعادة تعيين أحدث (مراجعة 06:26)
     // نجاح إعادة التعيين يتحقق بقراءة راجعة: فشل المسح مع نجاح القراءة
     // كان يعرض «رجعنا لأولها» والبيانات القديمة لسه معروضة (مراجعة 21:26).
     let cleared = false;
@@ -1083,9 +1086,10 @@ async function init() {
   if (rawApiBase) {
     try {
       const u = new URL(rawApiBase);
-      if (u.search || u.hash || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
+      if (/\s/.test(rawApiBase)) apiBaseError = 'إعداد apiBase غلط: فيه مسافة — شيلها من config.js.'; // مسافة أخيرة عدّت URL وكسرت لصق المسار (مراجعة 06:26)
+      else if (u.search || u.hash || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
       else if (u.pathname !== '/') apiBaseError = 'إعداد apiBase غلط: فيه مسار بعد اسم المضيف والـworker يقبل الجذر فقط — شيل المسار من config.js.';
-      else if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') apiBaseError = 'إعداد apiBase غلط: لازم https (أو localhost للتطوير).';
+      else if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && u.hostname !== '[::1]') apiBaseError = 'إعداد apiBase غلط: لازم https (أو localhost للتطوير).';
     } catch (e) { apiBaseError = 'إعداد apiBase غلط: مش رابط صالح في config.js.'; }
     if (apiBaseError) apiBase = '';
   }
@@ -1123,7 +1127,7 @@ async function init() {
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1' && location.hostname !== '[::1]') return;
   navigator.serviceWorker.register('sw.js').catch(() => {
     /* من غير Service Worker اللوحة شغالة عادي، بس من غير كاش أوفلاين */
   });
