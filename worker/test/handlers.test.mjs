@@ -2891,3 +2891,29 @@ test('حارس الخطة: رسالة غير نصية ترد صراحة وخطأ
   assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
     'خطأ بعد أثر ملتزم ساب الحجز بلا ختم إتمام');
 });
+
+test('حارس الخطة: المكرر لا يختم حجزًا جارٍ ومعرّف إدارة بصيغة غير قانونية يرفض بصفر حذف', async () => {
+  // مراجعة 11:26: إعادة تسليم متزامنة ختمت حجز المنفذ الأول فمات
+  // الأمر لو مات؛ تدريب 11:26: udel2:1e9 حذف معرّف المليار بـNumber().
+  const { handleUpdate } = await import('../src/bot.js');
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const fake = fakeDb();
+  const sqls = [];
+  const db = { prepare: (sql) => { sqls.push(sql); return fake.DB.prepare(sql); } };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: db };
+  const upd = { update_id: 8100, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } };
+  await handleUpdate(upd, envBot, fetchFn);
+  sqls.length = 0;
+  const dup = await handleUpdate(upd, envBot, fetchFn);
+  assert.equal(dup.reason, 'duplicate-update', 'إعادة التسليم لم تُصنّف مكررة');
+  assert.ok(!sqls.some((q) => q.includes("UPDATE processed_updates SET seen_at")),
+    'المكرر ختم الحجز كأنه المنفذ');
+  sqls.length = 0;
+  const bad = await handleUpdate({ update_id: 8101, callback_query: { id: 'cb10',
+    from: { id: 999 }, data: 'udel2:1e9',
+    message: { message_id: 10, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.equal(bad.reason, 'bad-request', 'معرّف إدارة بصيغة 1e9 لم يُرفض');
+  assert.ok(!sqls.some((q) => q.includes('DELETE FROM telegram_users')),
+    'صيغة معرّف غير قانونية حذفت مستخدمًا');
+});

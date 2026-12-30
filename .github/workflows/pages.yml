@@ -36,13 +36,13 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "258"
+          FAJR_MIN_TESTS: "260"
         run: test "$(grep -rhoE "^test\(['\"\\`]" test worker/test --include='*.test.mjs' | wc -l)" -ge "$FAJR_MIN_TESTS"
       # حد عدد المهام مثبّت متقاطعًا هنا كمان: تخفيضه في ملف الاختبار
       # وحده كان يعدّي أخضر (طفرة 06:56 تسربت).
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "578"
+          FAJR_MIN_TASKS: "585"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:

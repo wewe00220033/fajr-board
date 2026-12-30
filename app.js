@@ -759,7 +759,14 @@ function applyLocally(entries) {
   ولو الخادم رفض بنرجع لنسخة الخادم الحقيقية ونقول اللي حصل.
 */
 async function recordMany(entries) {
-  if (!isAdmin() || state.busy || entries.length === 0) return;
+  // خروج من تبويب آخر يمسح التوكن المشترك فالضغطة هنا كانت صامتة
+  // تمامًا (مراجعة 11:26 منفذة): رسالة صريحة وإعادة رسم تخفي الأزرار.
+  if (!isAdmin()) {
+    showMessage('وضع المشرف مش مفعّل هنا (يمكن خرجت من تبويب تاني) — ما اتسجلش حاجة.', 'error');
+    renderAll();
+    return;
+  }
+  if (state.busy || entries.length === 0) return;
   if (entries.some((e) => e.date > state.today)) {
     showMessage('اليوم ده لسه جاي، التسجيل بيفتح لما ييجي يومه.', 'error');
     return;

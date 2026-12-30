@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 258, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 260, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -583,7 +583,7 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
   assert.ok(tasks.tasks.length >= 585, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
-  assert.ok(Math.max(...ids) >= 585, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
+  assert.ok(Math.max(...ids) >= 592, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -659,7 +659,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
     URL, console,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
-      open: async () => ({ put: async () => {}, addAll: async () => { calls.push('addAll'); } }),
+      open: async () => ({ put: async () => {}, add: async () => {}, addAll: async () => { calls.push('addAll'); } }),
       match: async () => undefined,
       keys: async () => [],
       delete: async () => true,
@@ -912,7 +912,8 @@ test('حارس الخطة: زرار عرض الكل بيبدّل الفترة ف
 test('حارس الخطة: كل أصول SW وملف sw.js نفسه في تجهيز _site', () => {
   // طفرة 09:26: حذف sw.js من سطر cp نشر موقعًا بلا Service Worker أخضر،
   // لأنه مش مرجع في index.html ففحص الأصول ما شافوش.
-  const assetsBlock = section(serviceWorker, 'const ASSETS = [', '];');
+  const assetsBlock = section(serviceWorker, 'const ASSETS = [', '];')
+    + section(serviceWorker, 'const OPTIONAL_ASSETS = [', '];');
   const assets = [...assetsBlock.matchAll(/'([^']+)'/g)].map((m) => m[1])
     .filter((a) => a !== './');
   assert.ok(assets.length >= 5, `أصول SW نقصت: ${assets}`);
@@ -1455,13 +1456,14 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   const handlers = {};
   const deleted = [];
   let precached = null;
+  const optional = [];
   const sandbox = {
     console,
     URL,
     caches: {
       keys: async () => ['fajr-board-v31', 'fajr-board-v34', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
-      open: async () => ({ addAll: async (assets) => { precached = assets; } }),
+      open: async () => ({ addAll: async (assets) => { precached = assets; }, add: async (a) => { optional.push(a); } }),
       match: async () => undefined,
     },
   };
@@ -1477,8 +1479,10 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=49', 'app.js?v=49',
-    'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=50', 'app.js?v=50'],
+    'قائمة الأصول الحرجة ناقصة أو اتغيرت');
+  assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
+    'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
   await activateDone;
@@ -1742,7 +1746,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=49']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=50']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2263,7 +2267,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 578, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 585, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2476,4 +2480,13 @@ test('حارس الخطة: نمط فحص assert في دليل الاتفاق م�
     'رسالة التسجيل التجريبي غير مشروطة بنتيجة الحفظ');
   assert.match(appJs, /هيضيع لو قفلت الصفحة/,
     'فشل حفظ التجريبي لا يُعلن للمستخدم');
+});
+
+test('حارس الخطة: أصل غير حرج لا يجمّد SW وتنقّل مجهول أوفلاين له بديل وضغطة بلا مشرف ترد', () => {
+  // تدريب+مراجعة 11:26: addAll ذرّي خلط أيقونة بالحرج، وتنقّل مجهول
+  // أوفلاين رجع undefined، وضغطة تسجيل بعد خروج تبويب آخر صامتة.
+  const sw = read('sw.js');
+  assert.match(sw, /Promise\.allSettled\(OPTIONAL_ASSETS\.map/, 'الأصول غير الحرجة رجعت ذرّية مع الحرجة');
+  assert.match(sw, /safeCacheMatch\('404\.html'\)/, 'بديل التنقّل المجهول أوفلاين غائب');
+  assert.match(appJs, /وضع المشرف مش مفعّل هنا/, 'ضغطة تسجيل بلا توكن مشرف صامتة');
 });

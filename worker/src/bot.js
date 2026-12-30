@@ -739,7 +739,9 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // خطأ بعد أثر ملتزم كان يرجع handled:false فلا يُختم الحجز، وبعد
   // 5 دقائق إعادة تسليم تحذفه كـ«جارٍ مات» وتعيد تنفيذ الأمر فوق تصحيح
   // أحدث (مراجعة 10:56): الملتزم يُختم كالمتمم، وفشل الختم نفسه يُعلن.
-  if ((result?.handled || result?.committed) && Number.isInteger(update?.update_id)) {
+  // إعادة تسليم متزامنة كانت تختم حجزًا لسه جارٍ كأنه تم، فلو مات
+  // المنفذ الأول ضاع الأمر نهائيًا (مراجعة 11:26 منفذة): المكرر لا يختم.
+  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && Number.isInteger(update?.update_id)) {
     await env.DB.prepare(
       "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
     ).bind(update.update_id).run()
@@ -1075,6 +1077,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
             : screen.text, screen.replyMarkup, fetchFn);
         } else {
+          // Number() متسامح: udel2:1e9 كان يحذف معرّف المليار (تدريب
+          // 11:26 منفذ). صيغة قانونية واحدة كـset، ورفض بصفر كتابات.
+          if (!/^\d+$/.test(args[0] ?? '')) {
+            await reply(env, ctx, '⚠️ طلب غير صالح — ما اتغيّرش حاجة.', undefined, fetchFn);
+            return { handled: true, reason: 'bad-request' };
+          }
           const targetId = Number(args[0]);
           // قيمة مستهدفة صريحة لكل أزرار القلب لا vis وحدها: إعادة
           // تسليم uactive كانت تعيد تفعيل المعطَّل صامتًا (تدريب 01:56).

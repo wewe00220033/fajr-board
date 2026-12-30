@@ -9,14 +9,19 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v49';
+const CACHE = 'fajr-board-v50';
+// حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
+// للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=49',
-  'app.js?v=49',
+  'styles.css?v=50',
+  'app.js?v=50',
+];
+const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
   'icons/icon.svg',
+  '404.html',
 ];
 
 // رفض قراءة الكاش كان يكسر التنقل رغم شبكة سليمة (مراجعة 00:26 منفذة):
@@ -28,7 +33,10 @@ const safeCacheMatch = (...args) => caches.open(CACHE).then((cache) => cache.mat
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      .then(async (cache) => {
+        await cache.addAll(ASSETS);
+        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => cache.add(a)));
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -91,7 +99,11 @@ self.addEventListener('fetch', (event) => {
              للنسخة الدقيقة أو التنقّل بس، والخطأ يظهر لغيرهما. */
           return (isNavigate ? cached : exactCached) || response;
         })
-        .catch(() => cached)
+        // تنقّل أوفلاين لمسار مجهول كان يرجع undefined لصفحة خطأ
+        // المتصفح (مراجعة 11:26 منفذة): بديل 404/لوحة مخزن صريح.
+        .catch(async () => cached || (request.mode === 'navigate'
+          ? (await safeCacheMatch('404.html')) || (await safeCacheMatch('index.html'))
+          : undefined))
         .finally(() => { if (hangTimer) clearTimeout(hangTimer); });
       if (!exactCached) return network;
       return Promise.race([
