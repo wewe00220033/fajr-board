@@ -227,6 +227,14 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     && retryUntil <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
     return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil };
   }
+  // قيمة فوق السقف تُتجاهل لكنها بقيت في settings فدخلت النطاق بعد
+  // يوم وحجبت خانة كأنها حظر حقيقي (مراجعة 20:56 منفذة بتشغيلتين):
+  // الفاسد يُمسح عند اكتشافه أفضل-جهد قبل الحجز.
+  if (retryRow && Number.isFinite(retryUntil) && retryUntil > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
+    try {
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until'").run();
+    } catch { console.error('tg_retry_until poisoned cleanup failed'); }
+  }
 
   // حجز التذكير في السجل قبل الإرسال عشان تشغيلتين متزامنتين ما يكرروش.
   const claim = await env.DB.prepare(

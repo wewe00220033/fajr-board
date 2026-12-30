@@ -454,7 +454,7 @@ export const safeName = (name) => {
   // سقف ثانٍ بوحدات UTF-16 بحدود غرافيم.
   let out = '';
   for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
-    if (out.length + unit.length > 255) return out + '…';
+    if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(out) ? out + '…' : 'بدون اسم'; // عنقود أول ضخم كان يرجع «…» فقط فتضيع الهوية (تدريب 20:56)
     out += unit;
   }
   return units.length > 64 ? out.slice(0, 255) + '…' : out;
@@ -463,9 +463,17 @@ export const safeName = (name) => {
 // مفتاح مقارنة الأسماء المعروضة: NFC/NFD والتطويل والتشكيل وياء/كاف
 // فارسية متطابقة بصريًا فلا مميّز ويسجَّل للشخص الغلط (مراجعة 17:56
 // منفذة). المفتاح للمقارنة فقط والعرض كما هو.
-export const nameKeyOf = (name) => safeName(name).normalize('NFC')
-  .replace(/[\u200B\u2060\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
-  .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643');
+// توائم بصرية بلا مميّز (مراجعة+تدريب 20:56 منفذان): ZWNJ/ZWJ/واصلة
+// ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
+// كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
+const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
+export const nameKeyOf = (name) => safeName(name).normalize('NFKC')
+  .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE0E\uFE0F\u0640\u064B-\u065F\u0670]/g, '')
+  .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
+  .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
+  .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
+  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445]/g, (c) => HOMOGLYPHS[c])
+  .toLowerCase();
 
 // اسمان متطابقان لا يُميَّزان في شاشة التسجيل (مراجعة 16:26 منفذة):
 // مميّز ثابت بالمعرّف عند التكرار فقط، في النص والأزرار معًا.
@@ -1824,8 +1832,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     if (callback && callbackAnswered) {
       // نجاح ملتزم ثم فشل رسم الشاشة كان يبعت «جرّب تاني» فيدعو لإعادة
       // كتابة فوق نجاح (مراجعة 07:56): الرسالة تفرّق بين الأثر والعرض.
+      // committedEffect يشمل رمي كتابة وحجز جيل قبل العملية نفسها
+      // (مراجعة 20:56 منفذة): ادعاء «اتنفذت» كذب في الحالتين، فالصيغة
+      // الغامضة زي مسار النص: راجع الحالة قبل إعادة الضغط.
       await sendMessage(env, chatId, committedEffect
-        ? 'العملية اتنفذت ✅ بس الشاشة ما اتحدثتش — افتح القائمة من جديد، وما تعيدش الضغط.'
+        ? '⚠️ حصل خطأ بعد ما العملية بدأت تتنفذ — ممكن تكون اتنفذت فعلًا. راجع الحالة من القائمة قبل ما تعيد الضغط.'
         : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
     } else if (callback) {
       await answerCallback('حصل خطأ، جرّب تاني.');

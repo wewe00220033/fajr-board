@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "320"
+          FAJR_MIN_TESTS: "323"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -51,7 +51,7 @@ jobs:
         run: test "$(grep -cE '^- \[[ x]\] ' AGREEMENT.md)" -ge "$FAJR_MIN_AGREEMENT_ITEMS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "629"
+          FAJR_MIN_TASKS: "632"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:
@@ -161,7 +161,7 @@ jobs:
           let ok = false;
           try {
             const u = new URL(apiBase);
-            ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !/\s/.test(apiBase)
+            ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !/[?#]/.test(apiBase) && !/\s/.test(apiBase)
               && !u.username && !u.password
               && typeof viewToken === 'string' && viewToken.length > 0 && !/\s/.test(viewToken) && viewToken.isWellFormed();
           } catch { ok = false; }

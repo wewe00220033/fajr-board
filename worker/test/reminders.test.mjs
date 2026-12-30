@@ -894,3 +894,30 @@ test('حارس الخطة: رد 200 فاسد الجسم غامض لا يكرر �
   assert.ok(texts.some((m) => m.chat_id === 999 && String(m.text).includes('111') && String(m.text).includes('/start')),
     'إشعار الحظر بلا معرّف أو علاج');
 });
+
+test('حارس الخطة: مهلة 429 المسمومة فوق السقف تُمسح فلا تتفعّل لاحقًا (20:56)', async () => {
+  // مراجعة 20:56 منفذة بتشغيلتين: قيمة +28.5 ساعة تُجاهلت صباحًا ثم
+  // دخلت نطاق السقف في اليوم التالي فحجبت خانة كحظر حقيقي.
+  let retryUntil = String(Date.parse('2026-12-30T08:00:00Z') + 28.5 * 3600 * 1000);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes("key = 'tg_retry_until'")) return { results: retryUntil ? [{ key: 'tg_retry_until', value: retryUntil }] : [] };
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 111 }] };
+      return { results: [] };
+    },
+    async run() {
+      if (sql.startsWith("DELETE FROM settings WHERE key = 'tg_retry_until'")) retryUntil = null;
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  let sends = 0;
+  const fetchFn = async () => { sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const first = await runReminders(env, new Date('2026-12-30T08:00:00Z'), fetchFn);
+  assert.notEqual(first.reason, 'rate-limited');
+  assert.equal(retryUntil, null, 'القيمة المسمومة ما اتمسحتش عند اكتشافها');
+  const second = await runReminders(env, new Date('2026-12-31T08:00:00Z'), fetchFn);
+  assert.notEqual(second.reason, 'rate-limited', 'قيمة مسمومة قديمة حكمت في اليوم التالي');
+  assert.ok(sends >= 2, 'تشغيلة من الاتنين ما أرسلتش');
+});

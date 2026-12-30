@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 320, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 323, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,13 +593,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 619, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
-  assert.ok(Math.max(...ids) >= 619, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 632, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
+  assert.ok(Math.max(...ids) >= 632, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 418, `قواعد مرآة الحارس نقصت: ${rules.length} < 418`);
+  assert.ok(rules.length >= 482, `قواعد مرآة الحارس نقصت: ${rules.length} < 418`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=66') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=67') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1507,7 +1507,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=66', 'index.html', 'styles.css?v=66'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=67', 'index.html', 'styles.css?v=67'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1780,7 +1780,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=66']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=67']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1802,7 +1802,7 @@ test('حارس الخطة: تسلسل التحديث وapiBase وتنظيف view
   assert.match(refreshFn, /const seq = \+\+state\.refreshSeq/, 'التحديث بلا رقم تسلسل');
   assert.equal((refreshFn.match(/seq !== state\.refreshSeq/g) ?? []).length, 3,
     'فرع تحديث يطبق ردًا قديمًا متأخرًا');
-  assert.match(appJs, /u\.search \|\| u\.hash \|\| u\.username/, 'apiBase بلا رفض query/fragment');
+  assert.match(appJs, /u\.search \|\| u\.hash \|\| \/\[\?#\]\/\.test\(rawApiBase\) \|\| u\.username/, 'apiBase بلا رفض query/fragment ولو فارغة');
   assert.match(appJs, /إعداد apiBase غلط/, 'خطأ apiBase لا يسمي الإعداد');
   assert.match(appJs, /key\.toLowerCase\(\) === 'view'/, 'تنظيف view حساس لحالة الأحرف');
   assert.match(appJs, /بتوكن المشرف/, 'تحذير بديل المشرف اختفى');
@@ -2301,7 +2301,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 629, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 632, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2883,7 +2883,7 @@ test('حارس الخطة: مسار مرمّز لا يتجاوز حظر كاش c
   for (const cmd of ['/setjoingroups', '/setprivacy', '/setdescription', '/setabouttext', 'can_join_groups']) {
     assert.ok(setupMd.includes(cmd), `SETUP بلا ${cmd}`);
   }
-  assert.match(appJs, /normalize\('NFC'\)/, 'مفتاح تكرار الواجهة بلا NFC');
+  assert.match(appJs, /normalize\('NFKC'\)/, 'مفتاح تكرار الواجهة بلا NFKC'); // NFKC من 20:56 يطوي العرض الكامل فوق NFC
 });
 
 
@@ -2981,4 +2981,21 @@ test('حارس الخطة: النهاردة الناقص يفضل ناقصًا �
   assert.match(read('سجل-الشغل/مقفول.md'), /أرشيف/, 'مقفول.md أرشيف بلا وسم');
   assert.match(read('سجل-الشغل/سجل-حي.md'), /أرشيف/, 'سجل-حي.md أرشيف بلا وسم');
   assert.match(read('سجل-الشغل/ملفات.md'), /app\.js/, 'ملفات.md لا يذكر ملفات المشروع');
+});
+
+test('حارس الخطة: غامض الزر و?# فارغة ونوع SW في كل فرع (20:56)', () => {
+  // مراجعة 20:56 منفذة: رسالة زر ادّعت التنفيذ بعد رمي كتابة، وapiBase
+  // بـ?/# فارغة عدّت التحققين، وSW قدّم مخزّنًا مسموم النوع في فرعين.
+  assert.doesNotMatch(botJs, /العملية اتنفذت ✅/, 'رسالة زر تدّعي تنفيذًا غامضًا');
+  assert.match(botJs, /ممكن تكون اتنفذت فعلًا\. راجع الحالة من القائمة قبل ما تعيد الضغط/,
+    'صيغة الغامض في مسار الزر غائبة');
+  assert.match(appJs, /\/\[\?#\]\/\.test\(rawApiBase\)/, 'apiBase بـ?/# فارغة تعدّي الواجهة');
+  assert.match(pagesWorkflow, /!\/\[\?#\]\/\.test\(apiBase\)/, 'apiBase بـ?/# فارغة تعدّي CI');
+  assert.match(serviceWorker, /const cached = rawCached && typeMatches\(request, rawCached\) \? rawCached : undefined;\s*\n\s*const network = fetch\(request\)/,
+    'فرع cache-first بلا فحص نوع للمخزّن');
+  assert.match(serviceWorker, /typeMatches\(request, notFound\)/, 'بديل 404 الأوفلاين بلا فحص نوع');
+  assert.match(serviceWorker, /typeMatches\(request, home\)/, 'بديل اللوحة الأوفلاين بلا فحص نوع');
+  // مفتاح أسماء الواجهة بنفس طيّات البوت (توائم بصرية 20:56).
+  assert.match(appJs, /normalize\('NFKC'\)/, 'مفتاح أسماء الواجهة بلا NFKC');
+  assert.match(appJs, /\\u200B-\\u200D/, 'مفتاح أسماء الواجهة لا يجرّد ZWNJ/ZWJ');
 });

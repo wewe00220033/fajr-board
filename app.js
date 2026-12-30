@@ -177,7 +177,7 @@ function normalizeBoard(data) {
         // (مراجعة 20:26 منفذة) — سقف ثانٍ بوحدات UTF-16.
         let out = '';
         for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
-          if (out.length + unit.length > 255) return out + '…';
+          if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(out) ? out + '…' : 'بدون اسم'; // «…» وحدها ليست هوية (تدريب 20:56)
           out += unit;
         }
         return units.length > 64 ? out.slice(0, 255) + '…' : out;
@@ -200,9 +200,16 @@ function normalizeBoard(data) {
   // المقارنة يجرّد محارف العرض الصفرية.
   // NFC/NFD وتطويل وتشكيل وياء/كاف فارسية تطابق بصري بلا مميّز
   // (مراجعة 17:56): نفس مفتاح البوت للمقارنة فقط.
-  const nameKey = (n) => n.normalize('NFC')
-    .replace(/[\u200B\u2060\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
-    .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643');
+  // نفس طيّات مفتاح البوت (مراجعة+تدريب 20:56): توائم بصرية عربية
+  // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
+  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
+  const nameKey = (n) => n.normalize('NFKC')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE0E\uFE0F\u0640\u064B-\u065F\u0670]/g, '')
+    .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
+    .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
+    .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
+    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445]/g, (c) => homoglyphs[c])
+    .toLowerCase();
   // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
   // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
   // التسميات النهائية لحد التفرّد.
@@ -1329,8 +1336,9 @@ async function init() {
   if (rawApiBase) {
     try {
       const u = new URL(rawApiBase);
+      // ?/# فارغة search/hash فاضيين في URL وتكسر لصق المسار (مراجعة 20:56)
       if (/\s/.test(rawApiBase)) apiBaseError = 'إعداد apiBase غلط: فيه مسافة — شيلها من config.js.'; // مسافة أخيرة عدّت URL وكسرت لصق المسار (مراجعة 06:26)
-      else if (u.search || u.hash || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
+      else if (u.search || u.hash || /[?#]/.test(rawApiBase) || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
       else if (u.pathname !== '/') apiBaseError = 'إعداد apiBase غلط: فيه مسار بعد اسم المضيف والـworker يقبل الجذر فقط — شيل المسار من config.js.';
       else if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'))) apiBaseError = 'إعداد apiBase غلط: لازم https (أو http على localhost للتطوير).'; // ftp/ws على localhost كانا يعدّيان (مراجعة 18:56)
     } catch (e) { apiBaseError = 'إعداد apiBase غلط: مش رابط صالح في config.js.'; }

@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v66';
+const CACHE = 'fajr-board-v67';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=66',
-  'app.js?v=66',
+  'styles.css?v=67',
+  'app.js?v=67',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -175,9 +175,16 @@ self.addEventListener('fetch', (event) => {
         })
         // تنقّل أوفلاين لمسار مجهول كان يرجع undefined لصفحة خطأ
         // المتصفح (مراجعة 11:26 منفذة): بديل 404/لوحة مخزن صريح.
-        .catch(async () => cached || (request.mode === 'navigate'
-          ? (await safeCacheMatch('404.html')) || (await safeCacheMatch('index.html'))
-          : undefined))
+        .catch(async () => {
+          if (cached) return cached;
+          if (request.mode !== 'navigate') return undefined;
+          // بديلا الأوفلاين بلا فحص نوع قدّما مخزّنًا مسمومًا كصفحة
+          // (مراجعة 20:56 منفذة في vm): المخالف كأنه غير موجود.
+          const notFound = await safeCacheMatch('404.html');
+          if (notFound && typeMatches(request, notFound)) return notFound;
+          const home = await safeCacheMatch('index.html');
+          return home && typeMatches(request, home) ? home : undefined;
+        })
         .finally(() => { if (hangTimer) clearTimeout(hangTimer); });
       if (!exactCached) return network;
       return Promise.race([
@@ -190,7 +197,10 @@ self.addEventListener('fetch', (event) => {
 
   /* باقي ملفات الواجهة: الكاش الأول، وبعدين الشبكة مع تحديث الكاش */
   event.respondWith(
-    safeCacheMatch(request).then((cached) => {
+    safeCacheMatch(request).then((rawCached) => {
+      // فرع cache-first قدّم المخزّن بلا فحص نوع عكس الفرع الرئيسي
+      // (مراجعة 20:56): المخالف miss والشبكة تحدّث الكاش.
+      const cached = rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
       const network = fetch(request)
         .then((response) => {
           if (response.ok && typeMatches(request, response)) {

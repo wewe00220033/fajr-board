@@ -4078,3 +4078,19 @@ test('حارس الخطة: موضوع ميت ومشارك صفر وجيل 0/007 
   assert.ok(padded.sent.some((m) => String(m.text ?? '').includes('فاسد')),
     'جيل 007 بلا تشخيص فساد صريح');
 });
+
+test('حارس الخطة: توائم بصرية عربية وغير مرئية تأخذ مميّزًا و«…» ليست اسمًا (20:56)', async () => {
+  // مراجعة+تدريب 20:56 منفذان: 0/10 توائم بصرية أخذت مميّزًا، واسم
+  // عنقوده الأول ضخم رجع «…» فقط فلا هوية.
+  const { safeName, nameKeyOf, displayLabels } = await import('../src/bot.js');
+  for (const [a, b] of [['أحمد', 'احمد'], ['فاطمة', 'فاطمه'], ['علي', 'على'],
+    ['موسى', 'موسي'], ['أحمد', 'أحمد\u200C'], ['أحمد', 'أحمد\u00AD'],
+    ['Ahmed', '\u0410hmed'], ['\uFF21hmed', 'Ahmed']]) {
+    assert.equal(nameKeyOf(a), nameKeyOf(b), `توأم بصري بلا مفتاح واحد: ${a} / ${b}`);
+  }
+  const labels = displayLabels([{ id: 7, name: 'أحمد' }, { id: 8, name: 'احمد\u200C' }]);
+  assert.match(labels.get('7'), /\(#7\)$/);
+  assert.match(labels.get('8'), /\(#8\)$/);
+  assert.equal(safeName('أ' + '\u064B'.repeat(500)), 'بدون اسم');
+  assert.notEqual(nameKeyOf('سليم'), nameKeyOf('أحمد'), 'أسماء متميزة انهارت لمفتاح واحد');
+});
