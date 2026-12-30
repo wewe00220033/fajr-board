@@ -1987,3 +1987,88 @@ test('حارس الخطة: اسم بإيموجي قلب وZWNJ يُحفظ كما
     envBot, fetchFn);
   assert.equal(fake.writes.length, before, 'VS16 بعد كلمة الدور منح دورًا صامتًا');
 });
+
+test('حارس الخطة: سلسلة البوت لما أول سجل يكون النهاردة وبلا start_date', async () => {
+  // طفرة 04:26 تسربت: d < today بدل d <= today في recordedDates عدّت
+  // 214/214 لأن اختبار «السلسلة: 18» القائم يضبط start_date صراحة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  for (const [status, streak] of [['present', 18], ['absent', 0]]) {
+    const fake = fakeDb();
+    fake.records[today] = { 1: status };
+    const sent = [];
+    const fetchFn = async (url, opts) => {
+      sent.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ ok: true, result: {} }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    await handleUpdate(
+      { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/board' } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+    assert.ok(sent.some((m) => String(m.text).includes(`سليم:`) &&
+      String(m.text).includes(`السلسلة: ${streak}`)),
+      `سلسلة أول سجل النهاردة (${status}) مش ${streak}: ${sent.map((m) => m.text)}`);
+  }
+});
+
+test('حارس الخطة: خطأ بعد كتابة ملتزمة لا يفك حجز التحديث وتعديل مكرر بلا رد ثانٍ', async () => {
+  // مراجعة 04:26 منفذة: كتابة حاضر ثم فشل قراءة الشاشة فُكّ الحجز،
+  // وإعادة التسليم بعد تصحيح لغائب أعادته حاضر. والتعديل كان بره الحجز.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  let failAfterWrite = false;
+  const DB = {
+    prepare(sql) {
+      const stmt = fake.DB.prepare(sql);
+      return {
+        bind(...args) { stmt.bind(...args); return this; },
+        async all() {
+          if (failAfterWrite && sql.includes('FROM participants')) throw new Error('d1 down');
+          return stmt.all();
+        },
+        first: () => stmt.first(),
+        async run() {
+          const result = await stmt.run();
+          if (sql.startsWith('INSERT INTO records')) failAfterWrite = true;
+          return result;
+        },
+      };
+    },
+  };
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const press = {
+    update_id: 777001,
+    callback_query: {
+      id: 'cb-x', from: { id: 999 }, data: 'set:2026-12-28:1:present',
+      message: { message_id: 9, chat: { id: 999, type: 'private' } },
+    },
+  };
+  const first = await handleUpdate(press, envBot, fetchFn);
+  assert.equal(first.reason, 'error', 'الفشل بعد الكتابة ما ظهرش');
+  assert.equal(fake.records['2026-12-28'][1], 'present', 'الكتابة الملتزمة ما حصلتش أصلًا');
+  fake.records['2026-12-28'][1] = 'absent'; // تصحيح أحدث من الموقع
+  failAfterWrite = false;
+  const replay = await handleUpdate(press, envBot, fetchFn);
+  assert.equal(replay.reason, 'duplicate-update', 'إعادة تسليم بعد أثر ملتزم اتنفذت تاني');
+  assert.equal(fake.records['2026-12-28'][1], 'absent', 'الأمر القديم دهس التصحيح الأحدث');
+  const edited = {
+    update_id: 777002,
+    edited_message: {
+      message_id: 10, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/board',
+    },
+  };
+  await handleUpdate(edited, envBot, fetchFn);
+  await handleUpdate(edited, envBot, fetchFn);
+  assert.equal(sent.filter((m) => String(m.text).includes('ما بيتنفذش')).length, 1,
+    'تعديل مكرر رد مرتين');
+});

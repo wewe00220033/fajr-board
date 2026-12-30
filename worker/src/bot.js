@@ -596,6 +596,30 @@ async function parseAddUser(env, text) {
   return { telegramId, name: rest, role };
 }
 
+
+// حجز ذري برقم التحديث كمجموعة لا أكبر قيمة (قاعدة 45): true لو اتحجز
+// أو مفيش رقم، false لو إعادة تسليم. التنظيف الدوري خفيف مع الحجز.
+async function claimUpdate(env, updateId) {
+  if (!Number.isInteger(updateId)) return true;
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime(\'now\')))',
+  ).run();
+  const claim = await env.DB.prepare(
+    'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
+  ).bind(updateId).run();
+  if (claim.meta?.changes === 0) return false;
+  await env.DB.prepare(
+    "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-30 days')",
+  ).run().catch(() => {});
+  return true;
+}
+
+async function releaseUpdateClaim(env, updateId) {
+  if (!Number.isInteger(updateId)) return;
+  await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
+    .bind(updateId).run().catch(() => {});
+}
+
 /**
  * نقطة دخول webhook البوت. update بصيغة Telegram، ويرجع ملخصًا صغيرًا
  * (مفيد للسجلات والاختبارات) بدل ما يرمي أخطاء على الـ webhook.
@@ -608,7 +632,14 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     if (em.chat?.type === 'private' && em.from?.id && !em.from.is_bot) {
       const editor = await getBotUser(env, em.from.id).catch(() => null);
       if (editor) {
-        await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn).catch(() => {});
+        // التعديل كان بره حجز منع التكرار فإعادة تسليمه تكرر الرد
+        // (مراجعة 04:26 منفذة): نفس حجز باقي التحديثات قبل الرد.
+        if (!(await claimUpdate(env, update.update_id).catch(() => true))) {
+          return { handled: true, reason: 'duplicate-update' };
+        }
+        const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn)
+          .then(() => true).catch(() => false);
+        if (!sent) await releaseUpdateClaim(env, update.update_id);
       }
     }
     return { handled: true, reason: 'edited-message' };
@@ -642,24 +673,39 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // ويُفك عند الخطأ فإعادة التسليم بعد عطل تعيد المحاولة لا تضيع.
   let claimedUpdateId = null;
   if (Number.isInteger(update?.update_id)) {
-    await env.DB.prepare(
-      'CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime(\'now\')))',
-    ).run();
-    const claim = await env.DB.prepare(
-      'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
-    ).bind(update.update_id).run();
-    if (claim.meta?.changes === 0) {
+    if (!(await claimUpdate(env, update.update_id))) {
       if (callback) {
         await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
       }
       return { handled: true, reason: 'duplicate-update' };
     }
     claimedUpdateId = update.update_id;
-    // تنظيف دوري خفيف: إعادة التسليم لا تتأخر شهرًا.
-    await env.DB.prepare(
-      "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-30 days')",
-    ).run().catch(() => {});
   }
+
+  // فك الحجز عند أي خطأ كان يعيد تنفيذ أمر كتب فعلًا ثم فشل بعده،
+  // فيدهس تصحيحًا أحدث عند إعادة التسليم (مراجعة 04:26 منفذة): الحجز
+  // يُفك فقط لو الخطأ وقع قبل أول أثر ملتزم (كتابة DB أو رسالة محتوى).
+  let committedEffect = false;
+  const rawDb = env.DB;
+  const wrapStatement = (stmt, sql) => ({
+    bind: (...args) => wrapStatement(stmt.bind(...args), sql),
+    run: async (...args) => {
+      const result = await stmt.run(...args);
+      if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
+        committedEffect = true;
+      }
+      return result;
+    },
+    all: (...args) => stmt.all(...args),
+    first: (...args) => stmt.first(...args),
+  });
+  env = { ...env, DB: { prepare: (sql) => wrapStatement(rawDb.prepare(sql), sql) } };
+  const rawFetch = fetchFn;
+  fetchFn = async (url, init) => {
+    const res = await rawFetch(url, init);
+    if (res?.ok && /\/(sendMessage|editMessageText)(\?|$)/.test(String(url))) committedEffect = true;
+    return res;
+  };
 
   const ctx = { chatId, messageId: callback ? message.message_id : null };
   const answerCallback = (text) =>
@@ -972,11 +1018,12 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     }
     return { handled: true, action: 'message' };
   } catch (err) {
-    // فك حجز التحديث عند الخطأ: إعادة تسليم Telegram تعيد المحاولة
-    // بدل ضياع الأمر صامتًا (توازن قاعدة 45 مع مهمة ضياع التحديث).
-    if (claimedUpdateId !== null) {
-      await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
-        .bind(claimedUpdateId).run().catch(() => {});
+    // فك حجز التحديث عند خطأ قبل أي أثر ملتزم: إعادة تسليم Telegram
+    // تعيد المحاولة بدل ضياع الأمر صامتًا (توازن قاعدة 45 مع مهمة ضياع
+    // التحديث)؛ بعد أثر ملتزم الحجز يفضل فلا يُعاد تنفيذ أمر قديم فوق
+    // تصحيح أحدث (مراجعة 04:26).
+    if (claimedUpdateId !== null && !committedEffect) {
+      await releaseUpdateClaim(env, claimedUpdateId);
     }
     console.error('bot handleUpdate error:', err);
     await answerCallback('حصل خطأ، جرّب تاني.');

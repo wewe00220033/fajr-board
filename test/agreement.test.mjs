@@ -309,7 +309,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 212, `عدد الاختبارات نقص: ${count} < 212`);
+  assert.ok(count >= 218, `عدد الاختبارات نقص: ${count} < 218`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -578,13 +578,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 522, `عدد المهام نقص: ${tasks.tasks.length} < 522`);
-  assert.ok(Math.max(...ids) >= 522, 'أعلى رقم مهمة نقص عن 522: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 526, `عدد المهام نقص: ${tasks.tasks.length} < 526`);
+  assert.ok(Math.max(...ids) >= 526, 'أعلى رقم مهمة نقص عن 526: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 285, `قواعد مرآة الحارس نقصت: ${rules.length} < 285`);
+  assert.ok(rules.length >= 291, `قواعد مرآة الحارس نقصت: ${rules.length} < 291`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1473,7 +1473,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=37', 'app.js?v=37',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=38', 'app.js?v=38',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1649,7 +1649,7 @@ test('حارس الخطة: مسح اليوم null وأدلة الخريطة به
   // تدريب 19:54: توكن مشاهدة قديم يقفل المالك رغم توكن مشرف صالح،
   // ومراجعة 19:54: قصّ/رفض مدة الفترة صامت.
   const fetchBoard = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
-  assert.match(fetchBoard, /\(res\.status === 401 \|\| res\.status === 403\) && apiAdminToken\(\)/, 'جلب اللوحة بلا رجوع لتوكن المشرف عند 401/403');
+  assert.match(fetchBoard, /catch \(primaryError\)[\s\S]*?!apiAdminToken\(\)/, 'جلب اللوحة بلا رجوع لتوكن المشرف عند فشل الأساسي');
   assert.match(fetchBoard, /Authorization: 'Bearer ' \+ apiAdminToken\(\)/, 'رجوع اللوحة لا يرسل توكن المشرف');
   const period = section(appJs, 'const onPeriodChange', "$('showAllBtn')");
   assert.match(period, /المدة لازم رقم صحيح/, 'رفض مدة غير رقمية صامت');
@@ -1738,7 +1738,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=37']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=38']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2088,7 +2088,7 @@ test('حارس الخطة: ربط أسرار CI بأسمائها وSW لا يع�
   for (const method of ['POST', 'PUT', 'DELETE']) {
     let responded = false;
     handlers.fetch({
-      request: { method, mode: 'cors', url: 'https://example.github.io/fajr-board/app.js?v=37' },
+      request: { method, mode: 'cors', url: 'https://example.github.io/fajr-board/app.js?v=38' },
       respondWith: () => { responded = true; }, waitUntil: () => {},
     });
     assert.equal(responded, false, `SW اعترض طلب ${method}`);
@@ -2120,4 +2120,62 @@ test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطو�
   // مراجعة 03:56: مفتاح محسوب ملزوق يعطّل اختبارًا والعدّ النصي ثابت.
   assert.doesNotMatch(allTestSources, /\[\s*['"](?:sk|on)['"]\s*\+|\+\s*['"](?:ip|ly)['"]\s*\]/,
     'مفتاح تخطي محسوب باللزق في ملفات الاختبار');
+});
+
+test('حارس الخطة: جرد خطوات بلا اسم ومفاتيح wrangler العلوية وقيم سكربتات npm', () => {
+  // مراجعة 04:26 بمحاكاة: خطوة run بلا name ومفاتيح TOML علوية وقيم
+  // dev/db:schema كانت بره الجرد فتعديلها يمر أخضر.
+  const stepItems = [...pagesWorkflow.matchAll(/^\s*- (name|uses|run):/gm)].map((m) => m[1]);
+  assert.equal(stepItems.length, 9, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
+  const unnamedUses = [...pagesWorkflow.matchAll(/^\s*- uses: (\S+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(unnamedUses, ['actions/checkout@v4', 'actions/setup-node@v4'],
+    'خطوة uses بلا اسم جديدة بره الجرد');
+  const topLevel = wranglerToml.split(/^\[/m)[0];
+  const topKeys = [...topLevel.matchAll(/^([a-z_]+) =/gm)].map((m) => m[1]);
+  assert.deepEqual(topKeys, ['name', 'main', 'compatibility_date', 'workers_dev', 'preview_urls'],
+    `مفاتيح wrangler العلوية اتغيرت: ${topKeys}`);
+  assert.deepEqual(workerPackage.scripts, {
+    'db:schema:local': 'wrangler d1 execute fajr-board --local --file=schema.sql',
+    'db:schema:remote': 'wrangler d1 execute fajr-board --remote --file=schema.sql',
+    deploy: 'node --test "test/*.test.mjs" && node --test "../test/*.test.mjs" && wrangler deploy',
+    dev: 'wrangler dev',
+    test: 'node --test "test/*.test.mjs"',
+  }, 'قيمة سكربت npm اتغيرت بلا مراجعة');
+});
+
+test('حارس الخطة: بديل المشرف عند فشل شبكة/جسم فاسد وكتابة تبطل قراءة وقصّ معلن', async () => {
+  // مراجعة/تدريب 04:26 منفذان: بديل 401/403 بس نزّل المشرف للتجريبي عند
+  // خطأ شبكة، وتحديث بدأ قبل حفظ دهس التسجيل، وقصّ 2000 صف صامت، وسر
+  // نشر بصيغة غلط عدّى بوابة الصياغة.
+  const fetchFn = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
+  for (const primary of ['throw', 'badjson']) {
+    const sandbox = { AbortController, setTimeout, clearTimeout, urls: [], result: null };
+    vm.createContext(sandbox);
+    vm.runInContext(`
+      const state = { apiBase: 'https://api.test', viewToken: 'v' };
+      const normalizeBoard = (data) => data;
+      const apiAdminToken = () => 'admin-x';
+      const fetch = async (url) => {
+        this.urls.push(url);
+        if (url.includes('?view=')) {
+          ${primary === 'throw' ? "throw new Error('network down');" : "return { ok: true, json: async () => { throw new Error('html'); } };"}
+        }
+        return { ok: true, json: async () => ({ ok: 1 }) };
+      };
+      ${fetchFn}
+      this.result = fetchBoardData();
+    `, sandbox);
+    const out = await sandbox.result;
+    assert.equal(out.board.ok, 1, `بديل المشرف ما اشتغلش عند ${primary}`);
+    assert.match(out.reason, /بتوكن المشرف/, 'نجاح البديل بلا تحذير');
+    assert.ok(!sandbox.urls[1].includes('?view='), 'البديل أعاد ?view= المكسور');
+  }
+  const recordFn = section(appJs, 'async function recordMany', '/* ================= أحداث الواجهة');
+  assert.ok(recordFn.indexOf('state.refreshSeq += 1') !== -1 &&
+    recordFn.indexOf('state.refreshSeq += 1') < recordFn.indexOf('await postRecord'),
+    'الكتابة لا تبطل قراءة بدأت قبلها');
+  assert.match(appJs, /الجدول مقصوص عند أول 2000 صف/, 'قصّ الجدول صامت');
+  assert.match(appJs, /دوس دخول تاني/, 'رسالة الحوار تطلب زرًا غير موجود');
+  assert.match(pagesWorkflow, /config\.js دلاليًا غلط/, 'config المولد بلا فحص دلالي قبل الرفع');
+  assert.match(pagesWorkflow, /urlparse/, 'فحص config الدلالي بلا تحقق أصل');
 });

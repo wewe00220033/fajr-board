@@ -259,29 +259,33 @@ async function fetchBoardData() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    let res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
-    // تدوير VIEW_TOKEN قبل تحديث config.js كان يقفل المالك في التجريبي رغم
-    // إن الخادم يقبل توكن المشرف للوحة والواجهة ما كانتش تبعته (تدريب 19:54).
-    if ((res.status === 401 || res.status === 403) && apiAdminToken()) { // 403 وسيط/حماية على ?view= كان يمنع تجربة توكن المشرف الصالح (مراجعة 22:26)
-      // مهلة مستقلة للبديل تشمل قراءة الجسم: مسح المؤقت عند الترويسات
-      // كان يعلّق الصفحة لو الجسم وقف بعدها (تدريب/مراجعة 21:26)،
-      // وسبب الوضع قيمة مرجعة لا أثر جانبي يفلت من حارس تسلسل التحديث.
-      const fallback = new AbortController();
-      const fallbackTimer = setTimeout(() => fallback.abort(), 12000);
-      try {
-        // البديل بلا ?view= المكسور نفسه: وسيط يحجب البارامتر كان يحجب
-        // البديل أيضًا رغم قبول الخادم Bearer وحده (مراجعة 22:56).
-        res = await fetch(state.apiBase + '/api/board', {
-          signal: fallback.signal,
-          headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiAdminToken() },
-        });
-        if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
-        const board = normalizeBoard(await res.json());
-        return { board, reason: '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ' };
-      } finally { clearTimeout(fallbackTimer); }
-    }
-    if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) throw Object.assign(new Error('الخادم رد بـ ' + res.status), { status: res.status });
     return { board: normalizeBoard(await res.json()), reason: '' };
+  } catch (primaryError) {
+    // بديل توكن المشرف كان يعمل عند 401/403 بس: خطأ شبكة أو 200 بجسم
+    // فاسد/HTML من وسيط كان ينزّل المشرف للتجريبي رغم مسار Bearer نظيف
+    // بلا ?view= قد ينجح (مراجعة 04:26). أي فشل أساسي يجرب البديل.
+    if (!apiAdminToken()) throw primaryError;
+    // مهلة مستقلة للبديل تشمل قراءة الجسم: مسح المؤقت عند الترويسات
+    // كان يعلّق الصفحة لو الجسم وقف بعدها (تدريب/مراجعة 21:26)،
+    // وسبب الوضع قيمة مرجعة لا أثر جانبي يفلت من حارس تسلسل التحديث.
+    const fallback = new AbortController();
+    const fallbackTimer = setTimeout(() => fallback.abort(), 12000);
+    try {
+      const res = await fetch(state.apiBase + '/api/board', {
+        signal: fallback.signal,
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiAdminToken() },
+      });
+      if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
+      const board = normalizeBoard(await res.json());
+      const reason = (primaryError.status === 401 || primaryError.status === 403)
+        ? '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. '
+        : '⚠ جلب اللوحة برابط المشاهدة فشل وإنت داخل بتوكن المشرف — المشاهدون قد يشوفون التجريبي لحد ما الشبكة أو config.js يتظبط. ';
+      return { board, reason };
+    } catch (e) {
+      throw primaryError; // البديل فشل كمان: الخطأ الأساسي هو التشخيص
+    } finally { clearTimeout(fallbackTimer); }
   } finally {
     clearTimeout(timer);
   }
@@ -619,12 +623,17 @@ function renderTable() {
   showAllBtn.setAttribute('aria-pressed', String(state.showAll));
 
   const { start, end } = tableRange();
+  // سقف 2000 صف كان يقصّ صامتًا فبعد ~5.5 سنة صف النهاردة نفسه يختفي
+  // وسطر المدى يدّعي العكس (تدريب 04:26 منفذ): القصّ يُعلن في نفس السطح.
+  const totalDays = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+  const truncated = totalDays > 2000
+    ? ' ⚠ الجدول مقصوص عند أول 2000 صف — آخر ' + (totalDays - 2000) + ' يوم مش معروضين هنا.' : '';
   $('rangeLine').textContent =
     'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
     (state.showAll
       ? ' — كل السجل المعروف.'
       : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
-    (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '');
+    (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '') + truncated;
 
   const head = $('boardHead');
   head.textContent = '';
@@ -744,6 +753,9 @@ async function recordMany(entries) {
     return;
   }
 
+  // كتابة تبطل قراءة بدأت قبلها: تحديث جلب قبل الحفظ وردّه اتأخر كان
+  // يدهس التسجيل الناجح ببيانات أقدم ورسالة «أحدث نسخة» (تدريب 04:26 منفذ).
+  state.refreshSeq += 1;
   state.busy = true;
   renderRecord();
   try {
@@ -942,7 +954,7 @@ function wireEvents() {
     if (dialogMode !== state.mode) {
       dialogMode = state.mode;
       $('adminDialogNote').textContent = adminDialogNote();
-      showMessage('الوضع اتغير أثناء فتح الحوار — اقرا النص الجديد ودوس تفعيل تاني للتأكيد.', 'error');
+      showMessage('الوضع اتغير أثناء فتح الحوار — اقرا النص الجديد ودوس دخول تاني للتأكيد.', 'error');
       return;
     }
     const token = $('adminTokenInput').value.trim();
