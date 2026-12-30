@@ -180,11 +180,18 @@ export async function tg(env, method, payload, fetchFn = fetch) {
   return data.result;
 }
 
-export function sendMessage(env, chatId, text, replyMarkup, fetchFn) {
+export function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
   return tg(
     env,
     'sendMessage',
-    { chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) },
+    {
+      chat_id: chatId,
+      text,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      // رد بلا message_thread_id يهبط في General والمستخدم في موضوعه
+      // (تدريب 05:56 منفذ): عنوان الرد جزء من سياق الطلب.
+      ...(Number.isInteger(threadId) ? { message_thread_id: threadId } : {}),
+    },
     fetchFn,
   );
 }
@@ -205,7 +212,10 @@ export function allowedOrigin(env) {
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    if (url.protocol !== 'https:' && url.hostname !== 'localhost') return null;
+    // http على 127.0.0.1 كان مرفوضًا وftp://localhost مقبولًا (مراجعة
+    // 05:56 منفذة): مخططات صريحة، http للمحلي فقط بكل صيغه.
+    const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/' && url.pathname !== '') return null;
     return url.origin;
@@ -477,7 +487,7 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
       if (String(err.message).includes('message is not modified')) return;
     }
   }
-  await sendMessage(env, ctx.chatId, text, replyMarkup, fetchFn);
+  await sendMessage(env, ctx.chatId, text, replyMarkup, fetchFn, ctx.threadId);
 }
 
 async function parseAddUser(env, text) {
@@ -504,6 +514,10 @@ async function parseAddUser(env, text) {
   if ([...body].some((ch, i, a) => ch === '\uFE0F' && !/\p{Extended_Pictographic}/u.test(a[i - 1] ?? ''))) return 'format-chars';
   // اسم بسطر جديد زوّر سطر «مالك» مستقلًا في قائمة المستخدمين (تدريب
   // 00:26 منفذ): أي محرف تحكم/سطر في الأمر رفض بلا كتابة.
+  // لصق من جدول بيانات بفواصل Tab كان يُرفض بتشخيص «محارف غير مرئية»
+  // مضلل (تدريب 05:56 منفذ): Tab فاصل حقول مشروع يُطبَّع لمسافة قبل
+  // الحارس، والسطر الجديد يفضل مرفوضًا.
+  body = body.replace(/\t/g, ' ');
   if (/[\u0000-\u001F\u007F]/.test(body)) return 'format-chars';
   // معرّف بأرقام عربية مشرقية/فارسية كان يفشل برسالة صيغة عامة مضللة
   // (تدريب 23:26): تطبيع خانات المعرّف الأول فقط إلى ASCII، والقيمة نفسها.
@@ -534,7 +548,10 @@ async function parseAddUser(env, text) {
     .replace(/^[\s"'«»“”‘’()\[\]{}<>+\-._#*]+|[\s"'«»“”‘’()\[\]{}<>+\-._#*]+$/g, '');
   // فواصل ترقيم داخل المجموعة (678,901 / 678-901) كانت تُبتلع في
   // الاسم وتمنح صاحب المجموعة الأولى admin (مراجعة 05:26 منفذة).
-  if (/^[\d\u0660-\u0669\u06F0-\u06F9]+(?:[.,/_-][\d\u0660-\u0669\u06F0-\u06F9]+)*$/.test(firstTok)) return 'grouped-id';
+  // فاصلة عربية/فاصل آلاف عربي/أرقام كاملة العرض كانت تُبتلع في الاسم
+  // وتمنح صاحب المجموعة الأولى admin (مراجعة 05:56 منفذة): أي نظام
+  // أرقام Nd وفواصل عربية ولاتينية.
+  if (/^\p{Nd}+(?:[.,/_\-،؛٬٫]\p{Nd}+)*$/u.test(firstTok)) return 'grouped-id';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -560,7 +577,7 @@ async function parseAddUser(env, text) {
         .replace(/^(?:أحمد|سليم|كارما)?[/_\-](?=(?:admin|viewer|مشرف|مشاهد|ادمن))/i, '')
         .replace(/[\u0640\u064B-\u0652\u0670]/g, '')
         .replace(/[آأإ]/g, 'ا').toLowerCase();
-      const tail = last.split(/[/_\-#*@|:\u2705]/).at(-1);
+      const tail = last.split(/[/_\-#*@|:\u2705،؛]/).at(-1); // دور ملتصق بفاصلة عربية (أحمد،مشرف) كان يُبتلع viewer صامتًا (مراجعة 05:56)
       return ['admin', 'admins', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشرفة', 'المشاهد', 'المشاهدة', 'الادمن', 'المشرفين', 'المشاهدين', 'مشرفا', 'مشاهدا', 'مشرفه', 'مشاهده', 'المشرفه', 'المشاهده'].includes(last)
         || ['admin', 'admins', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن'].includes(tail);
     })()) {
@@ -615,15 +632,19 @@ async function claimUpdate(env, updateId) {
   await env.DB.prepare(
     'CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime(\'now\')))',
   ).run();
+  // التنظيف بعد الحجز والاحتفاظ 30 يومًا كانا يبتلعان أول أمر بعد خمول
+  // أسبوع لو Telegram أعاد تدوير update_id على رقم محجوز، برد نجاح كاذب
+  // (تدريب 05:56 منفذ): تنظيف قبل الحجز واحتفاظ 48 ساعة (أطول من نافذة
+  // إعادة تسليم Telegram البالغة 24 ساعة بهامش، لا بأضعاف).
+  await env.DB.prepare(
+    "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-2 days')",
+  ).run().catch(() => {});
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
   ).bind(updateId).run();
   // غياب meta.changes كان يفشل مفتوحًا فيتنفذ الأمر وربما مرتين عند
   // إعادة التسليم (مراجعة 04:56): الحجز لا يُصدَّق إلا بـchanges=1.
   if (claim.meta?.changes !== 1) return false;
-  await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-30 days')",
-  ).run().catch(() => {});
   return true;
 }
 
@@ -650,7 +671,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         if (!(await claimUpdate(env, update.update_id).catch(() => true))) {
           return { handled: true, reason: 'duplicate-update' };
         }
-        const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn)
+        const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
           .then(() => true).catch(() => false);
         if (!sent) await releaseUpdateClaim(env, update.update_id);
       }
@@ -720,7 +741,8 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     return res;
   };
 
-  const ctx = { chatId, messageId: callback ? message.message_id : null };
+  const threadId = Number.isInteger(message.message_thread_id) ? message.message_thread_id : undefined;
+  const ctx = { chatId, messageId: callback ? message.message_id : null, threadId };
   const answerCallback = (text) =>
     callback
       ? tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn).catch(
@@ -735,7 +757,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     user = await getBotUser(env, fromId);
     if (!user) {
       await answerCallback('البوت خاص، مش مسجل عندنا.');
-      if (!callback) await sendMessage(env, chatId, REFUSAL_TEXT, undefined, fetchFn);
+      if (!callback) await sendMessage(env, chatId, REFUSAL_TEXT, undefined, fetchFn, threadId);
       return { handled: true, reason: 'refused' };
     }
 
@@ -960,44 +982,45 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         menuText(env, user, `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`),
         mainMenu(env, user),
         fetchFn,
+        threadId,
       );
     } else if (/^\/board(@\w+)?\s*$/i.test(text)) {
       if (!canView(user)) {
-        await sendMessage(env, chatId, 'مش مسموح لك تشوف اللوحة.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'مش مسموح لك تشوف اللوحة.', undefined, fetchFn, threadId);
       } else {
-        await sendMessage(env, chatId, await boardText(env, user), mainMenu(env, user), fetchFn);
+        await sendMessage(env, chatId, await boardText(env, user), mainMenu(env, user), fetchFn, threadId);
       }
     } else if (/^\/today(@\w+)?\s*$/i.test(text)) {
       if (!canEdit(user)) {
-        await sendMessage(env, chatId, 'مش مسموح لك تسجّل.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'مش مسموح لك تسجّل.', undefined, fetchFn, threadId);
       } else {
         const screen = await recordScreen(env, cairoNowParts().date);
-        await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn);
+        await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn, threadId);
       }
     } else if (/^\/adduser(@\w+)?\b/i.test(text)) {
       if (!isOwner(user)) {
-        await sendMessage(env, chatId, 'إضافة المستخدمين صلاحية المالك بس.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'إضافة المستخدمين صلاحية المالك بس.', undefined, fetchFn, threadId);
         return { handled: true, reason: 'owner-only' };
       }
       const added = await parseAddUser(env, text);
       if (added === 'wrong-bot') {
-        await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn, threadId);
       } else if (added === 'leading-zero') {
-        await sendMessage(env, chatId, 'الرقم ده بيبدأ بصفر فده شكله رقم موبايل، مش رقم Telegram — رقم Telegram ما بيبدأش بصفر. هات رقم الشخص من حسابه (يبعتهولك أو يبعت /start هنا بعد ما تضيفه برقمه الصح).', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الرقم ده بيبدأ بصفر فده شكله رقم موبايل، مش رقم Telegram — رقم Telegram ما بيبدأش بصفر. هات رقم الشخص من حسابه (يبعتهولك أو يبعت /start هنا بعد ما تضيفه برقمه الصح).', undefined, fetchFn, threadId);
       } else if (added === 'phone-intl') {
-        await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بكود الدولة (20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بكود الدولة (20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn, threadId);
       } else if (added === 'grouped-id') {
-        await sendMessage(env, chatId, 'الاسم بيبدأ برقم، فشكل رقم Telegram مكتوب بمجموعات ومسافات — ما اتنفذش عشان ما نمنحش شخصًا غلط. ابعت الرقم كتلة واحدة من غير مسافات.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الاسم بيبدأ برقم، فشكل رقم Telegram مكتوب بمجموعات ومسافات — ما اتنفذش عشان ما نمنحش شخصًا غلط. ابعت الرقم كتلة واحدة من غير مسافات.', undefined, fetchFn, threadId);
       } else if (added === 'phone-plus') {
-        await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بصيغة دولية (+20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الرقم ده شكله رقم موبايل بصيغة دولية (+20...)، مش رقم Telegram — ما اتنفذش. هات رقم Telegram بتاع الشخص نفسه.', undefined, fetchFn, threadId);
       } else if (added === 'format-chars') {
-        await sendMessage(env, chatId, 'الأمر فيه محارف تنسيق غير مرئية حوالين الدور أو الاسم فما اتنفذش عشان ما يمنحش دور غلط. اكتبه يدويًا من غير نسخ: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الأمر فيه محارف تنسيق غير مرئية حوالين الدور أو الاسم فما اتنفذش عشان ما يمنحش دور غلط. اكتبه يدويًا من غير نسخ: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
       } else if (added === 'role-ambiguous') {
-        await sendMessage(env, chatId, 'الدور مكتوب بصيغة ملتبسة (لوحده أو ملزوق في ترقيم/أقواس) فما اتنفذش عشان ما يمنحش دور أقل من قصدك. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الدور مكتوب بصيغة ملتبسة (لوحده أو ملزوق في ترقيم/أقواس) فما اتنفذش عشان ما يمنحش دور أقل من قصدك. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
       } else if (added === 'owner-exists') {
-        await sendMessage(env, chatId, 'الشخص ده مسجل مالك (owner) في قاعدة البيانات — /adduser ما بيغيّرش دور مالك. لو ده مش مقصود راجع صفّه يدويًا الأول.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'الشخص ده مسجل مالك (owner) في قاعدة البيانات — /adduser ما بيغيّرش دور مالك. لو ده مش مقصود راجع صفّه يدويًا الأول.', undefined, fetchFn, threadId);
       } else if (added === 'bot-self') {
-        await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn, threadId);
       } else if (!added) {
         await sendMessage(
           env,
@@ -1005,6 +1028,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           'الصيغة: /adduser رقم_التليجرام الاسم admin\n(الدور اختياري: admin أو viewer، والافتراضي viewer)',
           undefined,
           fetchFn,
+          threadId,
         );
       } else {
         const screen = await usersScreen(env);
@@ -1014,20 +1038,21 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
+          threadId,
         );
       }
     } else if (/^\/users(@\w+)?\s*$/i.test(text)) {
       if (!isOwner(user)) {
-        await sendMessage(env, chatId, 'إدارة المستخدمين صلاحية المالك بس.', undefined, fetchFn);
+        await sendMessage(env, chatId, 'إدارة المستخدمين صلاحية المالك بس.', undefined, fetchFn, threadId);
       } else {
         const screen = await usersScreen(env);
-        await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn);
+        await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn, threadId);
       }
     } else if (/^\/(board|today|users)(@\w+)?\s+\S/i.test(text)) {
       // أمر معروف بوسائط زائدة كان يبتلع في القائمة العامة (مراجعة 01:56)
-      await sendMessage(env, chatId, 'الأمر ده من غير وسائط — ابعته لوحده.', mainMenu(env, user), fetchFn);
+      await sendMessage(env, chatId, 'الأمر ده من غير وسائط — ابعته لوحده.', mainMenu(env, user), fetchFn, threadId);
     } else {
-      await sendMessage(env, chatId, menuText(env, user, 'اختار من القائمة:'), mainMenu(env, user), fetchFn);
+      await sendMessage(env, chatId, menuText(env, user, 'اختار من القائمة:'), mainMenu(env, user), fetchFn, threadId);
     }
     return { handled: true, action: 'message' };
   } catch (err) {

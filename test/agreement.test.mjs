@@ -309,7 +309,11 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 225, `عدد الاختبارات نقص: ${count} < 225`);
+  // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
+  // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
+  const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
+  assert.equal(floor, 227, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -2107,7 +2111,7 @@ test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطو�
   // تعدّل المنشور والحارس يبحث عن نصوص معروفة بس — جرد أسماء الخطوات.
   const stepNames = [...pagesWorkflow.matchAll(/^\s*- name: (.+)$/gm)].map((m) => m[1].trim());
   assert.deepEqual(stepNames, [
-    'Agreement contract tests', 'Worker tests (streaks + reminders)',
+    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor',
     'Checkout', 'Configure GitHub Pages', 'Stage frontend files only',
     'Upload site artifact', 'Deploy to GitHub Pages',
   ], `خطوات workflow النشر اتغيرت: ${stepNames}`);
@@ -2126,7 +2130,7 @@ test('حارس الخطة: جرد خطوات بلا اسم ومفاتيح wrangl
   // مراجعة 04:26 بمحاكاة: خطوة run بلا name ومفاتيح TOML علوية وقيم
   // dev/db:schema كانت بره الجرد فتعديلها يمر أخضر.
   const stepItems = [...pagesWorkflow.matchAll(/^\s*- (name|uses|run):/gm)].map((m) => m[1]);
-  assert.equal(stepItems.length, 9, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
+  assert.equal(stepItems.length, 10, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
   const unnamedUses = [...pagesWorkflow.matchAll(/^\s*- uses: (\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(unnamedUses, ['actions/checkout@v4', 'actions/setup-node@v4'],
     'خطوة uses بلا اسم جديدة بره الجرد');

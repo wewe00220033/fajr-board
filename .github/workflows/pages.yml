@@ -32,6 +32,12 @@ jobs:
       - name: Worker tests (streaks + reminders)
         working-directory: worker
         run: node --test "test/*.test.mjs"
+      # حد أدنى الاختبارات مثبّت في سطح ثانٍ بره ملفات الاختبار: تخفيضه
+      # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
+      - name: Minimum test count floor
+        env:
+          FAJR_MIN_TESTS: "227"
+        run: test "$(grep -rhoE "^test\(['\"\\`]" test worker/test --include='*.test.mjs' | wc -l)" -ge "$FAJR_MIN_TESTS"
 
   deploy:
     needs: test

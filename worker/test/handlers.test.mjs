@@ -2178,3 +2178,55 @@ test('حارس الخطة: رقم مجمّع بفواصل ودور بإيموج�
   assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://localhost:8080' }), 'http://localhost:8080',
     'استثناء localhost المقصود اتكسر');
 });
+
+test('حارس الخطة: فواصل عربية وأرقام كاملة العرض في adduser بلا منح، ولصق Tab يعمل', async () => {
+  // مراجعة وتدريب 05:56 منفذان: مجموعة ثانية بفاصلة عربية/فاصل آلاف
+  // عربي/أرقام fullwidth منحت صاحب الأولى admin، ودور ملتصق بفاصلة
+  // عربية ابتُلع viewer، ولصق جدول بـTab اترفض بتشخيص مضلل.
+  const { handleUpdate, allowedOrigin } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } });
+  const userWrites = () => fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length;
+  for (const text of [
+    '/adduser 12345 678،901 أحمد admin',
+    '/adduser 12345 678٬901 أحمد admin',
+    '/adduser 12345 ６７８９０１ أحمد admin',
+    '/adduser 123456789 أحمد،مشرف',
+  ]) {
+    const before = userWrites();
+    await handleUpdate(msg(text), envBot, fetchFn);
+    assert.equal(userWrites(), before, `صيغة ملتبسة كتبت مستخدمًا: ${text}`);
+  }
+  await handleUpdate(msg('/adduser 123456790\tأحمد\tadmin'), envBot, fetchFn);
+  const added = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1);
+  assert.deepEqual(added?.args, [123456790, 'أحمد', 'admin', 1], 'لصق Tab من جدول ما اشتغلش');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://127.0.0.1:8787' }), 'http://127.0.0.1:8787');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'ftp://localhost' }), null, 'مخطط غريب على localhost اتقبل');
+});
+
+test('حارس الخطة: الرد يصدي موضوع المحادثة وتنظيف الحجز يسبق الحجز', async () => {
+  // تدريب 05:56 منفذ: رد بلا message_thread_id هبط في General، وتنظيف
+  // الحجز بعد الحجز ابتلع أول أمر بعد خمول عند إعادة تدوير update_id.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { update_id: 88001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      is_topic_message: true, message_thread_id: 42, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  const reply = sent.find((s) => s.url.endsWith('/sendMessage'));
+  assert.equal(reply?.body.message_thread_id, 42, 'الرد ما صدّاش موضوع المحادثة');
+  const sqls = fake.writes.map((w) => w.sql);
+  const cleanup = sqls.findIndex((s) => s.includes("DELETE FROM processed_updates WHERE seen_at < datetime('now', '-2 days')"));
+  const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
+  assert.ok(cleanup !== -1 && claim !== -1 && cleanup < claim,
+    'تنظيف الحجز البائت لا يسبق الحجز أو الاحتفاظ مش 48 ساعة');
+});
