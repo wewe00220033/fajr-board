@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { INITIATIVE_START, TG_RETRY_CAP_SECONDS, assertD1Read, cairoNowParts, displayLabels, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
+import { INITIATIVE_START, SQL_WS, TG_RETRY_CAP_SECONDS, assertD1Read, cairoNowParts, displayLabels, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -135,7 +135,7 @@ export async function reminderRecipients(env) {
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const results = assertD1Read(await env.DB.prepare(
     `SELECT telegram_id, role, can_edit FROM telegram_users
-      WHERE active = 1 AND (lower(trim(role)) = 'owner' OR (lower(trim(role)) = 'admin' AND can_edit = 1))`,
+      WHERE active = 1 AND (lower(trim(role, ${SQL_WS})) = 'owner' OR (lower(trim(role, ${SQL_WS})) = 'admin' AND can_edit = 1 AND can_view = 1))`,
   ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {

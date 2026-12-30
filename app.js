@@ -110,6 +110,7 @@ const state = {
   pendingRefresh: false,
   pendingRefreshManual: false,
   demoSeedDay: null, // مرساة بداية الوضع التجريبي الثابتة
+  startDate: null, // مرساة start_date من الخادم (نفس مرساة البوت)
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
   refreshInFlight: 0,
   lastServerDate: null, // serverDate أحادي الاتجاه داخل الجلسة (تدريب 12:56)
@@ -256,6 +257,7 @@ function normalizeBoard(data) {
     records,
     settings,
     serverDate: isValidKey(data.serverDate) ? data.serverDate : null,
+    startDate: isValidKey(data.startDate) ? data.startDate : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
@@ -294,6 +296,7 @@ function applyBoard(board, keepSelected) {
   state.records = board.records;
   state.settings = board.settings;
   state.demoSeedDay = board.seedDay || null;
+  state.startDate = board.startDate || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
     // السريع كتب على امبارح وهو فاكره النهاردة (تدريب 12:56 منفذ):
@@ -480,7 +483,13 @@ function knownStart() {
   // وسجل قبل البداية (استيراد/تصحيح يدوي) كان يجرّ الجدول و«أقدم ناقص»
   // لأيام ممنوع تسجيلها فيعلق الاستدراك (مراجعة 22:26): البداية ثابتة
   // حدًّا في الاتجاهين في وضع API.
-  if (state.mode === 'api') return INITIATIVE_START;
+  // start_date مضبوط من المالك كان البوت بس يعرفه فسلاسل الموقع تبدأ
+  // 22/12 و«أقدم ناقص» قبل بداية البوت بأيام (تدريب 21:26 منفذ):
+  // نفس عقد البوت: صالح وبين البداية والنهاردة وإلا البداية الثابتة.
+  if (state.mode === 'api') {
+    return state.startDate && state.startDate >= INITIATIVE_START && state.startDate <= state.today
+      ? state.startDate : INITIATIVE_START;
+  }
   return dates[0];
 }
 function isBeforeStart(date) {
@@ -905,7 +914,9 @@ async function recordMany(entries) {
     showMessage('اليوم ده قبل بداية الوضع التجريبي (' + state.demoSeedDay + ')، مفيش تسجيل قبله.', 'error');
     return;
   }
-  if (state.mode !== 'demo' && entries.some((e) => e.date < INITIATIVE_START)) { // التجريبي تواريخه نسبية حول جهاز قد تسبق البداية الحقيقية (مراجعة 00:56)
+  // مسح تصحيحي قبل البداية مسموح خادميًا وكان الموقع يمنعه كله فالسجل
+  // الملوث لا يُمسح من أي سطح (مراجعة 21:26): المسح بس يعدّي.
+  if (state.mode !== 'demo' && entries.some((e) => e.date < INITIATIVE_START && e.status !== null)) { // التجريبي تواريخه نسبية حول جهاز قد تسبق البداية الحقيقية (مراجعة 00:56)
     showMessage('اليوم ده قبل بداية المبادرة (22/12)، مفيش تسجيل قبله.', 'error');
     return;
   }

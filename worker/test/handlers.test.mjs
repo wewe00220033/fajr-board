@@ -59,7 +59,7 @@ function fakeDb({ settingsRows = [] } = {}) {
         const names = { 1: 'سليم', 2: 'أحمد', 3: 'كارما' };
         const date = this.args?.[0];
         return { results: Object.entries(records[date] ?? {})
-          .filter(([, s]) => sql.includes('lower(trim(r.status))')
+          .filter(([, s]) => sql.includes('lower(trim(r.status, char(')
             ? ['absent','غائب','#','✗','✕'].includes(String(s).trim().toLowerCase()) : s === 'absent')
           .map(([pid]) => ({ id: Number(pid), name: names[pid] })) };
       }
@@ -188,7 +188,7 @@ test('حارس الخطة: شكل رد اللوحة الناجح ثابت الح
   assert.equal(res.status, 200);
   const body = await res.json();
   // إعادة تسمية records إلى rows كانت بتعدّي واللوحة تفضى بصمت (طفرة M2)
-  assert.deepEqual(Object.keys(body).sort(), ['participants', 'records', 'serverDate', 'settings']);
+  assert.deepEqual(Object.keys(body).sort(), ['participants', 'records', 'serverDate', 'settings', 'startDate']);
   assert.deepEqual(Object.keys(body.participants[0]).sort(), ['baseStreak', 'id', 'name', 'sort']);
   // قلب افتراضي showTable كان بيعدّي رغم إن settings الوهمية فارغة (طفرة M6)
   assert.deepEqual(body.settings, {
@@ -954,7 +954,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
-  assert.ok(w?.sql.includes("lower(trim(role)) != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
+  assert.ok(w?.sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,65279))) != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
 });
 
 test('حارس الخطة: vis بمفتاح خارج عناصر الإظهار مرفوض بلا كتابة', async () => {
@@ -3582,7 +3582,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
   const ownerDel = await press('udel:444444');
   assert.equal(ownerDel.reason, 'owner-protected', 'مالك بصيغة شاذة وصل لشاشة الحذف');
   await press('uactive:444444:0:0');
-  assert.ok(writes.some((s) => s.includes("lower(trim(role)) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
+  assert.ok(writes.some((s) => s.includes("lower(trim(role, char(9,10,11,12,13,32,160,65279))) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
   const downgrade = await handleUpdate({ message: { message_id: 9, from: { id: 999 },
     chat: { id: 999, type: 'private' }, text: '/adduser 55555 اسم جديد viewer' } }, envBot, fetchFn);
   assert.ok(!writes.some((s) => s.includes('INSERT INTO telegram_users')), 'مالك «Owner » اتخفّض بـ/adduser');
@@ -4093,4 +4093,74 @@ test('حارس الخطة: توائم بصرية عربية وغير مرئية 
   assert.match(labels.get('8'), /\(#8\)$/);
   assert.equal(safeName('أ' + '\u064B'.repeat(500)), 'بدون اسم');
   assert.notEqual(nameKeyOf('سليم'), nameKeyOf('أحمد'), 'أسماء متميزة انهارت لمفتاح واحد');
+});
+
+test('حارس الخطة: زر تسجيل قديم لا يقلب قيمة أحدث وإقفال المشاهدة يسري على الماضي (21:26)', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  fake.records['2026-12-28'] = { 1: 'absent' };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const press = (fromId, data) => handleUpdate({
+    callback_query: { id: 'cb-stale', from: { id: fromId }, data, message: { message_id: 5, chat: { id: fromId, type: 'private' } } },
+  }, envBot, fetchFn);
+  // شاشة اتفتحت والسجل ناقص (n) ثم اتسجل غائب: الضغط القديم لا يكتب
+  const stale = await press(999, 'set:2026-12-28:1:present:0:n');
+  assert.equal(stale.reason, 'stale-set-button', 'زر قديم قلب غيابًا أحدث صامتًا');
+  assert.equal(fake.records['2026-12-28'][1], 'absent', 'الكتابة القديمة وصلت قاعدة البيانات');
+  assert.ok(sent.some((m) => String(m.body.text ?? '').includes('غائب #')), 'التعارض لم يسمِّ الحالة الحالية');
+  // نفس الضغط بالحالة المتوقعة الصحيحة (a) ينفّذ
+  await press(999, 'set:2026-12-28:1:present:0:a');
+  assert.equal(fake.records['2026-12-28'][1], 'present', 'زر بالحالة المتوقعة الصحيحة اترفض');
+  // admin بـcan_view=0: شاشة ماضي وزر ماضي مرفوضان، لا تسريب حالات
+  const recPast = await press(555001, 'rec:2026-12-22');
+  assert.equal(recPast.reason, 'no-view', 'شاشة تسجيل قديمة سرّبت الحالات لمقفل المشاهدة');
+  const setPast = await press(555001, 'set:2026-12-22:1:present:0:n');
+  assert.equal(setPast.reason, 'no-view', 'زر ماضٍ نفّذ لمقفل المشاهدة');
+});
+
+test('حارس الخطة: فواصل adduser العامة و429 إجابة الزر وشاشة مسح قبل البداية (21:26)', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  const say = (text) => handleUpdate({
+    message: { message_id: 9, from: { id: 999 }, chat: { id: 999, type: 'private' }, text },
+  }, envBot, okFetch);
+  await say('/adduser 12345 678+901 أحمد admin');
+  await say('/adduser 12345 أحمد.مشرف');
+  await say('/adduser 12345 أحمد مشرف+');
+  assert.ok(!fake.writes.some((w) => w.sql.includes('INSERT INTO telegram_users')),
+    'فاصل غير مغطى منح دورًا/شخصًا غلط');
+  // 429 على إجابة الزر: لا تعديل ولا إرسال بعدها
+  const calls = [];
+  const floodFetch = async (url, init) => {
+    calls.push(String(url));
+    if (String(url).endsWith('/answerCallbackQuery')) {
+      return new Response(JSON.stringify({ ok: false, error_code: 429, parameters: { retry_after: 60 } }),
+        { status: 429, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const flooded = await handleUpdate({
+    callback_query: { id: 'cb-429', from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } },
+  }, envBot, floodFetch);
+  assert.equal(flooded.reason, 'rate-limited', '429 إجابة الزر لم يوقف الفعل');
+  assert.deepEqual(calls.filter((u) => !u.endsWith('/answerCallbackQuery')), [], 'إرسال ثانٍ أثناء flood-wait');
+  // شاشة قبل البداية: أزرار مسح فقط وبلا «الكل حاضر»
+  const sent = [];
+  const capFetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({
+    callback_query: { id: 'cb-pre', from: { id: 999 }, data: 'rec:2026-12-21', message: { message_id: 5, chat: { id: 999, type: 'private' } } },
+  }, envBot, capFetch);
+  const markup = JSON.stringify(sent.at(-1)?.reply_markup ?? {});
+  assert.ok(markup.includes(':none:'), 'شاشة قبل البداية بلا زر مسح');
+  assert.ok(!markup.includes(':present:') && !markup.includes('all:'), 'شاشة قبل البداية تعرض تسجيلًا ممنوعًا');
 });

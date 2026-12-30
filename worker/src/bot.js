@@ -21,6 +21,12 @@ export const INITIATIVE_START = '2026-12-22';
 // من دورة التذكير اليومية، وقيمة محفوظة أبعد من السقف فساد يُتجاهل.
 export const TG_RETRY_CAP_SECONDS = 6 * 3600;
 
+// trim في SQLite يزيل المسافة بس، بينما String.trim في JS يزيل كل البياض:
+// 'absent\t' غائب في الواجهة ومجهول في SQL فلا يدخل تأكيد «الكل حاضر»
+// و'owner\t' يفلت من حراس SQL (مراجعة 21:26 منفذة بـSQLite فعلي):
+// مجموعة بياض صريحة واحدة لكل trim في SQL.
+export const SQL_WS = 'char(9,10,11,12,13,32,160,65279)';
+
 // ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
 
 /** أجزاء التاريخ/الساعة الحالية بتوقيت Africa/Cairo. */
@@ -78,7 +84,11 @@ export function assertD1Read(res, what) {
 }
 
 export async function getSettings(env) {
-  const results = assertD1Read(await env.DB.prepare('SELECT key, value FROM settings').all(), 'settings');
+  // قراءة كل الصفوف كانت تجلب مفاتيح ugen:* المتراكمة بلا حذف في كل جلب
+  // لوحة (مراجعة 21:26 منفذة بـ504 صفوف): المفاتيح المعروفة بس.
+  const results = assertD1Read(await env.DB.prepare(
+    "SELECT key, value FROM settings WHERE key IN ('title','showStreaks','showTable','showRecordCard','start_date')",
+  ).all(), 'settings');
   const raw = Object.fromEntries(results.map((r) => [r.key, r.value]));
   const bool = (key) =>
     raw[key] === undefined ? SETTING_DEFAULTS[key] : raw[key] === '1' || raw[key] === 'true';
@@ -190,7 +200,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? " WHERE lower(trim(records.status)) NOT IN ('absent', 'غائب', '#', '✗', '✕')" : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE lower(trim(records.status, ${SQL_WS})) NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId)
       .run();
@@ -659,11 +669,20 @@ async function recordScreen(env, date, page = 0) {
     const label =
       status === 'present' ? STATUS_AR.present : status === 'absent' ? STATUS_AR.absent : '؟';
     itemLines.push(`• ${names.get(String(p.id))}: ${label}`);
-    rows.push([
-      btn(`${names.get(String(p.id))}: حاضر ✓`, `set:${date}:${p.id}:present:${cur}`),
-      btn('غائب #', `set:${date}:${p.id}:absent:${cur}`),
-      btn('مسح ؟', `set:${date}:${p.id}:none:${cur}`),
-    ]);
+    // زر قديم قلب غيابًا أحدث صامتًا (تدريب 21:26 منفذ): الزر يحمل الحالة
+    // اللي شافها وقت الرسم (p/a/n) والضغط عند اختلافها يعيد العرض بلا كتابة.
+    const expected = status === 'present' ? 'p' : status === 'absent' ? 'a' : 'n';
+    if (date < INITIATIVE_START) {
+      // مسح تصحيحي قبل البداية مسموح خادميًا وغير قابل للوصول من أي سطح
+      // (مراجعة 21:26): شاشة مسح فقط، لا حاضر/غائب قبل البداية.
+      rows.push([btn(`${names.get(String(p.id))}: مسح ؟`, `set:${date}:${p.id}:none:${cur}:${expected}`)]);
+    } else {
+      rows.push([
+        btn(`${names.get(String(p.id))}: حاضر ✓`, `set:${date}:${p.id}:present:${cur}:${expected}`),
+        btn('غائب #', `set:${date}:${p.id}:absent:${cur}:${expected}`),
+        btn('مسح ؟', `set:${date}:${p.id}:none:${cur}:${expected}`),
+      ]);
+    }
   }
   const { complete, missingIds } = dayCompleteness(participants, records[date]);
   const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => names.get(String(p.id)));
@@ -677,7 +696,7 @@ async function recordScreen(env, date, page = 0) {
     if (cur < pages - 1) nav.push(btn('التالي ➡️', `rec:${date}:${cur + 1}`));
     rows.push(nav);
   }
-  rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
+  if (date >= INITIATIVE_START) rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: fitTelegramText([`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'], itemLines, tail), replyMarkup: inline(rows) };
 }
@@ -965,7 +984,9 @@ async function parseAddUser(env, text) {
   // فاصلة عربية/فاصل آلاف عربي/أرقام كاملة العرض كانت تُبتلع في الاسم
   // وتمنح صاحب المجموعة الأولى admin (مراجعة 05:56 منفذة): أي نظام
   // أرقام Nd وفواصل عربية ولاتينية.
-  if (/^\p{Nd}+(?:[.,/_\-،؛٬٫]\p{Nd}+)*$/u.test(firstTok)) return 'grouped-id';
+  // فواصل بره القائمة (+ = — • إيموجي) كانت تُبتلع وتمنح المجموعة الأولى admin
+  // (مراجعة 21:26 منفذة): أي فاصل غير حرفي بين مجموعتي أرقام مجموعة معرّف.
+  if (/^\p{Nd}+(?:[^\p{L}\p{Nd}]+\p{Nd}+)*$/u.test(firstTok)) return 'grouped-id';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
   // للأبد وهو مستحيل يرد (تدريب 16:56)
@@ -999,7 +1020,7 @@ async function parseAddUser(env, text) {
         .replace(/[аеоАЕО]/g, (c) => ({ 'а': 'a', 'е': 'e', 'о': 'o', 'А': 'A', 'Е': 'E', 'О': 'O' }[c]))
         .replace(/İ/g, 'i')
         .replace(/[آأإ]/g, 'ا').toLowerCase();
-      const tail = last.split(/[/_\-#*@|:\u2705،؛]/).at(-1); // دور ملتصق بفاصلة عربية (أحمد،مشرف) كان يُبتلع viewer صامتًا (مراجعة 05:56)
+      const tail = last.split(/[^\p{L}\p{N}]+/u).filter(Boolean).at(-1) ?? ''; // دور ملتصق بأي فاصل (أحمد.مشرف/مشرف+) كان يُبتلع viewer صامتًا (مراجعة 21:26)
       return ['admin', 'admins', 'viewer', 'owner', 'administrator', 'moderator', 'editor', 'مسؤول', 'المسؤول', 'مسوول', 'المسوول', 'مدير', 'المدير', 'محرر', 'مالك', 'المالك', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشرفة', 'المشاهد', 'المشاهدة', 'الادمن', 'المشرفين', 'المشاهدين', 'مشرفا', 'مشاهدا', 'مشرفه', 'مشاهده', 'المشرفه', 'المشاهده'].includes(last)
         || ['admin', 'admins', 'viewer', 'owner', 'administrator', 'moderator', 'editor', 'مسؤول', 'مسوول', 'مدير', 'محرر', 'مالك', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن'].includes(tail);
     })()) {
@@ -1302,13 +1323,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   // قناة إبلاغ الخطأ فلا يصل المستخدم شيء (تدريب 07:26 منفذ).
   let callbackAnswered = false;
   const answerCallback = async (text) => {
-    if (!callback) return;
+    if (!callback) return true;
     callbackAnswered = true;
     try {
       // قص code points لا UTF-16 يقطع surrogate (مراجعة 17:56)
       await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? [...String(text)].slice(0, 200).join('') : text }, fetchFn);
+      return true;
     } catch (err) {
-      if (err?.errorCode === 429) return; // لا إرسال ثانٍ أثناء flood-wait (مراجعة 18:56)
+      // 429 في إجابة الزر كان يُبتلع ويكمل الفعل تعديلًا/إرسالًا فيفاقم
+      // flood-wait (مراجعة 21:26 منفذة): false = وقوف بلا أي إرسال تانٍ.
+      if (err?.errorCode === 429) return false;
       // إجابة زر منتهية (query too old) ابتلعت سبب الرفض كله (تدريب
       // 09:26 منفذ): التنبيه المؤقت وحده قناة وحيدة، فالبديل رسالة دائمة.
       if (text) await sendMessage(env, chatId, text, undefined, fetchFn, threadId).catch(() => {});
@@ -1338,14 +1362,14 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         return { handled: true, reason: 'bad-request' };
       }
       if (action === 'menu') {
-        await answerCallback();
+        if (!(await answerCallback())) return { handled: true, reason: 'rate-limited' };
         await reply(env, ctx, menuText(env, user, '🕌 مبادرة رجال الفجر\nاختار من القائمة:') + ownerHealthWarning(env, user), mainMenu(env, user), fetchFn);
       } else if (action === 'board') {
         if (!canView(user)) {
           await answerCallback('مش مسموح لك تشوف اللوحة.');
           return { handled: true, reason: 'no-view' };
         }
-        await answerCallback();
+        if (!(await answerCallback())) return { handled: true, reason: 'rate-limited' };
         const rows = [];
         if (canEdit(user)) rows.push([btn('✍️ تسجيل النهاردة', 'rec:today')]);
         const urlRow = boardUrlButton(env);
@@ -1363,11 +1387,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         const date = args[0] === 'today' ? cairoNowParts().date : args[0];
         // شاشة تسجيل ليوم مستقبلي تعد بأزرار ترفض عند الضغط (مراجعة 14:26)
-        if (!isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
+        // وقبل البداية شاشة مسح تصحيحي فقط (مراجعة 21:26).
+        if (!isValidDateString(date) || date > cairoNowParts().date) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }
-        await answerCallback();
+        // إقفال المشاهدة كان يسرّب حالات أي يوم قديم من شاشة التسجيل
+        // (تدريب 21:26 منفذ): can_edit بلا can_view لتسجيل النهاردة بس.
+        if (!canView(user) && date !== cairoNowParts().date) {
+          await answerCallback('مش مسموح لك تشوف اللوحة.');
+          return { handled: true, reason: 'no-view' };
+        }
+        if (!(await answerCallback())) return { handled: true, reason: 'rate-limited' };
         const screen = await recordScreen(env, date, args[1] ? Number(args[1]) : 0);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (action === 'set') {
@@ -1375,12 +1406,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await answerCallback('مش مسموح لك تسجّل.');
           return { handled: true, reason: 'no-edit' };
         }
-        const [date, pid, rawStatus, pageArg] = args;
+        const [date, pid, rawStatus, pageArg, expectedArg] = args;
         // قائمة بيضاء صريحة: normalizeStatus يعرف missing/future كمان، ودول
         // حالات عرض مش تسجيل؛ تمريرهم كان بيصطدم بقيد CHECK في قاعدة البيانات.
         const status = rawStatus === 'none' ? null : rawStatus;
         if (
-          (args.length !== 3 && args.length !== 4) || (pageArg !== undefined && !/^\d{1,6}$/.test(pageArg)) || // قطعة زائدة تُبتلع (تدريب 06:26)؛ الرابعة صفحة التسجيل (مراجعة 19:56)
+          (args.length < 3 || args.length > 5) || (pageArg !== undefined && !/^\d{1,6}$/.test(pageArg)) || // قطعة زائدة تُبتلع (تدريب 06:26)؛ الرابعة صفحة التسجيل (مراجعة 19:56)
+          (expectedArg !== undefined && !/^[pan]$/.test(expectedArg)) || // الخامسة الحالة المتوقعة وقت الرسم (تدريب 21:26)
           !isValidDateString(date) ||
           date > cairoNowParts().date ||
           (date < INITIATIVE_START && rawStatus !== 'none') || // مسح تصحيحي قبل البداية فقط (مراجعة 15:26)
@@ -1391,11 +1423,27 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await answerCallback('طلب غير صالح.');
           return { handled: true, reason: 'bad-request' };
         }
+        if (!canView(user) && date !== cairoNowParts().date) {
+          await answerCallback('مش مسموح لك تشوف اللوحة.');
+          return { handled: true, reason: 'no-view' };
+        }
+        // الحالة الحالية تُقرأ مرة: للمتوقعة وللمسح الفارغ معًا.
+        const existing = await env.DB.prepare(
+          'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+        ).bind(date, Number(pid)).first();
+        const currentNorm = existing ? normalizeStatus(existing.status) : null;
+        const currentCode = currentNorm === 'present' ? 'p' : currentNorm === 'absent' ? 'a' : 'n';
+        // زر قديم فوق قيمة أحدث: لا كتابة، وإعادة عرض بالحالة الحالية
+        // مسمّاة (تدريب 21:26). الأزرار القديمة بلا متوقعة لسه مقبولة.
+        if (expectedArg !== undefined && expectedArg !== currentCode
+          && status !== currentNorm) {
+          await answerCallback(`اتغيّرت من وقت ما فتحت الشاشة — دلوقتي ${currentNorm === 'present' ? 'حاضر ✓' : currentNorm === 'absent' ? 'غائب #' : 'ناقص ؟'}، راجع واضغط من جديد.`);
+          const screenC = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
+          await reply(env, ctx, screenC.text, screenC.replyMarkup, fetchFn);
+          return { handled: true, reason: 'stale-set-button' };
+        }
         // مسح يوم ناقص أصلًا كان يعلن «اتسجل» بلا أي تغيير (مراجعة 21:56)
         if (status === null) {
-          const existing = await env.DB.prepare(
-            'SELECT status FROM records WHERE date = ? AND participant_id = ?',
-          ).bind(date, Number(pid)).first();
           if (!existing) {
             await answerCallback('هو أصلًا ناقص ؟ — مفيش حاجة تتمسح.');
             const screen0 = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
@@ -1409,7 +1457,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           status,
           updatedBy: `telegram:${fromId}`,
         });
-        await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.');
+        if (!(await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.'))) {
+          return { handled: true, reason: 'rate-limited' };
+        }
         const screen = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (action === 'all') {
@@ -1418,6 +1468,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const date = args[0];
+        if (!canView(user) && date !== cairoNowParts().date) {
+          await answerCallback('مش مسموح لك تشوف اللوحة.');
+          return { handled: true, reason: 'no-view' };
+        }
         if (args.length > 3 || (args.length >= 2 && args[1] !== 'force')
           || (args.length === 3 && !/^(\d+(-\d+)*|[0-9a-f]{16})$/.test(args[2]))
           || !isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
@@ -1432,7 +1486,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRows = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND lower(trim(r.status)) IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // صيغة شاذة 'Absent ' غائب في كل سطح (مراجعة 16:56)
+              WHERE r.date = ? AND lower(trim(r.status, ${SQL_WS})) IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // صيغة شاذة 'Absent ' غائب في كل سطح (مراجعة 16:56)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
@@ -1471,11 +1525,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // والأسماء في شاشة التسجيل اللي بعدها.
         const writeFailed = failed.filter((p) => p.reason === 'write-failed').length;
         const notFound = failed.length - writeFailed;
-        await answerCallback(failed.length
+        const allAnswered = await answerCallback(failed.length
           ? `⚠️ اتسجل حاضر (${count})` + (writeFailed ? ` وفشلت كتابة ${writeFailed} — جرّب تاني` : '') + (notFound ? ` و${notFound} مش موجود/معطّل فما اتسجلش` : '') + '.'
           : skipped.length
           ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد (${skipped.length}).`
           : late.length ? `اتسجل حاضر (${count}) ✅ — بس اتضاف ${late.length} أثناء التسجيل ولسه ناقص.` : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
+        if (!allAnswered) return { handled: true, reason: 'rate-limited' };
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'vis'].includes(action)) {
@@ -1564,10 +1619,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             // الدور حرفية فمالك «Owner » يُخفَّض وزر «Admin » ميت.
             const sql = {
               urole: `UPDATE telegram_users SET role = ?, can_edit = ?
-                WHERE telegram_id = ? AND lower(trim(role)) != 'owner'`,
-              uview: "UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role)) != 'owner'",
-              uedit: "UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role)) = 'admin'",
-              uactive: "UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role)) != 'owner'",
+                WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`,
+              uview: `UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`,
+              uedit: `UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = 'admin'`,
+              uactive: `UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`,
             }[action];
             const binds = action === 'urole'
               ? [args[1], args[1] === 'admin' ? 1 : 0, targetId]
@@ -1624,7 +1679,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, '⚠️ ده مالك — ما بيتحذفش من هنا.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'owner-protected' };
             }
-            const del = await env.DB.prepare("DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role)) != 'owner'")
+            const del = await env.DB.prepare(`DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`)
               .bind(targetId)
               .run();
             const genOk = del && del.success !== false ? await bumpUserGen(env, targetId) : true;
@@ -1829,7 +1884,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       await releaseUpdateClaim(env, claimedUpdateId);
     }
     console.error('bot handleUpdate error:', err);
-    if (callback && callbackAnswered) {
+    if (callback && callbackAnswered && err?.errorCode !== 429) { // إرسال ثانٍ بعد 429 يفاقم الحظر (مراجعة 21:26)
       // نجاح ملتزم ثم فشل رسم الشاشة كان يبعت «جرّب تاني» فيدعو لإعادة
       // كتابة فوق نجاح (مراجعة 07:56): الرسالة تفرّق بين الأثر والعرض.
       // committedEffect يشمل رمي كتابة وحجز جيل قبل العملية نفسها

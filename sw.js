@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v67';
+const CACHE = 'fajr-board-v68';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=67',
-  'app.js?v=67',
+  'styles.css?v=68',
+  'app.js?v=68',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -180,10 +180,16 @@ self.addEventListener('fetch', (event) => {
           if (request.mode !== 'navigate') return undefined;
           // بديلا الأوفلاين بلا فحص نوع قدّما مخزّنًا مسمومًا كصفحة
           // (مراجعة 20:56 منفذة في vm): المخالف كأنه غير موجود.
+          // تنقّل لمسار مجهول بامتداد ملف (missing.js) كان يرجع undefined:
+          // فحص نوع البديل بامتداد المطلوب رفض HTML لأنه مش JS (مراجعة
+          // 21:26 منفذة في vm): البديل يُفحص كصفحة HTML دائمًا، و404 بحالتها.
+          const htmlRequest = { url: new URL('404.html', request.url).href };
           const notFound = await safeCacheMatch('404.html');
-          if (notFound && typeMatches(request, notFound)) return notFound;
+          if (notFound && typeMatches(htmlRequest, notFound)) {
+            return new Response(notFound.body, { status: 404, headers: notFound.headers });
+          }
           const home = await safeCacheMatch('index.html');
-          return home && typeMatches(request, home) ? home : undefined;
+          return home && typeMatches(htmlRequest, home) ? home : undefined;
         })
         .finally(() => { if (hangTimer) clearTimeout(hangTimer); });
       if (!exactCached) return network;

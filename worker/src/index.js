@@ -128,11 +128,14 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings } = await getBoardData(env);
+  const { participants, records, settings, startDate } = await getBoardData(env);
   return json(request, env, {
     participants,
     records,
     settings,
+    // start_date يعرفه البوت ولا تعرفه الواجهة فالرقمان يتباعدان جذريًا
+    // (تدريب 21:26 منفذ: بوت 19 وموقع 2): نفس المرساة للسطحين.
+    startDate,
     serverDate: cairoNowParts().date,
   });
 }

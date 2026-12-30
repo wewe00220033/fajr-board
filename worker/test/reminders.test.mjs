@@ -155,9 +155,9 @@ function reminderDb(users) {
     },
     async all() {
       if (sql.includes('FROM telegram_users')) {
-        const filtered = sql.includes("lower(trim(role)) = 'owner'")
+        const filtered = sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,65279))) = 'owner'")
           ? users.filter((u) => { const r = String(u.role).trim().toLowerCase();
-              return u.active === 1 && (r === 'owner' || (r === 'admin' && u.can_edit === 1)); })
+              return u.active === 1 && (r === 'owner' || (r === 'admin' && u.can_edit === 1 && u.can_view === 1)); })
           : users;
         return { results: filtered.map((u) => ({ telegram_id: u.telegram_id })) };
       }
@@ -181,7 +181,8 @@ test('حارس الخطة: التذكير للمشرفين النشطين بس �
   // استبدال شرط المستلمين بـWHERE 1=1 كان بيبعت التذكير للمشاهدين
   // والمعطّلين (طفرة 02:56) ولا اختبار كان بينده reminderRecipients
   const { DB } = reminderDb([
-    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
     { telegram_id: 222, role: 'viewer', can_edit: 1, active: 1 },
     { telegram_id: 333, role: 'admin', can_edit: 0, active: 1 },
     { telegram_id: 444, role: 'admin', can_edit: 1, active: 0 },
@@ -195,7 +196,8 @@ test('حارس الخطة: فشل التذكير للجميع يفك الحجز 
   // قلب delivered === 0 لـdelivered < 0 كان بيقفل إعادة المحاولة
   // ويبلّغ sent مع delivered صفر (طفرة 02:56)
   const { DB, writes } = reminderDb([
-    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
   const failingFetch = async () => {
@@ -227,7 +229,7 @@ test('حارس الخطة: ساعات التذكير تغطي النافذتين
   }
   assert.deepEqual([...mornings].sort((a, b) => a - b), [9, 10, 11]);
   assert.deepEqual([...evenings].sort((a, b) => a - b), [21, 22, 23]);
-  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
@@ -258,7 +260,8 @@ test('حارس الخطة: إزاحتا الصباحي والمسائي مستق
   assert.ok(sameOffset < 365, 'إزاحتا النافذتين متطابقتان كل يوم: البذرة فقدت slot');
   const { DB } = reminderDb([
     { telegram_id: 999, role: 'admin', can_edit: 1, active: 1 },
-    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
   const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', DB });
   assert.deepEqual(recipients.sort((a, b) => a - b), [111, 999],
@@ -269,7 +272,8 @@ test('حارس الخطة: فشل تذكير جزئي يبقي الحجز فلا
   // قلب delivered === 0 لـfailures.length > 0 عدّى 67/67 (طفرة 06:56):
   // فك الحجز عند فشل واحد يعيد الإرسال للي وصله فعلًا في نفس النافذة
   const { DB, writes } = reminderDb([
-    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
   const partialFetch = async (url, init) => {
@@ -293,7 +297,7 @@ test('حارس الخطة: فشل تذكير جزئي يبقي الحجز فلا
 test('حارس الخطة: نص كل زر تذكير مقترن بفعله مش بس موجود', async () => {
   // طفرة 09:26: تبديل callbacks الزرين عدّى لأن الفحص كان وجود all:/rec:
   // بس، فزر «تسجيل واحد واحد» كان هيسجّل الكل حاضر فورًا.
-  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
@@ -342,7 +346,7 @@ test('حارس الخطة: زر فتح اللوحة في التذكير يظهر
 test('حارس الخطة: حجز تذكير خسره سباق تشغيلتين لا يرسل تاني', async () => {
   // طفرة 10:56: تجاهل claim.meta.changes عدّى؛ sentSlots فاضية لكن
   // INSERT OR IGNORE رجع changes=0 لأن تشغيلة تانية حجزت بين الفحص والحجز.
-  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const origPrepare = DB.prepare;
   DB.prepare = (sql) => {
     const stmt = origPrepare(sql);
@@ -370,7 +374,8 @@ test('حارس الخطة: مالك صفر وصف البوت نفسه بره م�
   // بوت قديم في القاعدة يدخل المستقبلين ويفشل كل نافذة.
   const { DB } = reminderDb([
     { telegram_id: 424242424, role: 'admin', can_edit: 1, active: 1 },
-    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
   const recipients = await reminderRecipients(
     { OWNER_TELEGRAM_ID: '0', BOT_TOKEN: '424242424:test-secret', DB });
@@ -657,7 +662,7 @@ test('حارس الخطة: صفر مشاركين في القراءة الطاز�
 test('حارس الخطة: عطل D1 في القراءة الطازجة بعد حجز التذكير يفك الحجز', async () => {
   // تدريب 09:26 منفذ: إعادة القراءة بعد الحجز كانت بره نطاق فك الحجز،
   // فعطل عابر جمّد خانة الصباح وضاع التذكير رغم بقاء النافذة.
-  const { DB, writes } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB, writes } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   let participantReads = 0;
   const flakyDb = { prepare: (sql) => {
     const stmt = DB.prepare(sql);
@@ -709,7 +714,8 @@ test('حارس الخطة: 429 يوقف حلقة التذكير ونص النا�
   // تدريب 17:14 منفذ: 429 بـretry_after ضاع وكملت الحلقة لكل المستلمين،
   // ونص تذكير 70 ناقصًا تجاوز 4096 فمات حتميًا كل ساعة.
   const users = [
-    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
     { telegram_id: 222, role: 'admin', can_edit: 1, active: 1 },
   ];
   const { DB } = reminderDb(users);
@@ -824,7 +830,7 @@ test('حارس الخطة: مهلة 429 محفوظة عبر تشغيلات ال�
 test('حارس الخطة: فشل إدراج حجز التذكير claim-failed لا already-sent أخضر', async () => {
   // مراجعة 18:26 منفذة: success:false في حجز reminder_log اتصنف
   // already-sent فالتشغيلة خضراء والتذكير ضاع بلا إشارة.
-  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const origPrepare = DB.prepare;
   DB.prepare = (sql) => {
     const stmt = origPrepare(sql);
@@ -849,7 +855,7 @@ test('حارس الخطة: فشل إدراج حجز التذكير claim-failed 
 test('حارس الخطة: tg_retry_until أبعد من السقف فساد لا يقفل التذكيرات', async () => {
   // مراجعة 18:26: retry_after=315360000 اتحفظ لسنة 2036. قيمة محفوظة
   // أبعد من سقف 6 ساعات تُتجاهل فالخانة تحاول بدل موت دائم.
-  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const origPrepare = DB.prepare;
   DB.prepare = (sql) => {
     const stmt = origPrepare(sql);
@@ -874,7 +880,7 @@ test('حارس الخطة: tg_retry_until أبعد من السقف فساد لا
 test('حارس الخطة: رد 200 فاسد الجسم غامض لا يكرر ومحظور يُبلَّغ للمالك (19:56)', async () => {
   // تدريب 19:56 منفذان: جسم رد غير مقروء فكّ الحجز فتكرر التذكير،
   // ومشرف حظر البوت فقد التذكير صامتًا كل يوم.
-  const { DB, writes } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB, writes } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB };
   let calls = 0;
   const garbled = async () => { calls += 1; return new Response('<html>proxy</html>', { status: 200 }); };
@@ -882,7 +888,7 @@ test('حارس الخطة: رد 200 فاسد الجسم غامض لا يكرر �
   assert.equal(first.reason, 'ambiguous-delivery', `غامض اتصنف ${first.reason}`);
   assert.ok(!writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
     'حجز خانة غامضة اتفك فيتكرر التذكير');
-  const { DB: DB2 } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const { DB: DB2 } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
   const texts = [];
   const blocked = async (url, init) => {
     const body = JSON.parse(init.body); texts.push(body);
