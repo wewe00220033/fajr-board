@@ -200,9 +200,10 @@ test('حارس الخطة: فشل التذكير للجميع يفك الحجز 
     { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
-  const failingFetch = async () => {
-    throw new Error('telegram down');
-  };
+  // رفض صريح 400 فشل مؤكد يفك الحجز؛ رمي الشبكة غامض (23:56)
+  const failingFetch = async () => new Response(
+    JSON.stringify({ ok: false, error_code: 400, description: 'bad request' }),
+    { status: 400, headers: { 'content-type': 'application/json' } });
   // 09:00 UTC شتاءً = 11:00 القاهرة: آخر ساعة في النافذة الصباحية
   const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), failingFetch);
   assert.equal(result.sent, false);
@@ -590,7 +591,8 @@ test('حارس الخطة: اكتمال أثناء التشغيلة يوقف ا�
   const failed = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: b.DB },
     new Date('2026-12-29T09:00:00Z'),
-    async () => { throw new Error('telegram down'); });
+    async () => new Response(JSON.stringify({ ok: false, error_code: 400, description: 'bad' }),
+      { status: 400, headers: { 'content-type': 'application/json' } }));
   assert.equal(failed.reason, 'no-delivery', 'فشل فك الحجز أخفى سبب فشل التوصيل');
   assert.equal(failed.releaseFailed, true);
 });
@@ -1051,4 +1053,30 @@ test('حارس الخطة: إقرار فوات أمس لا يوقف تذكير �
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb() },
     new Date('2026-12-30T10:00:00Z'), okFetch);
   assert.equal(retry.missedEvening, true, 'علم فوات أمس اتاكل قبل اكتمال البلاغ');
+});
+
+test('حارس الخطة: مهلة شبكة بعد الإرسال غامضة وفشل فحص فوات أمس معلن (23:56)', async () => {
+  const { DB, writes } = reminderDb([
+    { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+  ]);
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const timeoutFetch = async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; };
+  const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), timeoutFetch);
+  assert.equal(result.reason, 'ambiguous-delivery', 'مهلة الشبكة اتصنفت فشلًا مؤكدًا');
+  assert.ok(!writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
+    'حجز خانة غامضة اتفك فالتذكير هيتكرر');
+  // فشل قراءة reminder_log لأمس وحدها: لا complete أخضر صامت
+  const base = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
+  const DB2 = { prepare: (sql) => {
+    const stmt = base.DB.prepare(sql);
+    const origAll = stmt.all.bind(stmt);
+    stmt.all = async () => {
+      if (sql.includes('FROM reminder_log') && stmt.args?.[0] === '2026-12-28') throw new Error('d1 down');
+      return origAll();
+    };
+    return stmt;
+  } };
+  const r2 = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: DB2 },
+    new Date('2026-12-29T10:00:00Z'), timeoutFetch);
+  assert.equal(r2.missedEveningCheckFailed, true, 'فشل فحص فوات أمس ابتُلع');
 });

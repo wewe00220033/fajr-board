@@ -173,3 +173,8 @@ test('حارس الخطة: أساس سلسلة غير منتهٍ يسقط لصف
   assert.equal(computeStreak(-Infinity, ['present']).streak, 1);
   assert.equal(computeStreak(NaN, ['present']).streak, 1);
 });
+
+test('حارس الخطة: عقد computeStreaks يرجع الاسم (23:56)', () => {
+  const result = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 0, sort: 1 }], {});
+  assert.equal(result['1'].name, 'سليم', 'حقل name سقط من عقد computeStreaks');
+});

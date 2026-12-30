@@ -200,6 +200,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   // قبل رجوع صفر المشاركين ومعزول بخطئه: صفر مشاركين ابتلعه، ورمي
   // كتابة إقراره أوقف تذكير اليوم (مراجعة 23:26 منفذة).
   let missedEveningFlag = false;
+  let missedEveningCheckFailed = false;
   try {
     const y = new Date(`${date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
     const yesterday = y.toISOString().slice(0, 10);
@@ -224,9 +225,15 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
       }
     }
   } catch (err) {
+    // فشل الفحص نفسه كان يرجع complete أخضر (مراجعة 23:56 منفذة):
+    // علم صريح يرمي به scheduled، بلا إقرار وبلا إيقاف تذكير اليوم.
+    missedEveningCheckFailed = true;
     console.error('missed-evening check failed:', err);
   }
-  const missedEveningPart = missedEveningFlag ? { missedEvening: true } : {};
+  const missedEveningPart = {
+    ...(missedEveningFlag ? { missedEvening: true } : {}),
+    ...(missedEveningCheckFailed ? { missedEveningCheckFailed: true } : {}),
+  };
   if (!participants.length) {
     // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
     // التصنيف الأحمر جوه النافذة المستحقة بس.

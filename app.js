@@ -205,7 +205,7 @@ function normalizeBoard(data) {
   // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
   const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
   const nameKey = (n) => n.normalize('NFKC')
-    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE00-\uFE0F\u0640\u064B-\u065F\u0670\u{E0001}\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, '')
+    .replace(/[\p{Default_Ignorable_Code_Point}\u0640\u064B-\u065F\u0670]/gu, '')
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
@@ -462,12 +462,21 @@ async function postRecord(date, participantId, status, token = apiAdminToken()) 
     },
     body: JSON.stringify({ date, participantId: Number(participantId), status }),
     });
+    if (!res.ok) {
+      const err = new Error('الخادم رد بـ ' + res.status);
+      err.status = res.status;
+      throw err;
+    }
+    // أي 2xx كان حفظًا مؤكدًا بلا فحص جسم: وسيط يرد 200 HTML أو
+    // 204 أعلن «اتحفظ» ثم اختفى التسجيل (مراجعة 23:56 منفذة).
+    // العقد {ok:true,date,participantId,status} يُطابق المطلوب.
+    const data = await res.json().catch(() => null);
+    if (!data || data.ok !== true || data.date !== date
+      || Number(data.participantId) !== Number(participantId)
+      || (data.status ?? null) !== (status ?? null)) {
+      throw new Error('رد الخادم مش تأكيد حفظ مطابق');
+    }
   } finally { clearTimeout(timer); }
-  if (!res.ok) {
-    const err = new Error('الخادم رد بـ ' + res.status);
-    err.status = res.status;
-    throw err;
-  }
 }
 
 /* ================= منطق السجل والسلاسل ================= */
@@ -1229,11 +1238,18 @@ async function refresh(manual) {
         showMessage('الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
         return;
       }
+      // تسجيل تجريبي غير محفوظ ضاع صامتًا عند رجوع API (مراجعة 23:56):
+      // محاولة حفظ أخيرة وتحذير صريح قبل تطبيق لوحة الخادم.
+      let demoUnsavedWarning = '';
+      if (state.demoUnsaved) {
+        if (saveDemoData()) state.demoUnsaved = false;
+        else { demoUnsavedWarning = ' تنبيه: كان فيه تسجيل تجريبي في الذاكرة بس ما اتحفظش محليًا واختفى برجوع البيانات الحقيقية.'; state.demoUnsaved = false; }
+      }
       const demoAdminDropped = isAdmin() && !apiAdminToken(); // مشرف التجريبي كان يسقط صامتًا عند رجوع API (تدريب 21:56)
       state.modeReason = reason;
       state.mode = 'api';
       renderAll();
-      showMessage('رجع الاتصال بالخادم ✓ دي البيانات الحقيقية دلوقتي.' + (demoAdminDropped ? ' وضع المشرف التجريبي انتهى — ادخل بتوكن المشرف الحقيقي للتسجيل.' : ''), 'ok');
+      showMessage('رجع الاتصال بالخادم ✓ دي البيانات الحقيقية دلوقتي.' + demoUnsavedWarning + (demoAdminDropped ? ' وضع المشرف التجريبي انتهى — ادخل بتوكن المشرف الحقيقي للتسجيل.' : ''), 'ok');
       return;
     } catch (err) { /* لسه واقع: نكمل تجريبي تحت */ }
   }

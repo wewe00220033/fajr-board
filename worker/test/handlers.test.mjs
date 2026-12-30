@@ -4417,3 +4417,24 @@ test('حارس الخطة: توكن مختلط الحالة وصلاحية مل�
   assert.ok(twins.get('9').includes('(#9)'), 'توأم وسم E0061 بلا مميّز');
   assert.equal(nameKeyOf('أحمد\uFE00'), nameKeyOf('أحمد'), 'مفتاح الاسم لا يطوي مدى التغيير كله');
 });
+
+test('حارس الخطة: توأم LRM يأخذ مميزًا وأمر صلاحية قديم لا ينفذ وذيل الشاشة مقصوص (23:56)', async () => {
+  const labels = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد\u200E' }, { id: 3, name: 'أحمد\u206A' }]);
+  assert.match(labels.get('1'), /\(#1\)/, 'توأم LRM بلا مميز');
+  assert.match(labels.get('2'), /\(#2\)/, 'توأم LRM بلا مميز');
+  assert.match(labels.get('3'), /\(#3\)/, 'توأم Default Ignorable بلا مميز');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const stale = await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      date: Math.floor(Date.now() / 1000) - 3 * 86400, text: '/adduser 999003 شخص admin' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.equal(stale.reason, 'stale-command', 'أمر صلاحية قديم نفّذ');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
+    'أمر صلاحية قديم كتب مستخدمًا');
+  assert.match(sent.at(-1)?.text ?? '', /قديم التوقيت/, 'رفض الأمر القديم بلا تفسير');
+});

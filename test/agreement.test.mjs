@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 337, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 341, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,8 +593,8 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 639, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
-  assert.ok(Math.max(...ids) >= 639, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 641, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
+  assert.ok(Math.max(...ids) >= 641, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=71') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=72') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1341,10 +1341,10 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 777,
-    'worker/test/handlers.test.mjs': 593,
-    'worker/test/reminders.test.mjs': 125,
-    'worker/test/streaks.test.mjs': 51,
+    'test/agreement.test.mjs': 793,
+    'worker/test/handlers.test.mjs': 599,
+    'worker/test/reminders.test.mjs': 128,
+    'worker/test/streaks.test.mjs': 52,
   };
   for (const [file, floor] of Object.entries(floors)) {
     const count = (read(file).match(/assert[.]/g) ?? []).length;
@@ -1513,7 +1513,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=71', 'index.html', 'styles.css?v=71'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=72', 'index.html', 'styles.css?v=72'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1579,7 +1579,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   vm.runInContext(`
     const state = { apiBase: 'https://api.test' };
     const apiAdminToken = () => 'tok';
-    const fetch = async (url, opts) => { this.seen = { url, opts }; return { ok: true }; };
+    const fetch = async (url, opts) => { this.seen = { url, opts }; return { ok: true, json: async () => ({ ok: true, date: '2026-12-29', participantId: 2, status: 'present' }) }; };
     ${postFn}
     this.result = postRecord('2026-12-29', 2, 'present');
   `, sandbox);
@@ -1786,7 +1786,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=71']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=72']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2307,7 +2307,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 639, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 641, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -3003,7 +3003,7 @@ test('حارس الخطة: غامض الزر و?# فارغة ونوع SW في ك
   assert.match(serviceWorker, /typeMatches\(htmlRequest, home\)/, 'بديل اللوحة الأوفلاين بلا فحص نوع');
   // مفتاح أسماء الواجهة بنفس طيّات البوت (توائم بصرية 20:56).
   assert.match(appJs, /normalize\('NFKC'\)/, 'مفتاح أسماء الواجهة بلا NFKC');
-  assert.match(appJs, /\\u200B-\\u200D/, 'مفتاح أسماء الواجهة لا يجرّد ZWNJ/ZWJ');
+  assert.match(appJs, /Default_Ignorable_Code_Point/, 'مفتاح أسماء الواجهة لا يجرّد غير المرئي');
 });
 
 test('حارس الخطة: مرساة start_date واحدة للبوت والواجهة وحد إجابة callback (21:26)', () => {
@@ -3119,8 +3119,31 @@ test('حارس الخطة: تباين مؤقت الغامق وحدود التأ�
       `حد تأكيدات ${file} مختلف بين workflow وملف الاختبار`);
   }
   // تدريب 23:26: طيّ مديات Default Ignorable في سطحي مفتاح الاسم.
-  assert.match(appJs, /E0100/, 'واجهة مفتاح الاسم لا تطوي مدى التغيير التكميلي');
-  assert.match(botJs, /E0100/, 'بوت مفتاح الاسم لا يطوي مدى التغيير التكميلي');
+  assert.match(appJs, /Default_Ignorable_Code_Point/, 'واجهة مفتاح الاسم لا تطوي غير المرئي');
+  assert.match(botJs, /Default_Ignorable_Code_Point/, 'بوت مفتاح الاسم لا يطوي غير المرئي');
   assert.match(botJs, /authTelegramId: user\.isEnvOwner \? null : fromId/,
     'زر set الفردي بلا حارس صلاحية حي');
+});
+
+test('حارس الخطة: طباعة وإعلان وتباين يدوي وعقد حفظ وتوأم غير مرئي (23:56)', () => {
+  assert.match(stylesCss, /@media print[\s\S]*?print-color-adjust: exact/,
+    'ألوان الحالات قد تسقط من الطباعة');
+  assert.match(indexHtml, /id="message"[^>]*aria-live="polite"/,
+    'رسالة الحالة لا تُعلن لقارئ الشاشة');
+  // أزواج يدوية خارج جرد المتغيرات: رسالة خطأ وبانر تجريبي بالثيمين
+  assert.ok(contrastRatio('#111111', '#fdf0f0') >= 4.5, 'تباين خطأ الفاتح تحت AA');
+  assert.ok(contrastRatio('#f2f0ea', '#3a1616') >= 4.5, 'تباين خطأ الغامق تحت AA');
+  assert.ok(contrastRatio('#111111', '#fff8db') >= 4.5, 'تباين تجريبي الفاتح تحت AA');
+  assert.ok(contrastRatio('#f2f0ea', '#33300f') >= 4.5, 'تباين تجريبي الغامق تحت AA');
+  assert.match(stylesCss, /\.message\.error \{[^}]*background: #fdf0f0/,
+    'خلفية خطأ الفاتح تغيرت بره جرد التباين');
+  assert.match(stylesCss, /data-theme="dark"\] \.message\.error \{ background: #3a1616/,
+    'خلفية خطأ الغامق تغيرت بره جرد التباين');
+  // postRecord يطابق جسم تأكيد الحفظ لا أي 2xx
+  assert.match(appJs, /data\.ok !== true/, 'postRecord يقبل أي 2xx حفظًا');
+  assert.match(appJs, /demoUnsavedWarning/, 'تسجيل تجريبي غير محفوظ يضيع عند رجوع API');
+  assert.match(appJs, /Default_Ignorable_Code_Point/, 'واجهة الاسم لا تطوي Default Ignorable');
+  assert.match(botJs, /Default_Ignorable_Code_Point/, 'بوت الاسم لا يطوي Default Ignorable');
+  assert.match(botJs, /err\.ambiguous = true/, 'مهلة Telegram لا تُصنف غامضة');
+  assert.match(botJs, /stale-command/, 'أمر الصلاحية القديم بلا حارس حداثة');
 });

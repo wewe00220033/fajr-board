@@ -295,14 +295,23 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 
 /** نداء Telegram Bot API. fetchFn قابل للحقن عشان الاختبارات. */
 export async function tg(env, method, payload, fetchFn = fetch) {
-  const res = await fetchFn(`https://api.telegram.org/bot${String(env.BOT_TOKEN ?? '').trim()}/${method}`, {
+  let res;
+  try {
+    res = await fetchFn(`https://api.telegram.org/bot${String(env.BOT_TOKEN ?? '').trim()}/${method}`, {
     // بلا مهلة تعليق أول مستقبِل يجمّد الحلقة والحجز يمنع التعويض
     // (تدريب 09:56 منفذ): التعليق فشل محسوب لا انتظار أبدي.
     signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
-  });
+    });
+  } catch (err) {
+    // مهلة/انقطاع بعد بدء الإرسال: قد يكون Telegram قبل الرسالة وضاع
+    // الرد، فالنتيجة غامضة كـ200 الفاسد (تدريب 23:56 منفذ: فك حجز
+    // التذكير كرّره). الرفض الصريح وحده فشل مؤكد.
+    if (err && typeof err === 'object') err.ambiguous = true;
+    throw err;
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok) {
     const err = new Error(`Telegram ${method} failed: ${data?.description ?? res.status}`);
@@ -503,7 +512,7 @@ export const safeName = (name) => {
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
 const normalizeNameKey = (s) => String(s).normalize('NFKC')
-  .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE00-\uFE0F\u0640\u064B-\u065F\u0670\u{E0001}\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, '')
+  .replace(/[\p{Default_Ignorable_Code_Point}\u0640\u064B-\u065F\u0670]/gu, '')
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
@@ -566,7 +575,18 @@ const looksLikeCommand = (msg) => {
 const fitTelegramText = (head, itemLines, tail) => {
   const budget = 4000;
   const lines = [...head];
-  let used = [...head, ...tail].join('\n').length;
+  // الذيل وحده (20 اسمًا عند سقف safeName) كسر 4096 رغم قص البنود
+  // كلها (تدريب 23:56 منفذ): الميزانية على المخرج الكلي، والذيل
+  // يُقص بعلامة معلنة لا بعدد ثابت.
+  const tailLines = [...tail];
+  while ([...head, ...tailLines].join('\n').length > budget - 120 && tailLines.length) {
+    const last = tailLines[tailLines.length - 1];
+    const over = [...head, ...tailLines].join('\n').length - (budget - 120);
+    tailLines[tailLines.length - 1] = last.length > over + 1
+      ? `${last.slice(0, last.length - over - 1)}…` : '…';
+    if (tailLines[tailLines.length - 1] === '…') break;
+  }
+  let used = [...head, ...tailLines].join('\n').length;
   let shown = 0;
   for (const line of itemLines) {
     if (used + line.length + 1 > budget) break;
@@ -575,7 +595,7 @@ const fitTelegramText = (head, itemLines, tail) => {
   if (shown < itemLines.length) {
     lines.push(`… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — اللوحة كاملة على الموقع.`);
   }
-  return [...lines, ...tail].join('\n');
+  return [...lines, ...tailLines].join('\n');
 };
 
 // ── شاشات البوت ───────────────────────────────────────────────────────────
@@ -1918,6 +1938,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       if (!isOwner(user)) {
         await sendMessage(env, chatId, 'إضافة المستخدمين صلاحية المالك بس.', undefined, fetchFn, threadId);
         return { handled: true, reason: 'owner-only' };
+      }
+      // أمر صلاحية قديم التوقيت وصل متأخرًا نفّذ فوق تخفيض أحدث منه
+      // (تدريب 23:56 منفذ): قصد المنح يُقاس بوقت كتابته لا وصوله.
+      const msgDate = Number(update.message?.date);
+      if (Number.isFinite(msgDate) && msgDate > 0) {
+        const ageSec = Math.floor(Date.now() / 1000) - msgDate;
+        if (ageSec > 900 || ageSec < -300) {
+          await sendMessage(env, chatId, 'أمر إضافة المستخدمين ده قديم التوقيت فما اتنفذش عشان ما يدهسش قرار صلاحية أحدث — ابعته تاني دلوقتي لو لسه قصدك.', undefined, fetchFn, threadId);
+          return { handled: true, reason: 'stale-command' };
+        }
       }
       const added = await parseAddUser(env, text);
       if (added === 'too-long') {
