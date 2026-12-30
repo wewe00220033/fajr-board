@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 237, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 240, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=41', 'app.js?v=41',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=42', 'app.js?v=42',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=41']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=42']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2059,7 +2059,7 @@ test('حارس الخطة: صفحة 404 عربية منشورة وتحديث م�
   assert.match(appJs, /pendingRefresh = true/, 'تحديث أثناء الحفظ بلا حجز');
   // النداء كان refreshBoard غير المعرفة والاختبار نفسه ثبّت النص الخاطئ
   // فالوعد انكسر صامتًا والبوابة خضراء (مراجعة 02:26).
-  assert.match(appJs, /if \(state\.pendingRefresh\) \{ state\.pendingRefresh = false; refresh\(true\); \}/,
+  assert.match(appJs, /pendingRefreshManual/, 'علم التحديث اليدوي لا يُحفظ مع الحجز'); assert.match(appJs, /refresh\(manual\)/,
     'التحديث المعلّق ما بيتنفذش بعد الحفظ');
   assert.doesNotMatch(appJs, /refreshBoard/, 'دالة تحديث وهمية رجعت');
 });
@@ -2258,7 +2258,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 549, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 556, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2273,4 +2273,35 @@ test('حارس الخطة: config بيانات لا تنفيذ وخطأ أصل �
   // بديل خطأ HTTP للنسخة الدقيقة أو التنقّل بس.
   assert.match(serviceWorker, /return \(isNavigate \? cached : exactCached\) \|\| response;/,
     'SW يغطي خطأ أصل مرقّم بنسخة أقدم صامتًا');
+});
+
+test('حارس الخطة: جسم اختبار فارغ وملف حالة إعادة تشغيل وقناة إفصاح', () => {
+  // طفرة 07:26 تسربت: تفريغ جسم اختبار عدّى 237/237 لأن الحد بيعدّ
+  // إعلانات test بس. كل مقطع اختبار لازم فيه assert فعلي.
+  const segments = allTestSources.split(/^test\(/m).slice(1);
+  assert.ok(segments.length >= 240, 'عدد مقاطع الاختبارات تحت الحد');
+  for (const seg of segments) {
+    assert.ok(seg.includes('assert.'), `اختبار بلا assert: ${seg.slice(0, 60)}`);
+  }
+  assert.doesNotMatch(allTestSources, /test\('[^']+',\s*(async\s*)?\(\)\s*=>\s*\{\s*\}\)/,
+    'جسم اختبار فارغ صريح');
+  // بحث 07:26: ملف حالة --test-rerun-failures يورّث نجاحًا بلا تنفيذ.
+  const rerun = '--test-' + 'rerun-failures';
+  assert.ok(!pagesWorkflow.includes(rerun), 'بوابة CI تستخدم ملف حالة إعادة تشغيل');
+  assert.ok(!JSON.stringify(workerPackage.scripts).includes(rerun),
+    'سكربتات worker تستخدم ملف حالة إعادة تشغيل');
+  // بحث 07:26: قناة إفصاح خاصة معلنة، وsecurity.txt القياسي مش في إيدنا
+  // من ريبو مشروع فرعي على Pages.
+  const security = read('SECURITY.md');
+  assert.match(security, /بشكل خاص فقط/, 'SECURITY.md لا يمنع الإبلاغ العام');
+  assert.match(security, /ممنوع فتح issue عام/, 'SECURITY.md لا يحظر issue الثغرات العام');
+  // تدريب/مراجعة 07:26: قيد صيغة تاريخ، سيطرة SW رغم رفض حذف،
+  // releaseFailed أحمر، وهروب config كالمستهلك.
+  assert.match(schemaSql, /date GLOB '\[0-9\]\[0-9\]\[0-9\]\[0-9\]-\[0-9\]\[0-9\]-\[0-9\]\[0-9\]'/,
+    'مخطط records بلا قيد صيغة تاريخ مبطّن');
+  assert.match(serviceWorker, /caches\.delete\(k\)\.catch\(\(\) => false\)/,
+    'رفض حذف كاش قديم يمنع سيطرة SW');
+  assert.match(workerIndex, /result\.releaseFailed/, 'فشل فك حجز التذكير لا يُحمر cron');
+  assert.match(pagesWorkflow, /c === 'f' \? '\\f'/, 'محلّل config لا يفك هروب formfeed كالمتصفح');
+  assert.match(pagesWorkflow, /c === 'x'/, 'محلّل config لا يفك هروب hex كالمتصفح');
 });

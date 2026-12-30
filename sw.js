@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v41';
+const CACHE = 'fajr-board-v42';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=41',
-  'app.js?v=41',
+  'styles.css?v=42',
+  'app.js?v=42',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -34,8 +34,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   // نمط نسخنا الدقيق بس: بادئة واسعة مسحت كاش بيئة شقيقة staging/preview على نفس الأصل (تدريب 21:56)
   event.waitUntil(
+    // رفض حذف كاش قديم واحد كان يمنع clients.claim فتفضل التبويبات
+    // بلا سيطرة النسخة الجديدة (مراجعة 07:26): الحذف أفضل جهد والسيطرة دائمة.
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k).catch(() => false))))
+      .catch(() => {})
       .then(() => self.clients.claim())
   );
 });

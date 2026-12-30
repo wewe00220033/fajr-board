@@ -270,7 +270,7 @@ export default {
           console.log('reminders:', JSON.stringify(result));
           // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
           // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
-          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.failures?.length) {
+          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.failures?.length || result.releaseFailed) {
             throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
           }
         })

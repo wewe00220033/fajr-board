@@ -55,6 +55,13 @@ function fakeDb({ settingsRows = [] } = {}) {
     },
     async all() {
       if (sql.includes('FROM settings')) return { results: settingsRows };
+      if (sql.includes('JOIN participants') && sql.includes("'absent'")) {
+        const names = { 1: 'سليم', 2: 'أحمد', 3: 'كارما' };
+        const date = this.args?.[0];
+        return { results: Object.entries(records[date] ?? {})
+          .filter(([, s]) => s === 'absent')
+          .map(([pid]) => ({ id: Number(pid), name: names[pid] })) };
+      }
       if (sql.includes('FROM records')) {
         return {
           results: Object.entries(records).flatMap(([date, byPid]) =>
@@ -1967,7 +1974,7 @@ test('حارس الخطة: إعادة تسليم تحديث منح لا تعيد
   assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length, writesBefore,
     'ضغطة التأكيد كتبت قبل التأكيد');
   assert.ok(sent.some((m) => String(m.text).includes('غياب مسجل')), 'رسالة التأكيد ما سمّتش الغياب');
-  await press('all:2026-12-28:force');
+  await press('all:2026-12-28:force:2');
   assert.ok(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length > writesBefore,
     'التأكيد الصريح ما كتبش');
 });
@@ -2386,4 +2393,75 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
   assert.ok(reclaim >= 0 && reclaim < claim, 'استرداد الحجز القديم غائب أو بعد الحجز');
   assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+1 day')")),
     'ختم إتمام الحجز غائب فالمكتمل يُسترد كأنه مات');
+});
+
+test('حارس الخطة: خطأ بعد إجابة الزر يوصل رسالة وحجز يرمي يعلن ومالك البيئة ظاهر', async () => {
+  // تدريب 07:26: إجابة callback فارغة قبل الفعل حرقت قناة الخطأ الوحيدة.
+  // ومراجعة 07:26: حجز يرمي ابتلع الأمر، ومالك البيئة غائب من شاشة الإدارة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push({ method: url.split('/').at(-1), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const press = (env, data, uid) => handleUpdate(
+    { update_id: uid, callback_query: { id: 'c', from: { id: 999 }, data,
+      message: { message_id: 1, chat: { id: 999, type: 'private' } } } }, env, fetchFn);
+  // شاشة المستخدمين تسمّي مالك البيئة برقمه
+  await press({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, 'users', 730001);
+  assert.ok(sent.some((m) => String(m.body.text ?? '').includes('مالك البيئة') && String(m.body.text).includes('999')),
+    'شاشة الإدارة لا تسمّي مالك البيئة');
+  // خطأ usersScreen بعد الإجابة الفارغة يوصل sendMessage صريحة
+  sent.length = 0;
+  const brokenDb = { prepare: (sql) => {
+    const stmt = fake.DB.prepare(sql);
+    if (sql.includes('FROM telegram_users ORDER BY')) {
+      stmt.all = async () => { throw new Error('d1 down'); };
+    }
+    return stmt;
+  } };
+  const res = await press({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: brokenDb }, 'users', 730002);
+  assert.equal(res.reason, 'error');
+  assert.equal(sent.filter((m) => m.method === 'answerCallbackQuery').length, 1,
+    'إجابة callback اتكررت رغم قبول Telegram واحدة بس');
+  assert.ok(sent.some((m) => m.method === 'sendMessage' && String(m.body.text).includes('حصل خطأ')),
+    'خطأ بعد إجابة الزر ضاع صامتًا');
+  // حجز يرمي: إعلان صريح لا ابتلاع
+  sent.length = 0;
+  const claimDb = { prepare: () => { throw new Error('db down'); } };
+  const claimRes = await handleUpdate(
+    { update_id: 730003, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: claimDb }, fetchFn);
+  assert.equal(claimRes.reason, 'claim-error');
+  assert.ok(sent.some((m) => String(m.body.text ?? '').includes('حصل خطأ')),
+    'فشل الحجز ابتلع الأمر صامتًا');
+});
+
+test('حارس الخطة: تأكيد الكل حاضر بلقطة قديمة يعيد التأكيد بالغائب الجديد', async () => {
+  // تدريب 07:26 منفذ: غائب جديد بين التأكيد والتنفيذ اتقلب بلا ما يتسمّى.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  fake.records['2026-12-28'] = { 2: 'absent', 3: 'absent' };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const before = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length;
+  const stale = await press('all:2026-12-28:force:2');
+  assert.equal(stale.reason, 'confirm-all', 'لقطة قديمة نفّذت وقلبت غائبًا جديدًا');
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length, before,
+    'لقطة قديمة كتبت قبل إعادة التأكيد');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('كارما')),
+    'إعادة التأكيد ما سمّتش الغائب الجديد');
+  const fresh = await press('all:2026-12-28:force:2-3');
+  assert.notEqual(fresh.reason, 'confirm-all', 'لقطة مطابقة ما نفّذتش');
+  assert.ok(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length > before,
+    'لقطة مطابقة ما كتبتش');
 });

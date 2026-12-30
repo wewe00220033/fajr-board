@@ -391,7 +391,10 @@ async function usersScreen(env) {
   const { results } = await env.DB.prepare(
     'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name',
   ).all();
-  const lines = ['👥 إدارة المستخدمين', ''];
+  const lines = ['👥 إدارة المستخدمين', '',
+    // مالك البيئة بلا صف كان غائبًا من سطح الإدارة نفسه فلا يُتحقق رقمه
+    // المضبوط من البوت (مراجعة 07:26).
+    `• مالك البيئة (OWNER_TELEGRAM_ID) — ${env.OWNER_TELEGRAM_ID ?? 'غير مضبوط'}`];
   const rows = [];
   if (!results.length) lines.push('مفيش مستخدمين مسجلين لسه غيرك.');
   for (const u of results) {
@@ -702,7 +705,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       if (editor) {
         // التعديل كان بره حجز منع التكرار فإعادة تسليمه تكرر الرد
         // (مراجعة 04:26 منفذة): نفس حجز باقي التحديثات قبل الرد.
-        if (!(await claimUpdate(env, update.update_id).catch(() => true))) {
+        let editedClaimed;
+        try { editedClaimed = await claimUpdate(env, update.update_id); }
+        catch { return { handled: true, reason: 'edited-claim-error' }; } // فشل مغلق: رد بلا حجز يتكرر عند إعادة التسليم (مراجعة 07:26)
+        if (!editedClaimed) {
           return { handled: true, reason: 'duplicate-update' };
         }
         const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
@@ -741,7 +747,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   // ويُفك عند الخطأ فإعادة التسليم بعد عطل تعيد المحاولة لا تضيع.
   let claimedUpdateId = null;
   if (Number.isInteger(update?.update_id)) {
-    if (!(await claimUpdate(env, update.update_id))) {
+    let claimed;
+    try { claimed = await claimUpdate(env, update.update_id); }
+    catch (err) {
+      // حجز يرمي خارج try كان يبتلع الأمر بـ200 صامتًا (مراجعة 07:26):
+      // خطأ صريح للمستخدم، وبلا حجز فإعادة إرساله تنفذ.
+      console.error('bot claimUpdate error:', err);
+      if (callback) await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'حصل خطأ، جرّب تاني.' }, fetchFn).catch(() => {});
+      else await sendMessage(env, chatId, 'حصل خطأ، جرّب تاني.', undefined, fetchFn,
+        Number.isInteger(message.message_thread_id) ? message.message_thread_id : undefined).catch(() => {});
+      return { handled: false, reason: 'claim-error' };
+    }
+    if (!claimed) {
       if (callback) {
         await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
       }
@@ -784,12 +801,14 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
 
   const threadId = Number.isInteger(message.message_thread_id) ? message.message_thread_id : undefined;
   const ctx = { chatId, messageId: callback ? message.message_id : null, threadId };
-  const answerCallback = (text) =>
-    callback
-      ? tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn).catch(
-          () => {},
-        )
-      : Promise.resolve();
+  // Telegram يقبل إجابة callback واحدة: إجابة فارغة قبل الفعل كانت تحرق
+  // قناة إبلاغ الخطأ فلا يصل المستخدم شيء (تدريب 07:26 منفذ).
+  let callbackAnswered = false;
+  const answerCallback = (text) => {
+    if (!callback) return Promise.resolve();
+    callbackAnswered = true;
+    return tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text }, fetchFn).catch(() => {});
+  };
 
   // قراءة المستخدم ورد الرفض داخل try: فشل D1 أو إرسال الرفض كان يخرج
   // بلا answerCallback ولا رسالة خطأ (مراجعة 22:56).
@@ -890,7 +909,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const date = args[0];
-        if (args.length > 2 || (args.length === 2 && args[1] !== 'force')
+        if (args.length > 3 || (args.length >= 2 && args[1] !== 'force')
+          || (args.length === 3 && !/^\d+(-\d+)*$/.test(args[2]))
           || !isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
@@ -898,17 +918,24 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // زر «الكل حاضر» في تذكير قديم كان يدهس غيابًا مسجلًا صامتًا
         // (تدريب 02:26 منفذ): ملء الناقص غير قلب المسجل، والتأكيد
         // يسمّي مَن سيُقلب قبل أي كتابة.
-        if (args[1] !== 'force') {
+        {
           const { results: absentRows } = await env.DB.prepare(
-            `SELECT p.name FROM records r JOIN participants p ON p.id = r.participant_id
+            `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
               WHERE r.date = ? AND r.status = 'absent' AND p.active = 1 ORDER BY p.sort, p.id`,
           ).bind(date).all();
-          if (absentRows.length) {
+          // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
+          // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
+          // عن الغائبين الحاليين يعيد التأكيد بالأسماء الجديدة.
+          const snapshot = args[2] ? args[2].split('-').map(Number) : null;
+          const currentIds = absentRows.map((r) => r.id);
+          const snapshotMatches = snapshot && snapshot.length === currentIds.length
+            && snapshot.every((id) => currentIds.includes(id));
+          if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
             await answerCallback('فيه غياب مسجل — أكّد الأول.');
             await reply(env, ctx,
               `⚠️ يوم ${date} فيه غياب مسجل: ${absentRows.map((r) => r.name).join('، ')}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
-                [btn('✅ أيوه، الكل حاضر', `all:${date}:force`)],
+                [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${currentIds.join('-')}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
               ]), fetchFn);
             return { handled: true, reason: 'confirm-all' };
@@ -1116,7 +1143,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       await releaseUpdateClaim(env, claimedUpdateId);
     }
     console.error('bot handleUpdate error:', err);
-    await answerCallback('حصل خطأ، جرّب تاني.');
+    if (callback && callbackAnswered) {
+      await sendMessage(env, chatId, 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
+    } else {
+      await answerCallback('حصل خطأ، جرّب تاني.');
+    }
     return { handled: false, reason: 'error', error: String(err?.message ?? err) };
   }
 }

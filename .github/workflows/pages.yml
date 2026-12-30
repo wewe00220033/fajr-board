@@ -36,13 +36,13 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "237"
+          FAJR_MIN_TESTS: "240"
         run: test "$(grep -rhoE "^test\(['\"\\`]" test worker/test --include='*.test.mjs' | wc -l)" -ge "$FAJR_MIN_TESTS"
       # حد عدد المهام مثبّت متقاطعًا هنا كمان: تخفيضه في ملف الاختبار
       # وحده كان يعدّي أخضر (طفرة 06:56 تسربت).
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "549"
+          FAJR_MIN_TASKS: "556"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:
@@ -109,8 +109,11 @@ jobs:
               while (text[i] && text[i] !== q) {
                 if (text[i] === '\\') { const c = text[++i];
                   out += c === 'n' ? '\n' : c === 't' ? '\t' : c === 'r' ? '\r'
-                    : c === 'u' ? String.fromCharCode(parseInt(text.slice(i + 1, i + 5), 16)) : c;
+                    : c === 'f' ? '\f' : c === 'b' ? '\b' : c === 'v' ? '\v' : c === '0' ? '\0'
+                    : c === 'u' ? String.fromCharCode(parseInt(text.slice(i + 1, i + 5), 16))
+                    : c === 'x' ? String.fromCharCode(parseInt(text.slice(i + 1, i + 3), 16)) : c;
                   if (c === 'u') i += 4;
+                  if (c === 'x') i += 2;
                 } else out += text[i];
                 i++;
               }

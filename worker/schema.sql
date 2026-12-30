@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS participants (
 -- تسجيل يوم لمشارك. الحالة present/absent فقط؛ غياب الصف نفسه هو «؟/ناقص»
 -- (يوم لسه ما اتسجلش)، فلا تُحفظ حالة missing هنا أبدًا.
 CREATE TABLE IF NOT EXISTS records (
-  date           TEXT    NOT NULL,  -- YYYY-MM-DD بتوقيت Africa/Cairo
+  date           TEXT    NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- YYYY-MM-DD مبطّن؛ غير المبطّن كان يختفي من كل الأسطح صامتًا (تدريب 07:26)
   participant_id INTEGER NOT NULL REFERENCES participants (id),
   status         TEXT    NOT NULL CHECK (status IN ('present', 'absent')),
   updated_by     TEXT,              -- مين سجّل: web-admin أو telegram:<id>

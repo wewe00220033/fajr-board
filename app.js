@@ -108,6 +108,7 @@ const state = {
   period: loadPeriod(),     // فترة الجدول الافتراضية: قبل/بعد النهاردة
   busy: false,
   pendingRefresh: false,
+  pendingRefreshManual: false,
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
 };
 
@@ -807,7 +808,7 @@ async function recordMany(entries) {
     state.busy = false;
     renderAll();
     // وعد «التحديث هيحصل بعده» كان بلا قائمة انتظار (مراجعة 01:56)
-    if (state.pendingRefresh) { state.pendingRefresh = false; refresh(true); }
+    if (state.pendingRefresh) { const manual = state.pendingRefreshManual; state.pendingRefresh = false; state.pendingRefreshManual = false; refresh(manual); }
   }
 }
 
@@ -1013,6 +1014,7 @@ async function refresh(manual) {
   if (state.busy) {
     // حجز رقم التسلسل قبل الخروج كان يبطل جلبًا جاريًا صامتًا (تدريب 21:26)
     state.pendingRefresh = true;
+    state.pendingRefreshManual = state.pendingRefreshManual || manual;
     if (manual) showMessage('فيه حفظ جارٍ دلوقتي — التحديث هيحصل بعده تلقائيًا.', '');
     return;
   }
