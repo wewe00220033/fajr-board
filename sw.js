@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v60';
+const CACHE = 'fajr-board-v61';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=60',
-  'app.js?v=60',
+  'styles.css?v=61',
+  'app.js?v=61',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -37,19 +37,30 @@ const withTimeout = (promise, ms, fallback) => Promise.race([
 // 200 مش إثبات هوية الأصل: صفحة صيانة HTML ردت على app.js فدهست
 // النسخة السليمة في الكاش (تدريب 16:26 منفذ). قبل التخزين نوع
 // المحتوى لازم يطابق المتوقع للأصل، والمخالف لا يُخزَّن ولا يدهس.
-const expectedType = (pathname) =>
-  pathname.endsWith('.js') ? /(?:java|ecma)script/
-  : pathname.endsWith('.css') ? /text\/css/
-  : pathname.endsWith('.webmanifest') ? /(?:manifest\+)?json/
-  : pathname.endsWith('.svg') ? /image\/svg/
-  : /text\/html/;
+// مطابقة جزئية على الترويسة كلها مرّرت text/html; note=javascript كـJS
+// (مراجعة 17:14 منفذة): الـmedia type قبل ; بس، ومطابقة تامة بقائمة سماح.
+const expectedTypes = (pathname) =>
+  pathname.endsWith('.js') ? ['text/javascript', 'application/javascript', 'text/ecmascript', 'application/ecmascript']
+  : pathname.endsWith('.css') ? ['text/css']
+  : pathname.endsWith('.webmanifest') ? ['application/manifest+json', 'application/json']
+  : pathname.endsWith('.svg') ? ['image/svg+xml']
+  : ['text/html'];
 const typeMatches = (request, response) => {
   const type = response.headers?.get?.('content-type') ?? '';
   const pathname = new URL(request.url).pathname;
   // غياب النوع كان قبولًا: صيانة بلا content-type تدهس JS/CSS السليم
   // (مراجعة 16:56 منفذة): غياب النوع عدم تطابق لملفات js/css تحديدًا.
+  // رد مُحوَّل لأصل/مسار آخر هويته مش هوية المطلوب ولو نوعه صح
+  // (مراجعة 17:14 منفذة): التحويل لغير المطلوب رفض تخزين وتقديم.
+  if (response.redirected && response.url) {
+    const final = new URL(response.url);
+    const req = new URL(request.url);
+    if (final.origin !== req.origin) return false;
+    if (final.pathname !== req.pathname && final.pathname !== req.pathname + 'index.html'
+      && !(req.pathname.endsWith('/') && final.pathname === req.pathname + 'index.html')) return false;
+  }
   if (!type) return !/\.(?:js|css)$/.test(pathname);
-  return expectedType(pathname).test(type);
+  return expectedTypes(pathname).includes(type.split(';')[0].trim().toLowerCase());
 };
 // التخزين المسبق بـaddAll/add كان بلا فحص نوع أصلًا فصفحة صيانة وقت
 // التثبيت تسمّم الكاش (مراجعة 16:56 منفذة): جلب يدوي وفحص قبل put،

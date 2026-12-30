@@ -155,8 +155,9 @@ function reminderDb(users) {
     },
     async all() {
       if (sql.includes('FROM telegram_users')) {
-        const filtered = sql.includes("active = 1 AND (role = 'owner' OR (role = 'admin' AND can_edit = 1))")
-          ? users.filter((u) => u.active === 1 && (u.role === 'owner' || (u.role === 'admin' && u.can_edit === 1)))
+        const filtered = sql.includes("lower(trim(role)) = 'owner'")
+          ? users.filter((u) => { const r = String(u.role).trim().toLowerCase();
+              return u.active === 1 && (r === 'owner' || (r === 'admin' && u.can_edit === 1)); })
           : users;
         return { results: filtered.map((u) => ({ telegram_id: u.telegram_id })) };
       }
@@ -702,4 +703,47 @@ test('حارس الخطة: أسماء التذكير معقّمة سطرًا و�
   const names = missingNames(participants, {});
   assert.ok(!names[0].includes('\n'), 'اسم بسطر جديد زوّر سطر حالة في التذكير');
   assert.ok([...names[1]].length <= 64, 'اسم طويل كسر حد رسالة التذكير');
+});
+
+test('حارس الخطة: 429 يوقف حلقة التذكير ونص الناقصين له سقف', async () => {
+  // تدريب 17:14 منفذ: 429 بـretry_after ضاع وكملت الحلقة لكل المستلمين،
+  // ونص تذكير 70 ناقصًا تجاوز 4096 فمات حتميًا كل ساعة.
+  const users = [
+    { telegram_id: 111, role: 'admin', can_edit: 1, active: 1 },
+    { telegram_id: 222, role: 'admin', can_edit: 1, active: 1 },
+  ];
+  const { DB } = reminderDb(users);
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  let attempts = 0;
+  const floodFetch = async () => {
+    attempts += 1;
+    return new Response(JSON.stringify({ ok: false, error_code: 429,
+      description: 'Too Many Requests', parameters: { retry_after: 30 } }),
+      { status: 429, headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), floodFetch);
+  assert.equal(attempts, 1, 'حلقة التذكير كملت بعد 429 عالمي');
+  assert.equal(result.retryAfter, 30, 'retry_after ضاع من نتيجة التذكير');
+  assert.equal(result.reason, 'no-delivery');
+});
+
+test('حارس الخطة: نص تذكير بناقصين كتير تحت حد Telegram ومعلن القص', async () => {
+  const participants = Array.from({ length: 70 }, (_, i) => ({
+    id: i + 1, name: `مشارك رقم ${i + 1} ${'طويل '.repeat(8)}`, base_streak: 0, sort: i + 1,
+  }));
+  const DB = { prepare: (sql) => ({ bind() { return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: participants };
+      if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 111 }] };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.sent, true);
+  assert.ok(sent[0].text.length <= 4096, `نص التذكير ${sent[0].text.length} فوق حد Telegram`);
+  assert.match(sent[0].text, /تانيين/, 'قص أسماء التذكير غير معلن بعدد الباقي');
 });

@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 291, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 296, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=60') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=61') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1504,7 +1504,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=60', 'index.html', 'styles.css?v=60'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=61', 'index.html', 'styles.css?v=61'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1771,7 +1771,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=60']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=61']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2145,7 +2145,7 @@ test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطو�
   // تعدّل المنشور والحارس يبحث عن نصوص معروفة بس — جرد أسماء الخطوات.
   const stepNames = [...pagesWorkflow.matchAll(/^\s*- name: (.+)$/gm)].map((m) => m[1].trim());
   assert.deepEqual(stepNames, [
-    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor', 'Minimum task count floor',
+    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor', 'Minimum agreement items floor', 'Minimum task count floor',
     'Checkout', 'Configure GitHub Pages', 'Stage frontend files only',
     'Upload site artifact', 'Deploy to GitHub Pages',
   ], `خطوات workflow النشر اتغيرت: ${stepNames}`);
@@ -2164,7 +2164,7 @@ test('حارس الخطة: جرد خطوات بلا اسم ومفاتيح wrangl
   // مراجعة 04:26 بمحاكاة: خطوة run بلا name ومفاتيح TOML علوية وقيم
   // dev/db:schema كانت بره الجرد فتعديلها يمر أخضر.
   const stepItems = [...pagesWorkflow.matchAll(/^\s*- (name|uses|run):/gm)].map((m) => m[1]);
-  assert.equal(stepItems.length, 11, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
+  assert.equal(stepItems.length, 12, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
   const unnamedUses = [...pagesWorkflow.matchAll(/^\s*- uses: (\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(unnamedUses, ['actions/checkout@v4', 'actions/setup-node@v4'],
     'خطوة uses بلا اسم جديدة بره الجرد');
@@ -2292,7 +2292,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 620, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 621, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2537,7 +2537,7 @@ test('حارس الخطة: تباين معروف وبيئة CI وTOML منقط �
       envKeys.push(m[2]);
     }
   });
-  assert.deepEqual(envKeys.sort(), ['FAJR_API_BASE', 'FAJR_MIN_TASKS', 'FAJR_MIN_TESTS', 'FAJR_VIEW_TOKEN'],
+  assert.deepEqual(envKeys.sort(), ['FAJR_API_BASE', 'FAJR_MIN_AGREEMENT_ITEMS', 'FAJR_MIN_TASKS', 'FAJR_MIN_TESTS', 'FAJR_VIEW_TOKEN'],
     'مفاتيح env في CI خارج الجرد المغلق');
   assert.match(pagesWorkflow, /viewToken\.isWellFormed\(\)/, 'بوابة config تقبل surrogate وحيد في viewToken');
   const topToml = wranglerToml.split(/^\[/m)[0];
@@ -2584,7 +2584,7 @@ test('حارس الخطة: رابط مشرف مثبّت البداية ومست�
   // ولا يصله تذكير.
   assert.match(appJs, /\(\?:\^#\|\[#&;\]\)admin=/, 'regex رابط المشرف غير مثبّتة');
   const reminders = read('worker/src/reminders.js');
-  assert.match(reminders, /role = 'owner' OR \(role = 'admin' AND can_edit = 1\)/,
+  assert.match(reminders, /lower\(trim\(role\)\) = 'owner' OR \(lower\(trim\(role\)\) = 'admin' AND can_edit = 1\)/,
     'مستلمو التذكير لا يطابقون canEdit');
 });
 
@@ -2818,4 +2818,30 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
     'تثبيت SW قبل صفحة صيانة مكان app.js');
   assert.ok(!puts.some((a) => String(a).includes('app.js')),
     'app.js المسموم اتخزن في precache');
+});
+
+test('حارس الخطة: نوع SW تام لا جزئي ورد محوّل مرفوض وحد بنود الاتفاق متقاطع', async () => {
+  // مراجعة 17:14 منفذة: text/html; note=javascript مرّ كـJS، ورد محوّل
+  // لأصل آخر اتخزن؛ وطفرة 17:14: تخفيض حد بنود الاتفاق >=8 تسرب.
+  assert.match(serviceWorker, /type\.split\(';'\)\[0\]\.trim\(\)\.toLowerCase\(\)/,
+    'نوع محتوى SW يُطابَق جزئيًا على الترويسة كلها');
+  assert.match(serviceWorker, /response\.redirected && response\.url/,
+    'SW يقبل ردًا محوّلًا لأصل آخر');
+  const itemFloor = Number(pagesWorkflow.match(/FAJR_MIN_AGREEMENT_ITEMS: "(\d+)"/)?.[1]);
+  assert.equal(itemFloor, 8, 'حد بنود الاتفاق في pages.yml اختلف عن حد ملف الاختبار');
+  assert.match(appJs, /savedCount > 0 \? ` ملحوظة: \$\{savedCount\} من \$\{entries\.length\} اتحفظوا قبل الرفض\.`/,
+    'نجاح جزئي قبل 401/403 لا يُسمّى');
+  // اسم يختلف بـZWSP فقط متطابق بصريًا (مراجعة 17:14): مميّز في الواجهة
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const sandbox = { names: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    this.names = normalizeBoard({ participants: [
+      { id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد\u200B' },
+    ], records: {}, settings: {} }).participants.map((p) => p.name);
+  `, sandbox);
+  assert.deepEqual([...sandbox.names], ['أحمد (#1)', 'أحمد\u200B (#2)'],
+    'تكرار بصري بـZWSP بلا مميّز في الواجهة');
 });

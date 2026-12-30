@@ -37,15 +37,21 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "291"
+          FAJR_MIN_TESTS: "296"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
       # حد عدد المهام مثبّت متقاطعًا هنا كمان: تخفيضه في ملف الاختبار
       # وحده كان يعدّي أخضر (طفرة 06:56 تسربت).
+      # حد بنود الاتفاق مثبّت متقاطعًا هنا: تخفيضه في ملف الاختبار وحده
+      # عدّى أخضر (طفرة 17:14 تسربت).
+      - name: Minimum agreement items floor
+        env:
+          FAJR_MIN_AGREEMENT_ITEMS: "8"
+        run: test "$(grep -cE '^- \[[ x]\] ' AGREEMENT.md)" -ge "$FAJR_MIN_AGREEMENT_ITEMS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "620"
+          FAJR_MIN_TASKS: "621"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:

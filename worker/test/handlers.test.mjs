@@ -60,7 +60,7 @@ function fakeDb({ settingsRows = [] } = {}) {
         const date = this.args?.[0];
         return { results: Object.entries(records[date] ?? {})
           .filter(([, s]) => sql.includes('lower(trim(r.status))')
-            ? String(s).trim().toLowerCase() === 'absent' : s === 'absent')
+            ? ['absent','غائب','#','✗','✕'].includes(String(s).trim().toLowerCase()) : s === 'absent')
           .map(([pid]) => ({ id: Number(pid), name: names[pid] })) };
       }
       if (sql.includes('FROM records')) {
@@ -157,7 +157,7 @@ function fakeDb({ settingsRows = [] } = {}) {
         // يعدّي فعليًا مش يتجاهل بصمت (طفرة 03:56)
         const exists = records[date]?.[pid] !== undefined;
         // الـfake بيحترم شرط الحفاظ على الغياب في SQL نفسه (مراجعة 13:26)
-        if (exists && records[date][pid] === 'absent' && sql.includes("WHERE lower(trim(records.status)) <> 'absent'")) {
+        if (exists && ['absent','غائب','#','✗','✕'].includes(String(records[date][pid]).trim().toLowerCase()) && sql.includes("NOT IN ('absent'")) {
           return { success: true, meta: { changes: 0 } };
         }
         if (!(exists && sql.includes('DO NOTHING'))) {
@@ -3033,7 +3033,7 @@ test('حارس الخطة: الكل حاضر لا يقلب غيابًا وصل �
     },
     async run() {
       if (sql.startsWith('INSERT INTO records')) {
-        if (store.status === 'absent' && sql.includes("WHERE lower(trim(records.status)) <> 'absent'")) {
+        if (store.status === 'absent' && sql.includes("NOT IN ('absent'")) {
           return { success: true, meta: { changes: 0 } };
         }
         store.status = 'present';
@@ -3228,8 +3228,8 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
     async run() {
       if (sql.startsWith('INSERT INTO records')) {
         const [date, pid, status] = this.args;
-        if (sql.includes("lower(trim(records.status)) <> 'absent'")
-          && String(store[date]?.[pid] ?? '').trim().toLowerCase() === 'absent') {
+        if (sql.includes("NOT IN ('absent'")
+          && ['absent','غائب','#','✗','✕'].includes(String(store[date]?.[pid] ?? '').trim().toLowerCase())) {
           return { success: true, meta: { changes: 0 } };
         }
         (store[date] ??= {})[pid] = status;
@@ -3456,4 +3456,90 @@ test('حارس الخطة: معدّل/محوّل غير أمري صمت ورد �
     "غياب 'Absent ' ما ظهرش في تأكيد الكل حاضر");
   assert.ok(sent.some((m) => /أحمد/.test(m.text ?? '') && /غياب مسجل/.test(m.text ?? '')),
     'تأكيد الكل حاضر ما سمّاش الغائب شاذ الصيغة');
+});
+
+test('حارس الخطة: حالة عربية ودور شاذ الصيغة وتكرار ZWSP متسقة عبر الأسطح', async () => {
+  // مراجعة 17:14 منفذة: غائب عربي ناقص في اللوحة وغائب في الكل حاضر،
+  // ودور Admin أسقط الصلاحية وعرض undefined، واسم ZWSP بلا مميّز.
+  const { getBoardData, getBotUser, handleUpdate } = await import('../src/bot.js');
+  const users = [
+    { telegram_id: 111111, display_name: 'أحمد', role: 'Admin ', can_view: 1, can_edit: 1, active: 1 },
+    { telegram_id: 222222, display_name: 'أحمد\u200B', role: 'viewer', can_view: 1, can_edit: 0, active: 1 },
+  ];
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('JOIN participants')) return { results: [
+        { date: '2026-12-28', participant_id: 1, status: 'غائب' },
+        { date: '2026-12-28', participant_id: 2, status: 'حاضر' },
+      ] };
+      if (sql.includes('FROM telegram_users')) return { results: users };
+      return { results: [
+        { id: 1, name: 'أحمد', base_streak: 0, sort: 1 },
+        { id: 2, name: 'أحمد\u200B', base_streak: 0, sort: 2 },
+      ] };
+    },
+    async first() {
+      if (sql.includes('FROM telegram_users')) return users.find((u) => u.telegram_id === this.args[0]) ?? null;
+      return null;
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const board = await getBoardData({ DB });
+  assert.deepEqual(board.records, { '2026-12-28': { 1: 'absent', 2: 'present' } },
+    'حالة عربية مش مطبّعة عند حد القراءة');
+  const admin = await getBotUser({ DB, BOT_TOKEN: 'x' }, 111111);
+  assert.equal(admin.role, 'admin', 'دور Admin بمسافة ما اتطبّعش');
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  await handleUpdate({ update_id: 171401, callback_query: { id: 'cb', from: { id: 999 }, data: 'users',
+    message: { message_id: 1, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const screen = sent.at(-1);
+  assert.doesNotMatch(screen.text, /undefined/, 'دور شاذ الصيغة عرض undefined');
+  const buttons = screen.reply_markup.inline_keyboard.flat().map((b) => b.text);
+  assert.ok(buttons.includes('⚙️ أحمد (#111111)') && buttons.includes('⚙️ أحمد\u200B (#222222)'),
+    `أزرار مستخدمين مكررين بلا مميّز: ${buttons}`);
+});
+
+test('حارس الخطة: كتابة ملتزمة غامضة لا تفك الحجز وخطأ أمر نصي يرد', async () => {
+  // تدريب 17:14 منفذ: upsert وصل ثم رمى ففُك الحجز وأعادت إعادة التسليم
+  // منح admin بعد تخفيضه، وخطأ الأمر النصي ابتُلع بلا رد.
+  const { handleUpdate } = await import('../src/bot.js');
+  const processed = new Set();
+  const store = { role: null };
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: [] }; },
+    async first() { return null; },
+    async run() {
+      if (sql.includes('INSERT OR IGNORE INTO processed_updates')) {
+        if (processed.has(this.args[0])) return { success: true, meta: { changes: 0 } };
+        processed.add(this.args[0]);
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (sql === 'DELETE FROM processed_updates WHERE update_id = ?') {
+        processed.delete(this.args[0]);
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.includes('telegram_users')) {
+        store.role = 'admin'; // الكتابة وصلت فعلًا ثم ضاع الرد
+        throw new Error('D1 network timeout');
+      }
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const update = { update_id: 777001, message: { message_id: 1, from: { id: 999 },
+    chat: { id: 999, type: 'private' }, text: '/adduser 555000111 أحمد admin' } };
+  const first = await handleUpdate(update, envBot, fetchFn);
+  assert.equal(first.reason, 'error');
+  assert.equal(first.committed, true, 'كتابة رامية عوملت كأنها لم تحدث');
+  assert.ok(processed.has(777001), 'حجز تحديث غامض الالتزام اتفك');
+  assert.match(sent.at(-1).text, /ممكن تكون اتنفذت/, 'خطأ أمر نصي بلا رد صريح');
+  store.role = 'viewer'; // تخفيض صريح بعدها
+  const again = await handleUpdate(update, envBot, fetchFn);
+  assert.equal(again.reason, 'duplicate-update', 'إعادة تسليم أعادت تنفيذ أمر غامض');
+  assert.equal(store.role, 'viewer', 'إعادة تسليم أعادت منح admin بعد تخفيضه');
 });

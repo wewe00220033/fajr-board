@@ -111,7 +111,10 @@ export async function getBoardData(env) {
     // حالة بصيغة شاذة ('Absent ') كانت حقيقة مزدوجة بين الأسطح وقلب
     // «الكل حاضر» الصامت (تدريب 14:56 منفذ): تطبيع عند حد القراءة،
     // والمجهول يسقط لناقص بدل ادعاء حالة.
-    const norm = typeof row.status === 'string' ? row.status.trim().toLowerCase() : '';
+    // حالة عربية (غائب/حاضر) كانت حقيقة مزدوجة: اللوحة تسقطها ناقصًا
+    // و«الكل حاضر» يراها غائبًا (مراجعة 17:14 منفذة): normalizeStatus
+    // نفسه عند حد القراءة، وقبول present/absent بعد التطبيع فقط.
+    const norm = normalizeStatus(row.status);
     if (norm === 'present' || norm === 'absent') (records[row.date] ??= {})[row.participant_id] = norm;
   }
 
@@ -164,7 +167,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? " WHERE lower(trim(records.status)) <> 'absent'" : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? " WHERE lower(trim(records.status)) NOT IN ('absent', 'غائب', '#', '✗', '✕')" : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null)
       .run();
@@ -225,7 +228,13 @@ export async function tg(env, method, payload, fetchFn = fetch) {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok) {
-    throw new Error(`Telegram ${method} failed: ${data?.description ?? res.status}`);
+    const err = new Error(`Telegram ${method} failed: ${data?.description ?? res.status}`);
+    // 429 إشارة إيقاف عالمية بمهلة retry_after صريحة؛ رمي الوصف بس
+    // ضيّعها وكملت الحلقة تفاقم الحظر (تدريب 17:14 منفذ).
+    err.errorCode = data?.error_code ?? res.status;
+    const retryAfter = Number(data?.parameters?.retry_after);
+    if (Number.isFinite(retryAfter) && retryAfter >= 0) err.retryAfter = retryAfter;
+    throw err;
   }
   return data.result;
 }
@@ -328,7 +337,9 @@ export async function getBotUser(env, telegramId) {
     .bind(Number(telegramId))
     .first();
   if (!row || !row.active) return null;
-  return { ...row, isEnvOwner: false };
+  // دور Admin بمسافة/حروف كبيرة أسقط الصلاحية وعرض undefined (مراجعة
+  // 17:14 منفذة): تطبيع الدور عند حد القراءة لكل مستهلك.
+  return { ...row, role: String(row.role ?? '').trim().toLowerCase(), isEnvOwner: false };
 }
 
 const canView = (user) => user.role === 'owner' || Boolean(user.can_view);
@@ -356,11 +367,14 @@ export const safeName = (name) => {
 const displayNames = (participants) => {
   // عدّاد كائن عادي يقرأ constructor/__proto__ من البروتوتايب فلا
   // يتميّز المكرر (مراجعة+تدريب 16:56 منفذان): Map صريح.
+  // اسم يختلف بـZWSP بس متطابق بصريًا فلا مميّز (مراجعة 17:14 منفذة):
+  // مفتاح المقارنة يجرّد محارف العرض الصفرية والعرض كما هو.
+  const keyOf = (name) => safeName(name).replace(/[\u200B\u2060\uFEFF]/g, '');
   const counts = new Map();
-  for (const p of participants) counts.set(safeName(p.name), (counts.get(safeName(p.name)) ?? 0) + 1);
+  for (const p of participants) counts.set(keyOf(p.name), (counts.get(keyOf(p.name)) ?? 0) + 1);
   return new Map(participants.map((p) => {
     const base = safeName(p.name);
-    return [String(p.id), counts.get(base) > 1 ? `${base} (#${p.id})` : base];
+    return [String(p.id), counts.get(keyOf(p.name)) > 1 ? `${base} (#${p.id})` : base];
   }));
 };
 
@@ -557,11 +571,17 @@ async function usersScreen(env, page = 0, focusId = null) {
   }
   const cur = Math.min(Math.max(0, page), pages - 1);
   if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
+  // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
+  // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
+  const userNameCounts = new Map();
+  for (const u of results) { const k = safeName(u.display_name).replace(/[\u200B\u2060\uFEFF]/g, ''); userNameCounts.set(k, (userNameCounts.get(k) ?? 0) + 1); }
+  const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? safeName(role);
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
-      `• ${safeName(u.display_name)} — ${ROLE_AR[u.role]}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
+      `• ${safeName(u.display_name)} — ${roleLabel(u.role)}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
-    rows.push([btn(`⚙️ ${safeName(u.display_name || u.telegram_id)}`, `user:${u.telegram_id}`)]);
+    const dup = userNameCounts.get(safeName(u.display_name).replace(/[\u200B\u2060\uFEFF]/g, '')) > 1;
+    rows.push([btn(`⚙️ ${safeName(u.display_name || u.telegram_id)}${dup ? ` (#${u.telegram_id})` : ''}`, `user:${u.telegram_id}`)]);
   }
   lines.push(
     '',
@@ -581,17 +601,18 @@ async function usersScreen(env, page = 0, focusId = null) {
 }
 
 async function userDetailScreen(env, telegramId) {
-  const u = await env.DB.prepare(
+  const rawU = await env.DB.prepare(
     'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
   )
     .bind(telegramId)
     .first();
-  if (!u) return { text: 'المستخدم ده مش موجود.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
+  if (!rawU) return { text: 'المستخدم ده مش موجود.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
+  const u = { ...rawU, role: String(rawU.role ?? '').trim().toLowerCase() }; // دور شاذ الصيغة (مراجعة 17:14)
 
   const text = [
     `👤 ${safeName(u.display_name)}`,
     `الرقم: ${u.telegram_id}`,
-    `الدور: ${ROLE_AR[u.role]}`,
+    `الدور: ${ROLE_AR[u.role] ?? safeName(u.role)}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
     `يقدر يسجّل: ${canEdit(u) ? 'أيوه' : 'لأ'}${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
     `الحالة: ${u.active ? 'نشط' : 'معطّل'}`,
@@ -1015,7 +1036,14 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   const wrapStatement = (stmt, sql) => ({
     bind: (...args) => wrapStatement(stmt.bind(...args), sql),
     run: async (...args) => {
-      const result = await stmt.run(...args);
+      let result;
+      try { result = await stmt.run(...args); } catch (err) {
+        // كتابة وصلت ثم رمى الرد (timeout بعد الالتزام) عوملت كأنها لم
+        // تحدث ففُك الحجز وأعادت إعادة التسليم منح admin بعد تخفيضه
+        // (تدريب 17:14 منفذ): رمي كتابة = أثر غامض ملتزم، لا فك حجز.
+        if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) committedEffect = true;
+        throw err;
+      }
       if (result?.success !== false && /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
         committedEffect = true;
       }
@@ -1169,7 +1197,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRows = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND lower(trim(r.status)) = 'absent' AND p.active = 1 ORDER BY p.sort, p.id`, // صيغة شاذة 'Absent ' غائب في كل سطح (مراجعة 16:56)
+              WHERE r.date = ? AND lower(trim(r.status)) IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // صيغة شاذة 'Absent ' غائب في كل سطح (مراجعة 16:56)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
@@ -1188,7 +1216,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
             await answerCallback('فيه غياب مسجل — أكّد الأول.');
             await reply(env, ctx,
-              `⚠️ يوم ${date} فيه غياب مسجل: ${absentRows.map((r) => safeName(r.name)).join('، ')}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`, // اسم خام بسطر يزوّر التأكيد (مراجعة 16:56)
+              // قائمة غائبين بلا سقف كسرت حد 4096 فمات التأكيد (مراجعة
+              // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
+              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${absentRows.slice(0, 20).map((r) => safeName(r.name)).join('، ')}${absentRows.length > 20 ? ` … و${absentRows.length - 20} تانيين` : ''}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
@@ -1528,8 +1558,14 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       await sendMessage(env, chatId, committedEffect
         ? 'العملية اتنفذت ✅ بس الشاشة ما اتحدثتش — افتح القائمة من جديد، وما تعيدش الضغط.'
         : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
-    } else {
+    } else if (callback) {
       await answerCallback('حصل خطأ، جرّب تاني.');
+    } else {
+      // خطأ أمر نصي كان يُبتلع بلا أي رد (تدريب 17:14): رسالة صريحة،
+      // والغامض الملتزم يقول ما تعيدش الأمر بنفس الصيغة قبل المراجعة.
+      await sendMessage(env, chatId, committedEffect
+        ? '⚠️ حصل خطأ بعد ما العملية بدأت تتنفذ — ممكن تكون اتنفذت فعلًا. راجع الحالة من القائمة قبل ما تعيد الأمر.'
+        : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
     }
     return { handled: false, committed: committedEffect, reason: 'error', error: String(err?.message ?? err) };
   }

@@ -96,10 +96,19 @@ export function missingNames(participants, dayRecords) {
 }
 
 function reminderText(date, missing) {
+  // أسماء الناقصين بلا سقف تجاوزت حد Telegram 4096 عند النمو فمات
+  // التذكير حتميًا كل ساعة (تدريب 17:14 منفذ): قصّ معلن بعدد الباقي.
+  const shown = [];
+  let used = 0;
+  for (const name of missing) {
+    if (used + name.length + 2 > 3500) break;
+    shown.push(name); used += name.length + 2;
+  }
+  const rest = missing.length - shown.length;
   return [
     '🌙 تذكير مبادرة رجال الفجر',
     `تسجيل النهاردة (${date}) لسه مش كامل.`,
-    `اللي لسه ما اتسجلوش: ${missing.join('، ')}`,
+    `اللي لسه ما اتسجلوش (${missing.length}): ${shown.join('، ')}${rest > 0 ? ` … و${rest} تانيين` : ''}`,
     'سجّلهم من الزراير تحت أو من اللوحة.',
   ].join('\n');
 }
@@ -124,7 +133,7 @@ export async function reminderRecipients(env) {
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const results = assertD1Read(await env.DB.prepare(
     `SELECT telegram_id FROM telegram_users
-      WHERE active = 1 AND (role = 'owner' OR (role = 'admin' AND can_edit = 1))`,
+      WHERE active = 1 AND (lower(trim(role)) = 'owner' OR (lower(trim(role)) = 'admin' AND can_edit = 1))`,
   ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {
@@ -254,20 +263,24 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // 06:56 منفذان).
   const text = reminderText(date, missingNames(fresh.participants, fresh.records[date]));
   const markup = reminderMarkup(env, date);
+  let retryAfter = null;
   for (const chatId of recipients) {
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);
       delivered += 1;
     } catch (err) {
-      failures.push({ chatId, error: String(err?.message ?? err) });
+      failures.push({ chatId, error: String(err?.message ?? err), ...(err?.retryAfter !== undefined ? { retryAfter: err.retryAfter } : {}) });
+      // 429 حظر على البوت كله لا مستلم واحد: الوقوف فورًا بدل تفاقمه
+      // بباقي المحاولات (تدريب 17:14 منفذ)، والمهلة تظهر في النتيجة.
+      if (err?.errorCode === 429) { retryAfter = err.retryAfter ?? null; break; }
     }
   }
 
   if (delivered === 0) {
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed };
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(retryAfter !== null ? { retryAfter } : {}) };
   }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(retryAfter !== null ? { retryAfter } : {}) };
 }

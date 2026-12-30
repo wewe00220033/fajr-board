@@ -180,9 +180,12 @@ function normalizeBoard(data) {
   // مميّز ثابت بالمعرّف عند التكرار فقط.
   // عدّاد كائن عادي يقرأ constructor/__proto__ من البروتوتايب فلا يصل
   // العدّ لاتنين أبدًا (مراجعة+تدريب 16:56 منفذان): Map صريح.
+  // اسم يختلف بـZWSP بس متطابق بصريًا (مراجعة 17:14 منفذة): مفتاح
+  // المقارنة يجرّد محارف العرض الصفرية.
+  const nameKey = (n) => n.replace(/[\u200B\u2060\uFEFF]/g, '');
   const nameCounts = new Map();
-  for (const p of participants) nameCounts.set(p.name, (nameCounts.get(p.name) ?? 0) + 1);
-  for (const p of participants) if (nameCounts.get(p.name) > 1) p.name = `${p.name} (#${p.id})`;
+  for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
+  for (const p of participants) if (nameCounts.get(nameKey(p.name)) > 1) p.name = `${p.name} (#${p.id})`;
 
   const records = {};
   if (data.records && typeof data.records === 'object') {
@@ -886,9 +889,11 @@ async function recordMany(entries) {
   // خروج المشرف أثناء حفظ متعدد قطع بقية التسجيلات 401 بعد جزء ناجح
   // (مراجعة 09:26): هوية العملية تُلتقط مرة واحدة قبل الحلقة.
   const token = apiAdminToken();
+  let savedCount = 0;
   try {
     for (const entry of entries) {
       await postRecord(entry.date, entry.participantId, entry.status, token);
+      savedCount += 1;
     }
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
     showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
@@ -902,9 +907,11 @@ async function recordMany(entries) {
       try { if (localStorage.getItem(ADMIN_KEY) === token) localStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
       try { if (sessionStorage.getItem(ADMIN_KEY) === token) sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
       if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
-      showMessage('الخادم رفض توكن المشرف (401) — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
+      showMessage('الخادم رفض توكن المشرف (401) — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.'
+        + (savedCount > 0 ? ` ملحوظة: ${savedCount} من ${entries.length} اتحفظوا قبل الرفض.` : ''), 'error'); // نجاح جزئي قبل 401 كان لا يُسمّى (مراجعة 17:14)
     } else if (err.status === 403) {
-      showMessage('الطلب اترفض (403) — ممكن حظر شبكة أو وسيط؛ توكن المشرف لسه محفوظ، جرّب تاني من شبكة تانية.', 'error');
+      showMessage('الطلب اترفض (403) — ممكن حظر شبكة أو وسيط؛ توكن المشرف لسه محفوظ، جرّب تاني من شبكة تانية.'
+        + (savedCount > 0 ? ` ملحوظة: ${savedCount} من ${entries.length} اتحفظوا قبل الرفض.` : ''), 'error');
     } else {
       genericError = err; // الحكم بعد الاسترداد: الرد قد ينقطع بعد كتابة الخادم
     }
