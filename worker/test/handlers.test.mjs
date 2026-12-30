@@ -2592,3 +2592,94 @@ test('حارس الخطة: نجاح adduser الكاذب وأمر شبه أمر 
   assert.equal(utf16.status, 415, 'ترميز غير UTF-8 ما اترفضش 415');
   assert.match((await utf16.json()).error, /غير مدعوم/, 'رفض الترميز لا يسمي السبب');
 });
+
+test('حارس الخطة: أمر caption وزر vis قديم وفشل كتابة vis وسلاسل ظاهرة لغير المالك', async () => {
+  // تدريب 08:56: أمر في وصف صورة ابتُلع في القائمة؛ مراجعة 08:56:
+  // مفتاح vis غير معروف صمت وفشل كتابته ما ظهرش؛ طفرة 08:56:
+  // && بدل || في showStreaks أخفت السلاسل عن غير المالك دائمًا.
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: '1' }] });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const cap = await handleUpdate({ message: { from: { id: 999 },
+    chat: { id: 999, type: 'private' }, caption: '/adduser 123456789 أحمد admin',
+    caption_entities: [{ type: 'bot_command', offset: 0, length: 8 }] } }, envBot, fetchFn);
+  assert.equal(cap.reason, 'caption-command', 'أمر caption ابتُلع في القائمة');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('ما بيتنفذش')),
+    'أمر caption بلا رد صريح');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
+    'أمر caption نفّذ إضافة مستخدم');
+  sent.length = 0;
+  const visOld = await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 },
+    data: 'vis:showTableX:1', message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    envBot, fetchFn);
+  assert.equal(visOld.reason, 'bad-setting');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('إعداد قديم')),
+    'زر vis بمفتاح غير معروف صمت');
+  // فشل كتابة vis يظهر صراحة
+  const failDb = { prepare: (sql) => {
+    const stmt = fake.DB.prepare(sql);
+    if (sql.startsWith('INSERT INTO settings')) {
+      return { bind(...a) { stmt.bind(...a); return this; },
+        run: async () => ({ success: false, meta: { changes: 0 } }) };
+    }
+    return stmt;
+  } };
+  sent.length = 0;
+  await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 },
+    data: 'vis:showTable:0', message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    { ...envBot, DB: failDb }, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتكتبش')),
+    'فشل كتابة vis ما ظهرش كخطأ');
+  // سلاسل مفعّلة الإظهار تظهر لغير المالك (777 admin)
+  sent.length = 0;
+  await handleUpdate({ callback_query: { id: 'cb', from: { id: 777 }, data: 'board',
+    message: { message_id: 7, chat: { id: 777, type: 'private' } } } }, envBot, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('السلسلة:')),
+    'سلاسل مفعّلة الإظهار مخفية عن غير المالك');
+});
+
+test('حارس الخطة: زر تأكيد الكل حاضر تحت حد callback_data وcharset بارامترات صارمة', async () => {
+  // تدريب 08:56: 15 غائبًا كسر حد 64 بايت فمات التأكيد؛ مراجعة 08:56:
+  // charset داخل قيمة بارامتر آخر رفض طلبًا سليمًا والتكرار عدّى.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  fake.records['2026-12-28'] = { 1: 'absent' };
+  for (let id = 10; id <= 23; id += 1) fake.records['2026-12-28'][id] = 'absent';
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const confirm = await press('all:2026-12-28');
+  assert.equal(confirm.reason, 'confirm-all');
+  const buttons = sent.flatMap((m) => m.reply_markup?.inline_keyboard?.flat() ?? []);
+  const forceBtn = buttons.find((b) => String(b.callback_data ?? '').includes(':force:'));
+  assert.ok(forceBtn, 'زر تأكيد الكل حاضر غائب');
+  assert.ok(new TextEncoder().encode(forceBtn.callback_data).length <= 64,
+    `callback_data فوق حد Telegram: ${forceBtn.callback_data}`);
+  const done = await press(forceBtn.callback_data);
+  assert.notEqual(done.reason, 'confirm-all', 'بصمة لقطة مطابقة ما نفّذتش');
+  assert.equal(fake.records['2026-12-28'][1], 'present', 'غائب مسمّى ما اتقلبش بالبصمة');
+  // charset: داخل قيمة مقتبسة أو باسم مختلف لا يرفض، والتكرار يرفض
+  const post = (ct) => worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': ct, authorization: 'Bearer adm-x' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: 'view-x', ADMIN_TOKEN: 'adm-x', DB: fakeDb().DB });
+  assert.equal((await post('application/json; note="charset=utf-16"')).status, 200,
+    'charset داخل قيمة بارامتر آخر رفض طلبًا سليمًا');
+  assert.equal((await post('application/json; x-charset=utf-16')).status, 200,
+    'x-charset رفض طلبًا سليمًا');
+  assert.equal((await post('application/json; charset=utf-8; charset=utf-16')).status, 415,
+    'charset مكرر متعارض عدّى وكتب');
+});

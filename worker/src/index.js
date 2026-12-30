@@ -148,7 +148,25 @@ async function handleRecord(request, env) {
   // ترميز معلن غير UTF-8 (UTF-16) كان يُقرأ UTF-8 فيُرفض JSON سليم
   // برسالة «مش JSON صالح» المضللة (تدريب 08:26 منفذ): عقد الترميز
   // صريح — 415 يسمي الترميز غير المدعوم، بلا كتابة.
-  const charset = (request.headers.get('content-type') ?? '').match(/charset\s*=\s*"?([^";\s]+)"?/i)?.[1];
+  // regex على الترويسة كلها كان يطابق charset داخل قيمة بارامتر آخر
+  // ويقبل تكرارًا متعارضًا (مراجعة 08:56 بتنفيذ): تحليل بارامترات
+  // باحترام الاقتباس، اسم charset بالضبط، والتكرار رفض قبل الكتابة.
+  const ctParams = [];
+  {
+    let cur = ''; let quoted = false;
+    for (const ch of (request.headers.get('content-type') ?? '')) {
+      if (ch === '"') quoted = !quoted;
+      if (ch === ';' && !quoted) { ctParams.push(cur); cur = ''; } else cur += ch;
+    }
+    ctParams.push(cur);
+  }
+  const charsets = ctParams.slice(1).map((p) => p.trim())
+    .filter((p) => /^charset\s*=/i.test(p))
+    .map((p) => p.replace(/^charset\s*=\s*/i, '').replace(/^"([^"]*)"$/, '$1').trim());
+  if (charsets.length > 1) {
+    return json(request, env, { error: 'بارامتر charset مكرر في Content-Type — ابعت ترميزًا واحدًا UTF-8.' }, 415);
+  }
+  const charset = charsets[0];
   if (charset && charset.toLowerCase() !== 'utf-8' && charset.toLowerCase() !== 'utf8') {
     return json(request, env, { error: `ترميز الجسم (${charset}) غير مدعوم — ابعت JSON بترميز UTF-8.` }, 415);
   }

@@ -373,6 +373,18 @@ async function boardText(env, user) {
   return lines.join('\n');
 }
 
+// بصمة لقطة الغائبين لزر تأكيد «الكل حاضر»: حمل المعرّفات نصيًا كان
+// يتجاوز حد callback_data (64 بايت) عند 15 غائبًا فيموت التأكيد برسالة
+// «جرّب تاني» الحتمية الفشل (تدريب 08:56 منفذ). البصمة ثابتة الطول
+// والمطابقة مساواة مجموعات عبر البصمة؛ الأزرار القديمة بالمعرّفات
+// لسه مقبولة في مسار القراءة.
+async function snapshotTag(ids) {
+  const data = new TextEncoder().encode([...ids].sort((a, b) => a - b).join('-'));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest)].slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function recordScreen(env, date) {
   const { participants, records } = await getBoardData(env);
   const lines = [`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'];
@@ -936,7 +948,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         const date = args[0];
         if (args.length > 3 || (args.length >= 2 && args[1] !== 'force')
-          || (args.length === 3 && !/^\d+(-\d+)*$/.test(args[2]))
+          || (args.length === 3 && !/^(\d+(-\d+)*|[0-9a-f]{16})$/.test(args[2]))
           || !isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
@@ -945,6 +957,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // (تدريب 02:26 منفذ): ملء الناقص غير قلب المسجل، والتأكيد
         // يسمّي مَن سيُقلب قبل أي كتابة.
         let snapshot = null;
+        let confirmedIds = [];
         {
           const { results: absentRows } = await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
@@ -953,26 +966,30 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
           // عن الغائبين الحاليين يعيد التأكيد بالأسماء الجديدة.
-          snapshot = args[2] ? args[2].split('-').map(Number) : null;
+          snapshot = args[2] && /^\d/.test(args[2]) && !/^[0-9a-f]{16}$/.test(args[2])
+            ? args[2].split('-').map(Number) : null;
           const currentIds = absentRows.map((r) => r.id);
+          const tagMatches = args[2] && /^[0-9a-f]{16}$/.test(args[2])
+            ? (await snapshotTag(currentIds)) === args[2] : false;
           // لقطة مكررة [2,2] كانت تطابق غائبين [2,3] فيُقلب غير المسمّى
           // (مراجعة 07:56 بتنفيذ): مساواة مجموعات بتفرد صريح.
-          const snapshotMatches = snapshot && snapshot.length === currentIds.length
+          if (tagMatches) confirmedIds = currentIds;
+          const snapshotMatches = tagMatches || (snapshot && snapshot.length === currentIds.length
             && new Set(snapshot).size === snapshot.length
-            && snapshot.every((id) => currentIds.includes(id));
+            && snapshot.every((id) => currentIds.includes(id)));
           if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
             await answerCallback('فيه غياب مسجل — أكّد الأول.');
             await reply(env, ctx,
               `⚠️ يوم ${date} فيه غياب مسجل: ${absentRows.map((r) => r.name).join('، ')}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
-                [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${currentIds.join('-')}`)],
+                [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
               ]), fetchFn);
             return { handled: true, reason: 'confirm-all' };
           }
         }
         const { recorded: count, skipped } = await recordAllPresent(
-          env, date, `telegram:${fromId}`, snapshot ?? []);
+          env, date, `telegram:${fromId}`, snapshot ?? confirmedIds);
         await answerCallback(skipped.length
           ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد: ${skipped.map((p) => p.name).join('، ')}`
           : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
@@ -993,6 +1010,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         } else if (action === 'vis') {
           const key = args[0];
           if (!VISIBILITY_ITEMS.some(([k]) => k === key)) {
+            // زر قديم بمفتاح أعيدت تسميته كان يصمت تمامًا (مراجعة 08:56
+            // بتنفيذ): شاشة حالية مع سبب صريح بدل لا شيء.
+            const screen0 = await visibilityScreen(env);
+            await reply(env, ctx, `⚠️ الزر ده لإعداد قديم ما عادش موجود، فما اتغيّرش حاجة.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-setting' };
           }
           // قيمة مستهدفة صريحة لا قلب أعمى: إعادة تسليم نفس التحديث
@@ -1003,14 +1024,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-setting' };
           }
-          await env.DB.prepare(
+          const visWrite = await env.DB.prepare(
             `INSERT INTO settings (key, value) VALUES (?, ?)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
           )
             .bind(key, args[1])
             .run();
           const screen = await visibilityScreen(env);
-          await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+          // success:false كان يعيد عرض الشاشة القديمة بلا أي إشارة فشل
+          // (مراجعة 08:56 بتنفيذ): الفشل يظهر بنفس وضوح النجاح.
+          await reply(env, ctx, visWrite?.success === false
+            ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
+            : screen.text, screen.replyMarkup, fetchFn);
         } else {
           const targetId = Number(args[0]);
           // قيمة مستهدفة صريحة لكل أزرار القلب لا vis وحدها: إعادة
@@ -1075,6 +1100,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         return { handled: true, reason: 'unknown-callback' };
       }
       return { handled: true, action };
+    }
+
+    // أمر في وصف صورة/ملف (caption) كان يُبتلع في القائمة العامة فيظن
+    // المالك إنه اتنفذ (تدريب 08:56 منفذ): رد صريح ولا تنفيذ — تنفيذ
+    // caption أخطر لأن صورة محوّلة قد تحمل أمرًا جاهزًا.
+    const caption = String(update.message?.caption ?? '').trim();
+    if (/^\//.test(caption)
+      || (update.message?.caption_entities ?? []).some((e) => e?.type === 'bot_command')) {
+      await sendMessage(env, chatId, 'الأمر المكتوب في وصف صورة أو ملف ما بيتنفذش هنا — ابعت الأمر كنص لوحده عشان يتنفذ.', mainMenu(env, user), fetchFn, threadId);
+      return { handled: true, reason: 'caption-command' };
     }
 
     // رسائل نصية / أوامر

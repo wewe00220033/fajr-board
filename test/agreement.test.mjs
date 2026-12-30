@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 244, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 247, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=44', 'app.js?v=44',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=45', 'app.js?v=45',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=44']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=45']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2259,7 +2259,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 566, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 569, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2280,7 +2280,7 @@ test('حارس الخطة: جسم اختبار فارغ وملف حالة إعا
   // طفرة 07:26 تسربت: تفريغ جسم اختبار عدّى 237/237 لأن الحد بيعدّ
   // إعلانات test بس. كل مقطع اختبار لازم فيه assert فعلي.
   const segments = allTestSources.split(/^test\(/m).slice(1);
-  assert.ok(segments.length >= 244, 'عدد مقاطع الاختبارات تحت الحد');
+  assert.ok(segments.length >= 247, 'عدد مقاطع الاختبارات تحت الحد');
   for (const seg of segments) {
     // assert لاحق في helper بعد الاختبار كان يقنّع جسمًا فارغًا لأن
     // المقطع يمتد للاختبار التالي (مراجعة 07:56 بمحاكاة): الفحص يقف
@@ -2347,4 +2347,45 @@ test('حارس الخطة: مرساة تجريبي ثابتة وreplaceState ل�
     'قراءة SW ليست من كاش النسخة الحالية بس');
   assert.doesNotMatch(serviceWorker, /caches\.match\(/,
     'SW يقرأ عبر كل كاشات الأصل');
+});
+
+test('حارس الخطة: نهاية الجدول بعد النهاردة وتجريبي قبل البذرة وحراس CSS/اقتباس/YAML', async () => {
+  // طفرة 08:56 تسربت: تجاهل period.after في نهاية الجدول عدّى أخضر
+  // وسطر المدى يدّعي العكس. النهاية الفعلية لازم تتبع الإعداد.
+  const rangeFn = appJs.match(/function tableRange\(\) \{[\s\S]*?\n\}/)?.[0];
+  const addDaysStub = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const rangeOf = (after) => vm.runInNewContext(`${rangeFn}; tableRange()`, {
+    state: { today: '2026-12-30', period: { after } },
+    knownStart: () => '2026-12-22', addDays: addDaysStub, recordDates: () => [],
+  });
+  assert.equal(rangeOf(7).end, '2027-01-06', 'نهاية الجدول تتجاهل أيام بعد النهاردة');
+  assert.equal(rangeOf(0).end, '2026-12-30', 'نهاية الجدول بصفر أيام بعد مش النهاردة');
+  // تدريب+مراجعة 08:56: تسجيل تجريبي قبل مرساة البذرة حُفظ وأُعلن
+  // نجاحه وهو خارج الجدول. الرفض قبل أي تطبيق متفائل.
+  assert.match(appJs, /state\.mode === 'demo' && state\.demoSeedDay && entries\.some\(\(e\) => e\.date < state\.demoSeedDay\)/,
+    'حارس تسجيل تجريبي قبل البذرة غائب');
+  // مراجعة 08:56: محدد حالة متعدد الأسطر أو تصريح لاحق داخل الكتلة
+  // تجاوز حارس الألوان السطري. تحليل كتل كاملة لا أسطر.
+  const allowedSel = new Set(['.badge-present', '.badge-absent', '.badge-missing',
+    '.badge-standing', '.badge-today', '.badge-upcoming', '.badge-provisional',
+    '.badge-complete', '.badge-before', 'html[data-theme="dark"] .badge-complete',
+    'td.cell-present', 'td.cell-absent', 'td.cell-missing', 'td.cell-upcoming', 'td.cell-before',
+    '.date-cell-btn:focus-visible', '.table-wrap:focus-visible']);
+  const cssNoComments = stylesCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const sel of m[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (!/\.(badge|cell)-/.test(sel)) continue;
+      assert.ok(allowedSel.has(sel), `محدد حالة غير معتمد (كتلة كاملة): ${sel}`);
+      for (const prop of ['background', 'color']) {
+        const decls = m[2].match(new RegExp(`(?:^|;)\\s*${prop}\\s*:`, 'g')) ?? [];
+        assert.ok(decls.length <= 1, `تصريح ${prop} مكرر داخل ${sel} يقلب اللون المتفق عليه`);
+      }
+    }
+  }
+  // مراجعة 08:56: سكربت باقتباس مفرد أفلت من جرد الأصول/defer.
+  assert.doesNotMatch(indexHtml, /(?:href|src)='|(?:href|src)=[^"'\s>]/,
+    'مرجع باقتباس مفرد أو بلا اقتباس يفلت من جرد الأصول');
+  // مراجعة 08:56: خطوة YAML بشرطة منفردة أفلتت من جرد الخطوات.
+  assert.doesNotMatch(pagesWorkflow, /^\s*-\s*$/m,
+    'خطوة YAML بصيغة شرطة منفردة تفلت من جرد الخطوات');
 });
