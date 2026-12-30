@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 343, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 345, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=73"><script src="app.js?v=73"></script>',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=74"><script src="app.js?v=74"></script>',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=73') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=74') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1341,8 +1341,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 799,
-    'worker/test/handlers.test.mjs': 601,
+    'test/agreement.test.mjs': 807,
+    'worker/test/handlers.test.mjs': 610,
     'worker/test/reminders.test.mjs': 128,
     'worker/test/streaks.test.mjs': 52,
   };
@@ -1462,7 +1462,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
 test('حارس الخطة: حقول جسم API وقيمة المهلة ومحتوى viewport وصلاحيات CI وحفظ التوكن', () => {
   // طفرات 17:26 تسربت: participant_id بدل participantId، مهلة 120000،
   // maximum-scale في viewport — الوجود كان محروسًا والقيمة لا.
-  assert.match(appJs, /body: JSON\.stringify\(\{ date, participantId: Number\(participantId\), status \}\)/,
+  assert.match(appJs, /body: JSON\.stringify\(\{ date, participantId: Number\(participantId\), status, \.\.\.\(expected !== undefined \? \{ expected \} : \{\}\) \}\)/,
     'حقول جسم POST /api/record انحرفت عن عقد الـworker');
   assert.match(workerIndex, /participantId/, 'الـworker لا يقرأ participantId');
   assert.match(appJs, /setTimeout\(\(\) => controller\.abort\(\), 12000\)/, 'مهلة جلب اللوحة اتغيرت بلا قرار');
@@ -1491,7 +1491,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=73"><script src="app.js?v=73"></script>',
+      text: async () => '<link href="styles.css?v=74"><script src="app.js?v=74"></script>',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1514,7 +1514,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=73', 'index.html', 'styles.css?v=73'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=74', 'index.html', 'styles.css?v=74'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1787,7 +1787,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=73']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=74']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2308,7 +2308,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 643, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 647, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2460,7 +2460,7 @@ test('حارس الخطة: قائمة وسوم el مثبّتة ومحددات ح
       `${name} يعد بمسح توكن المشرف عند إغلاق التبويب خلاف التنفيذ`);
   }
   // خروج المشرف أثناء حفظ متعدد: الهوية تُلتقط مرة قبل الحلقة.
-  assert.match(appJs, /const token = apiAdminToken\(\);[\s\S]{0,200}postRecord\(entry\.date, entry\.participantId, entry\.status, token\)/,
+  assert.match(appJs, /const token = apiAdminToken\(\);[\s\S]{0,400}postRecord\(entry\.date, entry\.participantId, entry\.status, token, entry\.expected\)/,
     'حفظ متعدد يقرأ التوكن عند كل طلب فيقطعه الخروج');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.equal(manifest.background_color, manifest.theme_color,
@@ -2820,7 +2820,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=73"><script src="app.js?v=73"></script>',
+      '<link href="styles.css?v=74"><script src="app.js?v=74"></script>',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3161,4 +3161,31 @@ test('حارس الخطة: حفظ تجريبي قبل التطبيق ونجاح 
   assert.match(appJs, /البداية مقصوصة عند أول يوم معروف/, 'شرح مدى الجدول يدّعي بداية غير المعروضة');
   assert.match(serviceWorker, /precache bundle version mismatch/, 'حزمة SW مختلطة النسخ تُخزّن أوفلاين');
   assert.doesNotMatch(botJs, /لأ'\} \/\/ دور خام/, 'تعليق تطوير داخل نص رسالة مستخدم');
+});
+
+test('حارس الخطة: هوية قانونية وسجلات غريبة مسقطة وCAS في الواجهة (00:56)', () => {
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    this.canon = normalizeBoard({ participants: [
+      { id: '01', name: 'سليم', sort: 1 }, { id: '+2', name: 'أحمد', sort: 2 },
+      { id: {}, name: 'شبح', sort: 3 }, { id: true, name: 'وهم', sort: 4 },
+      { id: '9007199254740993', name: 'مقرَّب', sort: 5 },
+    ], records: { '9999-12-31': { 777: 'present' }, '2026-12-30': { '01': 'present', 777: 'absent' } }, settings: {} });
+    try {
+      normalizeBoard({ participants: [{ id: '01', name: 'أ' }, { id: 1, name: 'ب' }], records: {}, settings: {} });
+      this.dup = 'no-throw';
+    } catch (e) { this.dup = 'threw'; }
+  `, sandbox);
+  assert.deepEqual([...sandbox.canon.participants.map((p) => p.id)], ['1', '2'], 'هوية غير قانونية عدّت');
+  assert.deepEqual(Object.keys(sandbox.canon.records), ['2026-12-30'], 'سجل غريب مدّد الجدول');
+  assert.equal(sandbox.canon.records['2026-12-30']['1'], 'present', 'مفتاح سجل مكافئ لم يُطبَّع');
+  assert.equal(sandbox.dup, 'threw', '01 و1 شخصان في العرض وشخص عند الكتابة');
+  assert.match(appJs, /entry\.expected = statusOn\(entry\.date, entry\.participantId\)/, 'الواجهة لا تلتقط الحالة المتوقعة');
+  assert.match(workerIndex, /ok === 'conflict'/, 'تعارض CAS بلا 409');
+  assert.match(schemaSql, /CHECK \(done IN \(0, 1\)\)/, 'done بلا CHECK');
 });

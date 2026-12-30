@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS reminder_log (
 CREATE TABLE IF NOT EXISTS processed_updates (
   update_id INTEGER PRIMARY KEY,
   seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
-  done      INTEGER NOT NULL DEFAULT 0  -- 1 = متمم وseen_at لحظة انتهاء احتفاظ 48 ساعة (مراجعة 17:56)
+  done      INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)) -- قيمة شاذة سمّمت الحجز للأبد (مراجعة 00:56)  -- 1 = متمم وseen_at لحظة انتهاء احتفاظ 48 ساعة (مراجعة 17:56)
 );
 
 -- ── البذرة ────────────────────────────────────────────────────────────────

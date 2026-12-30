@@ -160,10 +160,22 @@ function normalizeBoard(data) {
   if (!data || !Array.isArray(data.participants) || data.participants.length === 0) {
     throw new Error('الرد مش فيه مشاركين');
   }
+  // معرّفات بصيغ مكافئة (01 و1.0 و+2) كانت أشخاصًا منفصلين في العرض
+  // وشخصًا واحدًا عند الكتابة، وid كائن/بوليان صار نصًا وهميًا، ومعرّف
+  // فوق الآمن قُرّب لشخص آخر (مراجعة 00:56 منفذة): هوية قانونية واحدة.
+  const canonId = (raw) => {
+    if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+    const text = String(raw).trim();
+    if (/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text)) {
+      const n = Number(text);
+      return Number.isSafeInteger(n) && n > 0 ? String(n) : null;
+    }
+    return text || null;
+  };
   const participants = data.participants
-    .filter((p) => p && p.id !== undefined && !(Number.isFinite(Number(p.id)) && Number(p.id) <= 0) && p.name) // معرّف صفر زومبي لا يُسجَّل، ونصي التجريبي يبقى (تدريب 20:26)
+    .filter((p) => p && canonId(p.id) !== null && p.name)
     .map((p, i) => ({
-      id: String(p.id),
+      id: canonId(p.id),
       // اسم ببياض مزدوج/أخير ينهار بصريًا في HTML فيطابق جاره بلا مميّز
       // (تدريب 16:56 منفذ): التطبيع على الصيغة المعروضة نفسها.
       // سقف 64 grapheme واسم تنسيق-فقط = «بدون اسم» كالبوت (مراجعة
@@ -241,7 +253,11 @@ function normalizeBoard(data) {
     for (const [date, day] of Object.entries(data.records)) {
       if (!isValidKey(date) || !day || typeof day !== 'object') continue;
       const clean = Object.create(null); // pid __proto__ كان يسقط صامتًا (مراجعة 06:26)
-      for (const [pid, status] of Object.entries(day)) {
+      for (const [rawPid, status] of Object.entries(day)) {
+        const pid = canonId(rawPid);
+        // سجل لمعرّف غريب مدّد الجدول لنهاية الزمن وأخفى النهاردة
+        // (مراجعة 00:56 منفذة): السجلات لأعضاء اللوحة فقط.
+        if (!pid || !participants.some((p) => p.id === pid)) continue;
         // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
         const norm = typeof status === 'string' ? status.trim().toLowerCase() : '';
@@ -445,7 +461,7 @@ async function fetchBoardData() {
   }
 }
 
-async function postRecord(date, participantId, status, token = apiAdminToken()) {
+async function postRecord(date, participantId, status, token = apiAdminToken(), expected = undefined) {
   // طلب كتابة معلّق بلا مهلة كان يقفل busy للأبد والواجهة عارضة حاضر
   // متفائلًا كأنه تم (تدريب 02:26 منفذ): مهلة زي الجلب، ونتيجتها
   // «غير مؤكد» يحسمها استرداد اللوحة في recordMany.
@@ -460,7 +476,7 @@ async function postRecord(date, participantId, status, token = apiAdminToken()) 
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + token,
     },
-    body: JSON.stringify({ date, participantId: Number(participantId), status }),
+    body: JSON.stringify({ date, participantId: Number(participantId), status, ...(expected !== undefined ? { expected } : {}) }), // حالة متوقعة: تبويب قديم لا يدهس أحدث (تدريب 00:56)
     });
     if (!res.ok) {
       const err = new Error('الخادم رد بـ ' + res.status);
@@ -946,6 +962,7 @@ async function recordMany(entries) {
   }
 
   const snapshot = JSON.parse(JSON.stringify(state.records));
+  for (const entry of entries) entry.expected = statusOn(entry.date, entry.participantId);
   applyLocally(entries);
   renderAll();
 
@@ -972,7 +989,7 @@ async function recordMany(entries) {
   let savedCount = 0;
   try {
     for (const entry of entries) {
-      await postRecord(entry.date, entry.participantId, entry.status, token);
+      await postRecord(entry.date, entry.participantId, entry.status, token, entry.expected);
       savedCount += 1;
     }
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');

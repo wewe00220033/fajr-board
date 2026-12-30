@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, fitTelegramText, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus } from '../src/bot.js';
+import { displayLabels, fitTelegramText, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, sendMessage } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -44,10 +44,10 @@ test('حارس الخطة: غياب status خطأ مش مسح، وردود API �
 
 // DB وهمية بتلقط الكتابات: شكل الرد وسلوك المعالج بيتثبتوا فعليًا،
 // مش نصوص الزر والمسار بس (طفرتا M2/M3 عدّتا 33/33 قبل كده).
-function fakeDb({ settingsRows = [] } = {}) {
+function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
   const writes = [];
   const records = {};
-  const processed = new Map(); // id -> done (جارٍ 0 / تم 1)
+  const processed = new Map(processedRows); // id -> done (جارٍ 0 / تم 1)
   const prepare = (sql) => ({
     bind(...args) {
       this.args = args;
@@ -155,7 +155,11 @@ function fakeDb({ settingsRows = [] } = {}) {
         return { success: true, meta: { changes: 1 } };
       }
       if (sql.includes('AND seen_at')) {
-        // استرداد حجز قديم غير مكتمل: الـfake حجزاته طازجة فلا حذف
+        // قيمة done شاذة تُسترد فورًا لو الشرط في SQL (مراجعة 00:56)
+        if (sql.includes('done NOT IN (0, 1)') && ![0, 1].includes(processed.get(this.args[0]))) {
+          processed.delete(this.args[0]);
+          return { success: true, meta: { changes: 1 } };
+        }
         return { success: true, meta: { changes: 0 } };
       }
       if (sql.startsWith('DELETE FROM processed_updates WHERE update_id')) {
@@ -167,6 +171,15 @@ function fakeDb({ settingsRows = [] } = {}) {
         // الـfake بيحترم DO NOTHING لو موجودة: تغيير يوم مسجل لازم
         // يعدّي فعليًا مش يتجاهل بصمت (طفرة 03:56)
         const exists = records[date]?.[pid] !== undefined;
+        // CAS الحالة المتوقعة في SQL (تدريب 00:56): الـfake يطبّقه فعليًا
+        if (sql.includes('NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ?)')) {
+          if (exists) return { success: true, meta: { changes: 0 } };
+        } else if (sql.includes('EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ?')) {
+          const expected = this.args.at(-1);
+          if (!exists || String(records[date][pid]).trim().toLowerCase() !== expected) {
+            return { success: true, meta: { changes: 0 } };
+          }
+        }
         // الـfake بيحترم شرط الحفاظ على الغياب في SQL نفسه (مراجعة 13:26)
         if (exists && ['absent','غائب','#','✗','✕'].includes(String(records[date][pid]).trim().toLowerCase()) && sql.includes("NOT IN ('absent'")) {
           return { success: true, meta: { changes: 0 } };
@@ -4444,4 +4457,41 @@ test('حارس الخطة: قص ذيل الشاشة لا يقطع إيموجي �
   const out = fitTelegramText(['رأس'], [], tail);
   assert.ok(out.isWellFormed(), 'نص الشاشة غير صالح الترميز بعد القص');
   assert.ok(out.length <= 4096, 'نص الشاشة تجاوز حد Telegram');
+});
+
+test('حارس الخطة: CAS ويب وعقد مغلق وموضوع مغلق وحجز مسموم (00:56)', async () => {
+  const fake = fakeDb();
+  const envX = { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB };
+  const post = (url, body) => worker.fetch(new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: JSON.stringify(body),
+  }), envX);
+  const day = new Date().toISOString().slice(0, 10);
+  assert.equal((await post('https://x.test/api/record', { date: day, participantId: 1, status: 'absent', expected: null })).status, 200);
+  const stale = await post('https://x.test/api/record', { date: day, participantId: 1, status: 'present', expected: null });
+  assert.equal(stale.status, 409, 'تبويب قديم دهس غيابًا مسجلًا');
+  assert.equal(fake.records[day][1], 'absent', 'التعارض كتب رغم 409');
+  assert.equal((await post('https://x.test/api/record', { date: day, participantId: 1, status: 'present', expected: 'absent', admin: true })).status, 400, 'مفتاح مجهول ابتُلع');
+  assert.equal((await post('https://x.test/api/record?view=x', { date: day, participantId: 1, status: 'present', expected: 'absent' })).status, 400, 'query ابتُلعت');
+  assert.equal(fake.records[day][1], 'absent', 'رفض العقد كتب');
+  // موضوع مغلق: إعادة إرسال بلا thread
+  const bodies = [];
+  let calls = 0;
+  const fetchFn = async (url, init) => {
+    bodies.push(JSON.parse(init.body)); calls += 1;
+    return new Response(JSON.stringify(calls === 1
+      ? { ok: false, error_code: 400, description: 'Bad Request: TOPIC_CLOSED' }
+      : { ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  await sendMessage({ BOT_TOKEN: 'x' }, 999, 'سلام', null, fetchFn, 7);
+  assert.equal(bodies.length, 2, 'موضوع مغلق لم يُعد الإرسال');
+  assert.ok(!('message_thread_id' in bodies[1]), 'إعادة الإرسال حملت thread الميت');
+  // حجز done شاذ يُسترد وينفذ
+  const fake3 = fakeDb({ processedRows: [[4242, 2]] });
+  const res = await handleUpdate(
+    { update_id: 4242, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake3.DB },
+    async () => new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }));
+  assert.notEqual(res.reason, 'in-progress', 'حجز done=2 سمّم التحديث للأبد');
 });

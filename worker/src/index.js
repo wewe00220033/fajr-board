@@ -140,7 +140,7 @@ async function handleBoard(request, env, url) {
   });
 }
 
-async function handleRecord(request, env) {
+async function handleRecord(request, env, url) {
   // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
   // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
   if (envSecret(env.ADMIN_TOKEN) && envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))) {
@@ -193,7 +193,14 @@ async function handleRecord(request, env) {
     return json(request, env, { error: 'جسم الطلب مش JSON صالح.' }, 400);
   }
 
-  const { date, participantId } = body ?? {};
+  // مفاتيح مجهولة/query كانت تُبتلع فحقل CAS متوهَّم لا يحمي وتوكن في
+  // URL يسافر للوجات (مراجعة 00:56 منفذة): عقد مغلق قبل أي كتابة.
+  if (url?.search) return json(request, env, { error: 'مسار التسجيل لا يقبل query.' }, 400);
+  if (!body || typeof body !== 'object' || Array.isArray(body)
+    || Object.keys(body).some((k) => !['date', 'participantId', 'status', 'expected'].includes(k))) {
+    return json(request, env, { error: 'جسم التسجيل فيه مفاتيح غير معروفة.' }, 400);
+  }
+  const { date, participantId } = body;
   if (!isValidDateString(date)) {
     return json(request, env, { error: 'التاريخ لازم يكون YYYY-MM-DD صالح.' }, 400);
   }
@@ -224,12 +231,23 @@ async function handleRecord(request, env) {
     }
   }
 
+  let expected = undefined;
+  if ('expected' in body) {
+    if (body.expected !== null && body.expected !== 'present' && body.expected !== 'absent') {
+      return json(request, env, { error: "expected لازم تكون 'present' أو 'absent' أو null." }, 400);
+    }
+    expected = body.expected;
+  }
   const ok = await recordStatus(env, {
     date,
     participantId,
     status,
     updatedBy: 'web-admin',
+    expected,
   });
+  if (ok === 'conflict') {
+    return json(request, env, { error: 'الحالة اتغيرت من سطح تاني — حدّث اللوحة قبل التسجيل.' }, 409);
+  }
   if (ok === 'write-failed') {
     return json(request, env, { error: 'الكتابة فشلت في قاعدة البيانات — جرّب تاني.' }, 503);
   }
@@ -293,7 +311,7 @@ export default {
         return await handleBoard(request, env, url);
       }
       if (request.method === 'POST' && url.pathname === '/api/record') {
-        return await handleRecord(request, env);
+        return await handleRecord(request, env, url);
       }
       if (request.method === 'POST' && url.pathname === '/telegram/webhook') {
         return await handleWebhook(request, env);

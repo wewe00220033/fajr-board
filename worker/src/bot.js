@@ -167,7 +167,7 @@ export async function getBoardData(env) {
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
  * يرجع false لو المشارك مش موجود/غير نشط.
  */
-export async function recordStatus(env, { date, participantId, status, updatedBy, preserveAbsent = false, authTelegramId = null }) {
+export async function recordStatus(env, { date, participantId, status, updatedBy, preserveAbsent = false, authTelegramId = null, expected = undefined }) {
   // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
   if (!isValidDateString(date)) return false; // تاريخ بلاحقة كان يتكتب من أي باب مستقبلي (مراجعة 19:54)
@@ -193,23 +193,30 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     ? ` AND EXISTS (SELECT 1 FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner'))`
     : '';
   const authBind = authTelegramId ? [authTelegramId] : [];
+  // CAS للحالة المتوقعة داخل SQL الكتابة: تبويب قديم كان يدهس غيابًا
+  // سجّله البوت بلا تعارض (تدريب 00:56 منفذ). undefined = باب قديم.
+  const expectedClause = expected === undefined ? ''
+    : expected === null
+      ? ' AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ?)'
+      : ` AND EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND lower(trim(status, ${SQL_WS})) = ?)`;
+  const expectedBind = expected === undefined ? [] : expected === null ? [date, participantId] : [date, participantId, expected];
   let result;
   if (status === null) {
     result = await env.DB.prepare(`DELETE FROM records WHERE date = ? AND participant_id = ?
-        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}`)
-      .bind(date, participantId, participantId, ...authBind)
+        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}${expectedClause}`)
+      .bind(date, participantId, participantId, ...authBind, ...expectedBind)
       .run();
   } else {
     result = await env.DB.prepare(
       `INSERT INTO records (date, participant_id, status, updated_by, updated_at)
        SELECT ?, ?, ?, ?, datetime('now')
-        WHERE EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}
+        WHERE EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}${expectedClause}
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
          updated_at = excluded.updated_at${preserveAbsent ? ` WHERE lower(trim(records.status, ${SQL_WS})) NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
     )
-      .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind)
+      .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
   }
   // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
@@ -228,6 +235,13 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
       `SELECT telegram_id FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner')`,
     ).bind(authTelegramId).first();
     if (!auth) return 'auth-revoked';
+  }
+  if (expected !== undefined && result?.meta && result.meta.changes === 0) {
+    const cur = await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
+      .bind(date, participantId).first();
+    const curNorm = cur ? normalizeStatus(cur.status) : null;
+    if (curNorm !== expected) return 'conflict';
+    if (status !== null) return false;
   }
   if (preserveAbsent && result?.meta && result.meta.changes === 0) return 'skipped-absent';
   // صفر تغييرات بلا preserveAbsent: تعطيل بين الفحص والكتابة (مراجعة
@@ -362,7 +376,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     // موضوع اتحذف قبل الرد: التأكيد ورسالة الخطأ ماتا معًا في نفس
     // العنوان الميت فتم منح admin بلا أي إبلاغ (تدريب 20:26 منفذ).
     // إعادة إرسال واحدة بلا message_thread_id لأخطاء العنوانة فقط.
-    if (!Number.isInteger(threadId) || !/message thread not found/i.test(String(e?.message ?? ''))) throw e;
+    if (!Number.isInteger(threadId) || !/(message thread not found|TOPIC_CLOSED|TOPIC_DELETED)/i.test(String(e?.message ?? ''))) throw e;
     return tg(env, 'sendMessage', {
       chat_id: chatId,
       text,
@@ -1198,7 +1212,7 @@ async function claimUpdate(env, updateId) {
   // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). حجز أقدم من
   // 5 دقائق بلا ختم إتمام (seen_at مستقبلي عند الإتمام) يُسترد.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE update_id = ? AND seen_at < datetime('now', '-5 minutes') AND seen_at > datetime('now', '-2 days')",
+    "DELETE FROM processed_updates WHERE update_id = ? AND (done NOT IN (0, 1) OR (seen_at < datetime('now', '-5 minutes') AND seen_at > datetime('now', '-2 days')))",
   ).bind(updateId).run().catch(() => {});
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
