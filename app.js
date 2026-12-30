@@ -234,6 +234,9 @@ function loadDemoData() {
       const parsed = JSON.parse(raw);
       const board = normalizeBoard(parsed); // بيتأكد إن الشكل سليم
       board.serverDate = todayLocalKey();   // النهاردة بيتحرك بالتاريخ دايمًا
+      // ساعة جهاز متقدمة وقت الزرع ثم اتصححت: مرساة مستقبلية قفلت
+      // التجريبي وادّعت الاكتمال (تدريب 10:26 منفذ). بذرة فاسدة تُزرع من جديد.
+      if (board.seedDay && board.seedDay > board.serverDate) throw new Error('future seed');
       return board;
     }
   } catch (e) { /* بيانات بايظة أو localStorage مقفول: نزرع من جديد */ }

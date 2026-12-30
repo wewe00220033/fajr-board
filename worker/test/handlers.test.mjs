@@ -2824,3 +2824,29 @@ test('حارس الخطة: فشل كتابة API يرجع 503 وخانة صبا�
   const missed = await runReminders({ DB: fake.DB }, new Date('2026-12-30T10:00:00Z'));
   assert.equal(missed.reason, 'missed-morning', `خانة صباح فائتة اتصنّفت ${missed.reason}`);
 });
+
+test('حارس الخطة: فوات ممتد ومسائي أحمر ومرادفات الدور توضيح بلا كتابة', async () => {
+  // تدريب 10:26 منفذ: بلاغ الفوات ساعة واحدة والمساء صامت، ومرادفات
+  // الدور (owner/مسؤول/مدير) اتبتلعت في الاسم ومنحت viewer.
+  const { runReminders } = await import('../src/reminders.js');
+  const fake = fakeDb();
+  const late = await runReminders({ DB: fake.DB }, new Date('2026-12-30T11:00:00Z'));
+  assert.equal(late.reason, 'missed-morning', 'عطل لحد 13:00 قاهرة اتصنف أخضر');
+  const evening = await runReminders({ DB: fake.DB }, new Date('2026-12-30T22:00:00Z'));
+  assert.equal(evening.reason, 'missed-evening', 'فوات مساء أمس اتصنف أخضر');
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const [i, word] of ['owner', 'administrator', 'مسؤول', 'مدير', 'editor'].entries()) {
+    const before = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length;
+    await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: `/adduser ${555900 + i} أحمد ${word}` } }, envBot, fetchFn);
+    assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length,
+      before, `مرادف دور ${word} اتكتب بدل التوضيح`);
+  }
+});

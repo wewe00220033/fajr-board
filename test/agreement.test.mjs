@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 254, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 256, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -582,13 +582,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 573, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
-  assert.ok(Math.max(...ids) >= 573, 'أعلى رقم مهمة نقص عن 573: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 578, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
+  assert.ok(Math.max(...ids) >= 578, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 360, `قواعد مرآة الحارس نقصت: ${rules.length} < 360`);
+  assert.ok(rules.length >= 365, `قواعد مرآة الحارس نقصت: ${rules.length} < 365`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=47', 'app.js?v=47',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=48', 'app.js?v=48',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=47']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=48']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2263,7 +2263,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 573, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 578, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2433,4 +2433,31 @@ test('حارس الخطة: صيغ ملفات الأسرار المحلية مس�
   const fn = appJs.slice(appJs.indexOf('async function fetchBoardData'));
   assert.ok(fn.indexOf('try {') < fn.indexOf('encodeURIComponent(state.viewToken)'),
     'ترميز viewToken بره try فيرمي قبل بديل المشرف');
+});
+
+test('حارس الخطة: أسباب فشل scheduled مثبّتة وبذرة مستقبلية وحراس CSS/DOM أوسع', () => {
+  // طفرة 10:26 تسربت: حذف no-participants من شرط رمي scheduled عدّى
+  // لأن الاختبار ثبّت failures بس. قائمة الأسباب كاملة مثبّتة.
+  const sched = workerIndex.slice(workerIndex.indexOf('async scheduled'));
+  for (const reason of ['no-delivery', 'no-participants', 'missed-morning', 'missed-evening']) {
+    assert.match(sched, new RegExp(`result\\.reason === '${reason}'`),
+      `سبب فشل ${reason} سقط من scheduled`);
+  }
+  assert.match(sched, /result\.releaseFailed/, 'releaseFailed سقط من scheduled');
+  // تدريب 10:26: بذرة تجريبي مستقبلية بعد تصحيح ساعة الجهاز.
+  assert.match(appJs, /board\.seedDay > board\.serverDate/,
+    'بذرة مستقبلية لا تُرفض عند التحميل');
+  // مراجعة 10:26: background-color/opacity داخل كتلة حالة، وcreateElement
+  // بره el و<style>/style= إضافية كانت بره الجرد.
+  const cssNoComments = stylesCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/\.(badge|cell)-/.test(m[1])) continue;
+    assert.doesNotMatch(m[2], /(?:^|;)\s*(?:background-color|background-image|opacity|filter|visibility)\s*:/,
+      `تجاوز لون/ظهور داخل كتلة حالة: ${m[1].trim()}`);
+  }
+  assert.equal((appJs.match(/createElement/g) ?? []).length, 1,
+    'createElement بره el() يفلت من قائمة الوسوم');
+  assert.doesNotMatch(indexHtml, /<style[\s>]/, 'وسم style في index.html بره حارس الألوان');
+  assert.equal((indexHtml.match(/\sstyle="/g) ?? []).length, 1,
+    'style attribute إضافية في index.html بره الجرد');
 });

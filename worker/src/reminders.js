@@ -166,13 +166,30 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   if (!slot) {
     // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر
     // (تدريب 09:56 منفذ): أول ساعة بعد النافذة بلاغ أحمر مرة واحدة.
-    const missedMorning = !complete && hour === REMINDER_WINDOWS.morning.endHour + 1
-      && !sentSlots.includes('morning');
+    // بلاغ الفوات نفسه كان له نافذة ساعة واحدة والمساء بلا بلاغ
+    // (تدريب 10:26 منفذ): عطل 9-13 أو مسائي كامل رجع not-due أخضر.
+    // التصنيف حالة ممتدة لحد النافذة التالية، ومساء أمس يُفحص قبل
+    // صباح النهاردة ما دام اليوم لسه ناقصًا وخانته ما اتبعتتش.
+    const missedMorning = !complete && hour > REMINDER_WINDOWS.morning.endHour
+      && hour < REMINDER_WINDOWS.evening.startHour && !sentSlots.includes('morning');
+    let missedEvening = false;
+    if (hour < REMINDER_WINDOWS.morning.startHour) {
+      const y = new Date(`${date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
+      const yesterday = y.toISOString().slice(0, 10);
+      if (yesterday >= INITIATIVE_START
+        && !dayCompleteness(participants, records[yesterday]).complete) {
+        const { results: yRows } = await env.DB.prepare(
+          'SELECT slot FROM reminder_log WHERE date = ?',
+        ).bind(yesterday).all();
+        missedEvening = !yRows.some((r) => r.slot === 'evening');
+      }
+    }
     return {
       sent: false,
       date,
       hour,
-      reason: complete ? 'complete' : missedMorning ? 'missed-morning' : 'not-due',
+      reason: complete && !missedEvening ? 'complete'
+        : missedMorning ? 'missed-morning' : missedEvening ? 'missed-evening' : 'not-due',
       times: reminderTimesForDate(date),
     };
   }
