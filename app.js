@@ -836,7 +836,10 @@ async function recordMany(entries) {
     if (err.status === 401) {
       // 401 وحده دليل رفض التوكن؛ 403 قد يكون حظر شبكة/WAF فلا نمسح
       // توكنًا قد يكون سليمًا (تدريب 12:26).
-      try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      // مسح مشروط بالمقارنة: دخول جديد بتوكن صحيح في تبويب آخر أثناء
+      // الطلب كان يُمسح برد 401 على التوكن القديم (مراجعة 13:26 منفذة).
+      try { if (localStorage.getItem(ADMIN_KEY) === token) localStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      try { if (sessionStorage.getItem(ADMIN_KEY) === token) sessionStorage.removeItem(ADMIN_KEY); } catch (e) { /* تجاهل */ }
       if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
       showMessage('الخادم رفض توكن المشرف (401) — خرجنا من وضع المشرف، ادخل بالتوكن الصح وحاول تاني.', 'error');
     } else if (err.status === 403) {

@@ -131,6 +131,11 @@ test('dayCompleteness: الكامل لازم حاضر/غائب للكل', () => 
     complete: false,
     missingIds: [2, 3],
   });
+  // ناقص واحد بالضبط: طفرة <=1 وقعت من طبقة التذكير لا من هنا (13:26)
+  assert.deepEqual(dayCompleteness(participants, { 1: 'present', 2: 'absent' }), {
+    complete: false,
+    missingIds: [3],
+  });
   assert.deepEqual(dayCompleteness(participants, undefined), {
     complete: false,
     missingIds: [1, 2, 3],

@@ -18,3 +18,10 @@ test-results/
 config.*.js
 !config.example.js
 .envrc
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.#*

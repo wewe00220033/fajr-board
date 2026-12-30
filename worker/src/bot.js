@@ -116,7 +116,7 @@ export async function getBoardData(env) {
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
  * يرجع false لو المشارك مش موجود/غير نشط.
  */
-export async function recordStatus(env, { date, participantId, status, updatedBy }) {
+export async function recordStatus(env, { date, participantId, status, updatedBy, preserveAbsent = false }) {
   // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
   if (!isValidDateString(date)) return false; // تاريخ بلاحقة كان يتكتب من أي باب مستقبلي (مراجعة 19:54)
@@ -145,7 +145,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at${preserveAbsent ? " WHERE records.status <> 'absent'" : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null)
       .run();
@@ -154,6 +154,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // وفشل الكتابة كان يُصنّف «المشارك مش موجود» (مراجعة 09:56 منفذة):
   // نتيجة مميزة، والمستهلكون يقارنون === true لا الحقيقة العامة.
   if (result?.success === false) return 'write-failed';
+  // كتابة مشروطة لم تُنفذ لأن غيابًا وصل بعد فحص التأكيد (مراجعة 13:26
+  // TOCTOU منفذة): نتيجة مميزة «اتخطى» لا فشل ولا قلب صامت.
+  if (preserveAbsent && result?.meta && result.meta.changes === 0) return 'skipped-absent';
   if (status !== null && result?.meta && result.meta.changes === 0) return 'write-failed';
   return true;
 }
@@ -177,8 +180,12 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     if (existing?.status === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; }
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
-    const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy });
-    if (outcome === true) recorded += 1; else failed.push({ ...p, reason: outcome }); // معطّل أثناء الحلقة شُخّص فشل كتابة (مراجعة 12:56)
+    // الشرط داخل SQL نفسه: غياب يصل بين إعادة الفحص والكتابة لا يُقلب
+    // إلا لو صاحبه في لقطة التأكيد (مراجعة 13:26 TOCTOU منفذة).
+    const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy, preserveAbsent: !flip.has(p.id) });
+    if (outcome === true) recorded += 1;
+    else if (outcome === 'skipped-absent') skipped.push(p);
+    else failed.push({ ...p, reason: outcome }); // معطّل أثناء الحلقة شُخّص فشل كتابة (مراجعة 12:56)
   }
   return { recorded, skipped, failed, total: results.length };
 }
@@ -240,6 +247,9 @@ export function allowedOrigin(env) {
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/' && url.pathname !== '') return null;
+    // نقطة أخيرة في المضيف (example.com.) قيمة لصق معقولة كانت تكسر
+    // مطابقة Origin المتصفح صامتًا وزر اللوحة يخفي الكسر (مراجعة 13:26).
+    if (url.hostname.endsWith('.')) url.hostname = url.hostname.slice(0, -1);
     return url.origin;
   } catch { return null; }
 }
@@ -251,6 +261,7 @@ export function safeBoardUrl(env) {
     if (url.protocol !== 'https:') return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/fajr-board/' && url.pathname !== '/fajr-board') return null;
+    if (url.hostname.endsWith('.')) url.hostname = url.hostname.slice(0, -1);
     const allowed = allowedOrigin(env);
     if (!allowed || url.origin !== allowed) return null;
     url.pathname = '/fajr-board/';
@@ -560,6 +571,13 @@ async function parseAddUser(env, text) {
   // admin إلى viewer وتلوّث الاسم (تدريب 22:56): تطبيع النص كله.
   let body = text.replace(/^\/adduser(@\w+)?\s*/i, '')
     .replace(/[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, '').trim(); // ZWNJ/ZWJ محارف تركيب مشروعة في الاسم لا تُحذف صامتًا (تدريب 03:56)
+  // معرّف منسوخ بأرقام كاملة العرض/رياضية/محاطة/مفتاحية كان يفشل برسالة
+  // عامة أو مضللة (تدريب 13:26 منفذ): تطبيع التوكن الأول فقط لو صار
+  // أرقامًا صرفة بعد فك المفتاحية وNFKC، وبقية الحراس كما هي.
+  body = body.replace(/^\S+/, (tok) => {
+    const flat = tok.replace(/([0-9#*])\uFE0F?\u20E3/g, '$1').normalize('NFKC');
+    return /^[+0-9\u0660-\u0669\u06F0-\u06F9]+$/.test(flat) ? flat : tok;
+  });
   // محارف تنسيق بره مجموعة التطبيع (ALM/واصلة ناعمة/علامة تباين) ملاصقة
   // لكلمة دور كانت تُسقط admin إلى viewer وتلوث الاسم (مراجعة 23:26):
   // توضيح ولا كتابة، أأمن من تطبيع صامت قد يمس اسمًا مشروعًا.
@@ -710,7 +728,7 @@ async function claimUpdate(env, updateId) {
   // إعادة تسليم Telegram البالغة 24 ساعة بهامش، لا بأضعاف).
   await env.DB.prepare(
     "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-2 days')",
-  ).run().catch(() => {});
+  ).run().catch((err) => console.error('bot claim cleanup failed:', err)); // فشل تنظيف صامت يراكم صفوفًا تبتلع معرّفًا معاد تدويره (مراجعة 13:26)
   // حجز بلا إتمام: موت التنفيذ بعد الحجز وقبل الأثر كان يبتلع الأمر
   // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). حجز أقدم من
   // 5 دقائق بلا ختم إتمام (seen_at مستقبلي عند الإتمام) يُسترد.
@@ -727,9 +745,19 @@ async function claimUpdate(env, updateId) {
 }
 
 async function releaseUpdateClaim(env, updateId) {
-  if (!Number.isInteger(updateId)) return;
-  await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
-    .bind(updateId).run().catch(() => {});
+  if (!Number.isInteger(updateId)) return false;
+  // فشل فك الحجز كان يحوّل إعادة التسليم لـ«مكرر» والأمر يضيع (مراجعة
+  // 13:26 منفذة): محاولة ثانية وإعلان الفشل في اللوج والنتيجة.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
+        .bind(updateId).run();
+      return true;
+    } catch (err) {
+      if (attempt === 1) console.error('bot claim release failed:', err);
+    }
+  }
+  return false;
 }
 
 /**
@@ -748,15 +776,32 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // إعادة تسليم متزامنة كانت تختم حجزًا لسه جارٍ كأنه تم، فلو مات
   // المنفذ الأول ضاع الأمر نهائيًا (مراجعة 11:26 منفذة): المكرر لا يختم.
   if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && Number.isInteger(update?.update_id)) {
-    await env.DB.prepare(
-      "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
-    ).bind(update.update_id).run()
-      .catch((err) => console.error('bot claim stamp failed:', err));
+    // فشل الختم كان يُبتلع فيُعاد تنفيذ أمر متمم بعد الاسترداد (مراجعة
+    // 13:26 منفذة): محاولة ثانية وعلم صريح في النتيجة عند الفشل النهائي.
+    let stamped = false;
+    for (let attempt = 0; attempt < 2 && !stamped; attempt += 1) {
+      try {
+        await env.DB.prepare(
+          "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
+        ).bind(update.update_id).run();
+        stamped = true;
+      } catch (err) {
+        if (attempt === 1) console.error('bot claim stamp failed:', err);
+      }
+    }
+    if (!stamped) result.stampFailed = true;
   }
   return result;
 }
 
 async function handleUpdateInner(update, env, fetchFn = fetch) {
+  // رسائل Business/Secretary تصل بأنواع تحديث أخرى وكانت تُبتلع بسبب
+  // عام no-sender (تدريب 13:26 منفذ): لا تنفيذ أبدًا منها (هوية from
+  // عميل والمحادثة محادثة المالك) وسبب مميز يظهر في السجل.
+  if (update?.business_message || update?.edited_business_message
+    || update?.deleted_business_messages || update?.business_connection) {
+    return { handled: false, reason: 'business-update-ignored' };
+  }
   // تعديل رسالة أمر كان يُبتلع بصمت + 200 فيظن المالك أن تصحيحه اتنفذ
   // (تدريب 23:56): رد صريح للمستخدم المسجل في محادثة خاصة، ولا تنفيذ.
   if (update?.edited_message) {

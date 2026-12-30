@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 268, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 271, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -902,8 +902,11 @@ test('حارس الخطة: رفض 401 عند التسجيل يمسح توكن ا
     '403 رجع يمسح توكن المشرف');
   assert.match(rec, /else if \(err\.status === 403\)/,
     'فرع 403 المحايد غائب');
-  assert.match(rec, /localStorage\.removeItem\(ADMIN_KEY\); sessionStorage\.removeItem\(ADMIN_KEY\)/,
-    'رفض التوكن ما بيمسحوش من المخزنين');
+  // مراجعة 13:26: مسح غير مشروط مسح توكنًا أحدث من تبويب آخر
+  assert.match(rec, /if \(localStorage\.getItem\(ADMIN_KEY\) === token\) localStorage\.removeItem\(ADMIN_KEY\)/,
+    'مسح 401 غير مشروط بالتوكن الملتقط في localStorage');
+  assert.match(rec, /if \(sessionStorage\.getItem\(ADMIN_KEY\) === token\) sessionStorage\.removeItem\(ADMIN_KEY\)/,
+    'مسح 401 غير مشروط بالتوكن الملتقط في sessionStorage');
 });
 
 
@@ -1485,7 +1488,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=53', 'app.js?v=53'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=54', 'app.js?v=54'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1752,7 +1755,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=53']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=54']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2273,7 +2276,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 600, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 604, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2581,4 +2584,25 @@ test('حارس الخطة: serverDate أحادي و403 لا يُشخَّص تو�
     'cache.put بلا catch في مسار ما');
   assert.match(appJs, /state\.demoUnsaved = !demoSaved/, 'علم تجريبي غير محفوظ غائب');
   assert.match(appJs, /if \(state\.demoUnsaved\) \{[\s\S]{0,300}saveDemoData\(\)/, 'تحديث التجريبي يدهس غير المحفوظ');
+});
+
+test('حارس الخطة: آثار نظام التشغيل والمحرر مستثناة وممنوعة في الشجرة', () => {
+  // تدريب 13:26 منفذ: .DS_Store/Thumbs.db/swap دخلت staging بـgit add -A
+  // والاختبارات خضراء؛ الاستثناء وحده لا يمسك إضافة قسرية.
+  const ignore = read('.gitignore');
+  for (const pattern of ['.DS_Store', 'Thumbs.db', 'Desktop.ini', '*.swp', '*.swo', '*~', '.#*']) {
+    assert.ok(ignore.split('\n').includes(pattern), `نمط استثناء غائب: ${pattern}`);
+  }
+  const bad = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir ? new URL(`${dir}/`, root) : root, { withFileTypes: true })) {
+      if (['.git', 'node_modules', '_site', '.wrangler'].includes(e.name)) continue;
+      const path = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path);
+      else if (['.DS_Store', 'Thumbs.db', 'Desktop.ini'].includes(e.name)
+        || /\.(swp|swo)$/.test(e.name) || e.name.endsWith('~') || e.name.startsWith('.#')) bad.push(path);
+    }
+  };
+  walk('');
+  assert.deepEqual(bad, [], `آثار بيئة عمل في الشجرة: ${bad}`);
 });

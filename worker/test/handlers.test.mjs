@@ -155,9 +155,14 @@ function fakeDb({ settingsRows = [] } = {}) {
         // الـfake بيحترم DO NOTHING لو موجودة: تغيير يوم مسجل لازم
         // يعدّي فعليًا مش يتجاهل بصمت (طفرة 03:56)
         const exists = records[date]?.[pid] !== undefined;
+        // الـfake بيحترم شرط الحفاظ على الغياب في SQL نفسه (مراجعة 13:26)
+        if (exists && records[date][pid] === 'absent' && sql.includes("WHERE records.status <> 'absent'")) {
+          return { success: true, meta: { changes: 0 } };
+        }
         if (!(exists && sql.includes('DO NOTHING'))) {
           (records[date] ??= {})[pid] = status;
         }
+        return { success: true, meta: { changes: 1 } };
       }
       if (sql.startsWith('DELETE FROM records')) {
         const [date, pid] = this.args;
@@ -3011,4 +3016,54 @@ test('حارس الخطة: مالك بصيغة علمية لا يُمنح وتو
   assert.match(sent.at(-1).text, /حرف أو رقم/, 'اسم إيموجي بلا تشخيصه');
   await handleUpdate({ update_id: 125603, message: { message_id: 3, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 123456 ' + 'أ'.repeat(70) + ' admin' } }, envBot, fetchFn);
   assert.match(sent.at(-1).text, /64 حرفًا/, 'اسم طويل بلا ذكر الحد');
+});
+
+test('حارس الخطة: الكل حاضر لا يقلب غيابًا وصل بعد الفحص ونقطة الأصل الأخيرة تُطبَّع', async () => {
+  // مراجعة 13:26 TOCTOU منفذة: غياب بين إعادة الفحص والكتابة اتقلب
+  // حاضرًا؛ الشرط الآن داخل SQL والمتخطى يُسمّى.
+  const { recordAllPresent, allowedOrigin, safeBoardUrl } = await import('../src/bot.js');
+  const store = { status: null };
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: [{ id: 1, name: 'سليم' }] }; },
+    async first() {
+      if (sql.includes('FROM records')) { store.status = 'absent'; return null; }
+      return { id: 1 };
+    },
+    async run() {
+      if (sql.startsWith('INSERT INTO records')) {
+        if (store.status === 'absent' && sql.includes("WHERE records.status <> 'absent'")) {
+          return { success: true, meta: { changes: 0 } };
+        }
+        store.status = 'present';
+        return { success: true, meta: { changes: 1 } };
+      }
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const out = await recordAllPresent({ DB }, '2026-12-28', 'test', []);
+  assert.equal(store.status, 'absent', 'غياب وصل بعد الفحص اتقلب حاضرًا');
+  assert.equal(out.recorded, 0);
+  assert.deepEqual(out.skipped.map((x) => x.id), [1]);
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://example.com./' }), 'https://example.com');
+  assert.equal(safeBoardUrl({ BOARD_URL: 'https://example.com./fajr-board/', ALLOWED_ORIGIN: 'https://example.com' }),
+    'https://example.com/fajr-board/');
+});
+
+test('حارس الخطة: تحديثات Business تُتجاهل بسبب مميز ومعرّف adduser بأنظمة أرقام يُطبَّع', async () => {
+  // تدريب 13:26 منفذ: business_message اتبلعت بـno-sender، ومعرّف
+  // كاملة العرض/مفتاحية فشل برسالة عامة أو مضللة.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const key of ['business_message', 'edited_business_message', 'deleted_business_messages', 'business_connection']) {
+    const res = await handleUpdate({ update_id: 132601, [key]: { from: { id: 555 }, chat: { id: 999, type: 'private' }, text: '/today' } }, envBot, fetchFn);
+    assert.equal(res.reason, 'business-update-ignored', key);
+  }
+  assert.equal(sent.length, 0, 'تحديث Business بعت رسالة');
+  await handleUpdate({ update_id: 132602, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser １２３４５６ أحمد admin' } }, envBot, fetchFn);
+  assert.match(sent.at(-1).text, /اتضاف أحمد بدور مشرف/, 'معرّف كاملة العرض ما اتطبّعش');
+  await handleUpdate({ update_id: 132603, message: { message_id: 2, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣ سليم viewer' } }, envBot, fetchFn);
+  assert.match(sent.at(-1).text, /اتضاف سليم/, 'معرّف مفتاحية ما اتطبّعش');
 });
