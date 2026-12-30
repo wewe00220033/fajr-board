@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 280, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 283, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -1491,7 +1491,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=57', 'app.js?v=57'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=58', 'app.js?v=58'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1758,7 +1758,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=57']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=58']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2325,7 +2325,7 @@ test('حارس الخطة: جسم اختبار فارغ وملف حالة إعا
   // releaseFailed أحمر، وهروب config كالمستهلك.
   assert.match(schemaSql, /date GLOB '\[0-9\]\[0-9\]\[0-9\]\[0-9\]-\[0-9\]\[0-9\]-\[0-9\]\[0-9\]'/,
     'مخطط records بلا قيد صيغة تاريخ مبطّن');
-  assert.match(serviceWorker, /caches\.delete\(k\)\.catch\(\(\) => false\)/,
+  assert.match(serviceWorker, /withTimeout\(caches\.delete\(k\), 5000, false\)\.catch\(\(\) => false\)/,
     'رفض حذف كاش قديم يمنع سيطرة SW');
   assert.match(workerIndex, /result\.releaseFailed/, 'فشل فك حجز التذكير لا يُحمر cron');
   assert.match(pagesWorkflow, /c === 'f' \? '\\f'/, 'محلّل config لا يفك هروب formfeed كالمتصفح');
@@ -2649,7 +2649,7 @@ test('حارس الخطة: جرد عبارات schema مغلق واسترداد 
   assert.match(appJs, /return false; \/\/ لم تُطبق/);
   // تدريب 14:26: ?admin= بقي في العنوان بلا تنظيف ولا تحذير
   assert.match(appJs, /\[\?;&\]admin\(\?:=\|&\|;\|\$\)\/i\.test\(location\.search\)/);
-  assert.match(appJs, /توكن المشرف وصل في رابط \?admin=/);
+  assert.match(appJs, /توكن المشرف وصل في رابط بصيغة غير قياسية/);
 });
 
 test('حارس الخطة: تسميات aria للتنقل ومهلة Telegram وshell CI مثبّتة وتاريخ التجريبي معزول', () => {
@@ -2671,4 +2671,24 @@ test('حارس الخطة: تسميات aria للتنقل ومهلة Telegram و
   const swJs = read('sw.js');
   assert.match(swJs, /const safeCacheMatch =[\s\S]*?1500, undefined/, 'قراءة الكاش بلا مهلة');
   assert.match(swJs, /withTimeout\(cache\.add\(a\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
+});
+
+test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غائب ومهلات SW وعلم تجريبي', () => {
+  // مراجعة 15:26: #ADMIN= و#foo=admin= بقيا في العنوان، و?admin= أبقى
+  // #view=، وغياب Intl.PluralRules قتل app.js، وتثبيت/تفعيل SW بلا
+  // مهلة، وعلم demoUnsaved كذب بعد إعادة التعيين.
+  assert.match(appJs, /\(\?:\^#\|\[#&;=\]\)admin\(\?:=\|&\|;\|\$\)\/i\.test\(location\.hash\)/,
+    'صيغ admin غير القياسية في الـfragment لا تُنظّف');
+  assert.match(appJs, /clean\.hash = clean\.hash\.replace\(\/\(\^#\|\[#&;\]\)\[\^#&;\]\*\(\?:admin\|view\)=/,
+    'تنظيف ?admin= يبقي #view= في العنوان');
+  assert.match(appJs, /try \{ return new Intl\.PluralRules\('ar-EG'\); \} catch/,
+    'إنشاء PluralRules بلا بديل يقتل التحميل');
+  assert.match(appJs, /state\.demoUnsaved = false; \/\/ علم تسجيل محذوف/,
+    'إعادة تعيين التجريبي لا تصفّر علم غير المحفوظ');
+  const swJs = read('sw.js');
+  assert.match(swJs, /withTimeout\(cache\.addAll\(ASSETS\), 15000/, 'precache بلا مهلة يعلّق التثبيت');
+  assert.match(swJs, /withTimeout\(caches\.keys\(\), 5000/, 'caches.keys بلا مهلة يعلّق التفعيل');
+  assert.match(swJs, /Promise\.resolve\(self\.skipWaiting\(\)\)\.catch/, 'رفض skipWaiting يفشل كاشًا سليمًا');
+  const botJs = read('worker/src/bot.js');
+  assert.match(botJs, /const points = \[\.\.\.flat\];/, 'قصّ الاسم بوحدات UTF-16 يقطع إيموجي');
 });

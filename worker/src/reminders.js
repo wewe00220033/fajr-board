@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { INITIATIVE_START, cairoNowParts, getBoardData, safeBoardUrl, sendMessage } from './bot.js';
+import { INITIATIVE_START, assertD1Read, cairoNowParts, getBoardData, safeBoardUrl, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -120,10 +120,10 @@ export async function reminderRecipients(env) {
   const ownerId = /^[1-9]\d{0,14}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صيغة علمية/صفر بادئ لا يمنح غريبًا تذكير المالك (تدريب 12:56/13:56)
   const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
-  const { results } = await env.DB.prepare(
+  const results = assertD1Read(await env.DB.prepare(
     `SELECT telegram_id FROM telegram_users
       WHERE active = 1 AND (role = 'owner' OR (role = 'admin' AND can_edit = 1))`,
-  ).all();
+  ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {
     const id = Number(row.telegram_id);
@@ -145,11 +145,9 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
   const { participants, records } = await getBoardData(env);
-  const { results: sentRows } = await env.DB.prepare(
+  const sentRows = assertD1Read(await env.DB.prepare(
     'SELECT slot FROM reminder_log WHERE date = ?',
-  )
-    .bind(date)
-    .all();
+  ).bind(date).all(), 'reminder-log');
   const sentSlots = sentRows.map((r) => r.slot);
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
   // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
@@ -179,9 +177,9 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
       const yesterday = y.toISOString().slice(0, 10);
       if (yesterday >= INITIATIVE_START
         && !dayCompleteness(participants, records[yesterday]).complete) {
-        const { results: yRows } = await env.DB.prepare(
+        const yRows = assertD1Read(await env.DB.prepare(
           'SELECT slot FROM reminder_log WHERE date = ?',
-        ).bind(yesterday).all();
+        ).bind(yesterday).all(), 'reminder-log-yesterday');
         missedEvening = !yRows.some((r) => r.slot === 'evening');
       }
     }

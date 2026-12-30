@@ -197,7 +197,8 @@ async function handleRecord(request, env) {
   if (date > cairoNowParts().date) {
     return json(request, env, { error: 'ما ينفعش تسجيل يوم لسه جاي.' }, 400);
   }
-  if (date < INITIATIVE_START) {
+  if (date < INITIATIVE_START && body?.status !== null) {
+    // مسح تصحيحي لسجل ملوث قبل البداية مسموح، والكتابة لا (مراجعة 15:26)
     return json(request, env, { error: 'التاريخ قبل بداية المبادرة (22/12).' }, 400);
   }
   // فوق 2^53 يُقرَّب المعرّف عند JSON.parse فيكتب مشاركًا آخر (تدريب 12:26)

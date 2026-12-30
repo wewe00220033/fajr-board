@@ -65,7 +65,7 @@ const SETTING_DEFAULTS = {
 
 // قراءة D1 بـsuccess:false كانت ترجع افتراضيات كأنها بيانات حقيقية
 // (مراجعة 14:56 منفذة): الفشل الصريح يرمي، لا يتنكر في شكل فراغ.
-function assertD1Read(res, what) {
+export function assertD1Read(res, what) {
   if (!res || res.success === false || !Array.isArray(res.results)) {
     throw new Error(`D1 read failed: ${what}`);
   }
@@ -340,8 +340,13 @@ const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
 // برسالة «جرّب تاني» الحتمية (تدريب 14:56 منفذ): تعقيم عند العرض —
 // سطر واحد وسقف طول — مهما كان مصدر الاسم في القاعدة.
 const safeName = (name) => {
-  const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
-  return flat.length > 64 ? flat.slice(0, 63) + '…' : (flat || 'بدون اسم');
+  // قصّ UTF-16 كان يقطع إيموجي لنصف surrogate وحيد في رسالة Telegram
+  // (مراجعة 15:26): القص بحدود code points وتنظيف الوحيد الوارد.
+  const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    .replace(/\s+/g, ' ').trim();
+  const points = [...flat];
+  return points.length > 64 ? points.slice(0, 63).join('') + '…' : (flat || 'بدون اسم');
 };
 
 // ── شاشات البوت ───────────────────────────────────────────────────────────
@@ -451,6 +456,13 @@ async function snapshotTag(ids) {
     .map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// بصمة اسم قصيرة لتأكيد الحذف: الاسم المعروض أساس القرار فلا بد داخل
+// الربط، وإلا زر قديم يحذف تجسيدًا جديدًا باسم آخر (تدريب 15:26).
+async function nameTag(name) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(name ?? '')));
+  return [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function recordScreen(env, date) {
   const { participants, records } = await getBoardData(env);
   const lines = [`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'];
@@ -475,13 +487,13 @@ async function recordScreen(env, date) {
 }
 
 async function usersScreen(env, page = 0, focusId = null) {
-  const { results } = await env.DB.prepare(
+  const results = assertD1Read(await env.DB.prepare(
     'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name, telegram_id',
-  ).all();
+  ).all(), 'telegram_users'); // success:false كان يعرض شاشة فارغة كاذبة (تدريب 15:26)
   const lines = ['👥 إدارة المستخدمين', '',
     // مالك البيئة بلا صف كان غائبًا من سطح الإدارة نفسه فلا يُتحقق رقمه
     // المضبوط من البوت (مراجعة 07:26).
-    `• مالك البيئة (OWNER_TELEGRAM_ID) — ${env.OWNER_TELEGRAM_ID ?? 'غير مضبوط'}`];
+    `• مالك البيئة (OWNER_TELEGRAM_ID) — ${/^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim()) ? String(env.OWNER_TELEGRAM_ID).trim() : 'غير مضبوط أو صيغته غلط ⚠️'}`]; // قيمة خام بسطر جديد زوّرت سطر مالك (مراجعة 15:26)
   const rows = [];
   if (!results.length) lines.push('مفيش مستخدمين مسجلين لسه غيرك.');
   // شاشة بلا صفحات ماتت نهائيًا بعد ~41 مستخدمًا (حد Telegram 4096،
@@ -737,7 +749,7 @@ async function parseAddUser(env, text) {
   // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
   // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.
   const existing = await env.DB.prepare(
-    'SELECT role, can_edit FROM telegram_users WHERE telegram_id = ?',
+    'SELECT role, can_edit, active FROM telegram_users WHERE telegram_id = ?',
   ).bind(telegramId).first();
   if (existing?.role === 'owner') return 'owner-exists';
   // إعادة /adduser بلا دور بعد فشل تأكيد كانت تخفض مشرفًا لمشاهد صامتًا
@@ -756,15 +768,14 @@ async function parseAddUser(env, text) {
      ON CONFLICT (telegram_id) DO UPDATE SET
        display_name = excluded.display_name,
        role = excluded.role,
-       can_edit = excluded.can_edit,
-       active = 1`,
+       can_edit = excluded.can_edit`,
   )
     .bind(telegramId, rest, role, canEdit)
     .run();
   // success:false من D1 كان يُعلن «اتضاف ✅» والقائمة بعده فاضية
   // (مراجعة 08:26 بتنفيذ): نجاح الكتابة يُثبت لا يُفترض.
   if (!upsert || upsert.success === false) return 'write-failed'; // غياب النتيجة ليس نجاحًا (مراجعة 14:56)
-  return { telegramId, name: rest, role };
+  return { telegramId, name: rest, role, stillDisabled: existing ? !existing.active : false }; // إعادة إضافة معطّل لا تفعّله صامتًا (تدريب 15:26)
 }
 
 
@@ -1012,7 +1023,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
 
       // قطع زائدة في أفعال قرائية/إفصاحية كانت تُبتلع وتنفّذ (menu:extra
       // يعرض رابط المشرف) عكس set/vis الصارمة (مراجعة 06:56 منفذة).
-      const arity = { menu: 0, board: 0, rec: 1, user: 1, udel: 1, udel2: 5 }; // users: صفحة اختيارية تُفحص عند الاستعمال
+      const arity = { menu: 0, board: 0, rec: 1, user: 1, udel: 1, udel2: 6 }; // users: صفحة اختيارية تُفحص عند الاستعمال
       if (action in arity && args.length !== arity[action]) {
         await answerCallback('طلب غير صالح.');
         return { handled: true, reason: 'bad-request' };
@@ -1059,7 +1070,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           args.length !== 3 || // قطعة زائدة من زر نسخة مستقبلية كانت تُبتلع وتنفذ (تدريب 06:26)
           !isValidDateString(date) ||
           date > cairoNowParts().date ||
-          date < INITIATIVE_START ||
+          (date < INITIATIVE_START && rawStatus !== 'none') || // مسح تصحيحي قبل البداية فقط (مراجعة 15:26)
           !/^\d+$/.test(pid ?? '') || // 0x2 و2.0 كانتا تكتبان مشارك 2
           Number(pid) <= 0 ||
           !['present', 'absent', 'none'].includes(rawStatus)
@@ -1106,10 +1117,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         let snapshot = null;
         let confirmedIds = [];
         {
-          const { results: absentRows } = await env.DB.prepare(
+          const absentRows = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
               WHERE r.date = ? AND r.status = 'absent' AND p.active = 1 ORDER BY p.sort, p.id`,
-          ).bind(date).all();
+          ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
           // عن الغائبين الحاليين يعيد التأكيد بالأسماء الجديدة.
@@ -1252,7 +1263,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               ctx,
               `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[target.role] ?? target.role}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
-                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${target.role}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}`)],
+                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${target.role}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}:${await nameTag(target.display_name)}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
               ]),
               fetchFn,
@@ -1263,7 +1274,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
             ).bind(targetId).first();
             const fingerprint = target
-              ? [target.role, target.can_view ? '1' : '0', target.can_edit ? '1' : '0', target.active ? '1' : '0']
+              ? [target.role, target.can_view ? '1' : '0', target.can_edit ? '1' : '0', target.active ? '1' : '0', await nameTag(target.display_name)]
               : null;
             if (!target || args.slice(1).join(':') !== fingerprint.join(':')) {
               const screen0 = await userDetailScreen(env, targetId);
@@ -1422,7 +1433,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅\n\n${screen.text}`,
+          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,

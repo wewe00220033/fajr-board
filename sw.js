@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v57';
+const CACHE = 'fajr-board-v58';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=57',
-  'app.js?v=57',
+  'styles.css?v=58',
+  'app.js?v=58',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -41,14 +41,16 @@ const safeCacheMatch = (...args) => withTimeout(
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE)
+    withTimeout(caches.open(CACHE), 10000, null)
       .then(async (cache) => {
-        await cache.addAll(ASSETS);
+        if (!cache) throw new Error('cache open timeout');
+        // addAll معلّق كان يعلّق التثبيت بلا مهلة (مراجعة 15:26)
+        await withTimeout(cache.addAll(ASSETS), 15000, null).then((r) => { if (r === null) throw new Error('precache timeout'); });
         // أصل اختياري معلّق كان يمنع skipWaiting فلا تتفعل النسخة
         // الجديدة رغم نجاح الحرجة (مراجعة 14:56): مهلة لكل اختياري.
         await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(cache.add(a), 5000, undefined)));
       })
-      .then(() => self.skipWaiting())
+      .then(() => Promise.resolve(self.skipWaiting()).catch(() => {})) // رفض skipWaiting لا يفشل كاشًا سليمًا (مراجعة 15:26)
   );
 });
 
@@ -57,10 +59,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     // رفض حذف كاش قديم واحد كان يمنع clients.claim فتفضل التبويبات
     // بلا سيطرة النسخة الجديدة (مراجعة 07:26): الحذف أفضل جهد والسيطرة دائمة.
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k).catch(() => false))))
+    // keys/claim معلّقة كانت تعلّق التفعيل (مراجعة 15:26): مهلات صريحة
+    withTimeout(caches.keys(), 5000, [])
+      .then((keys) => Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false))))
       .catch(() => {})
-      .then(() => self.clients.claim())
+      .then(() => withTimeout(self.clients.claim(), 5000, undefined).catch(() => {}))
   );
 });
 

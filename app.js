@@ -141,9 +141,12 @@ function isAdmin() { return adminToken() !== ''; }
 
 // صيغ الجمع العربية ست (CLDR) وحدودها ترجع كل مائة: ثنائية مفرد/جمع
 // كانت تعرض «2 يوم» و«5 يوم» في أهم رقم باللوحة (بحث 01:26).
-const dayPlural = new Intl.PluralRules('ar-EG');
+// غياب Intl.PluralRules (WebView قديم) كان يقتل الملف قبل بدء التشغيل
+// (مراجعة 15:26): بديل يدوي لفئات الجمع العربية عند غيابه.
+const dayPlural = (() => { try { return new Intl.PluralRules('ar-EG'); } catch (e) { return null; } })();
 function dayUnit(n) {
-  const cat = dayPlural.select(n);
+  const cat = dayPlural ? dayPlural.select(n)
+    : (n === 2 ? 'two' : (n % 100 >= 3 && n % 100 <= 10 ? 'few' : 'other'));
   if (cat === 'two') return 'يومين';
   if (cat === 'few') return 'أيام';
   return 'يوم';
@@ -1017,6 +1020,7 @@ function wireEvents() {
     let cleared = false;
     try { localStorage.removeItem(DEMO_KEY); cleared = localStorage.getItem(DEMO_KEY) === null; } catch (e) { /* يظهر تحت */ }
     enterDemo(state.modeReason);
+    state.demoUnsaved = false; // علم تسجيل محذوف بإعادة التعيين كان يكذب التحديث التالي (مراجعة 15:26)
     renderAll();
     showMessage(cleared
       ? 'رجعنا البيانات التجريبية لأولها: سلاسل 18 و16 و16 بتواريخ نسبية حول النهاردة.'
@@ -1180,7 +1184,7 @@ async function init() {
         try { localStorage.setItem(ADMIN_KEY, token); }
         catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
       } else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
-    } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search)) {
+    } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])admin(?:=|&|;|$)/i.test(location.hash)) {
       // توكن مشرف في ?admin= (تحويل مشاركة/نسخ خاطئ) كان يبقى في العنوان
       // والسجل بلا استهلاك ولا تحذير، وقد سافر لخادم الاستضافة بخلاف
       // #admin= (تدريب 14:26 منفذ): نظّف ولا تستهلك وحذّر بالتدوير.
@@ -1189,9 +1193,13 @@ async function init() {
         if (key.toLowerCase() === 'admin' || key.toLowerCase() === 'view') clean.searchParams.delete(key);
       }
       clean.search = clean.search.replace(/;(?:admin|view)(?:=[^&]*)?/gi, '');
+      // صيغ #ADMIN= و#foo=admin= و#view= المرافق كانت تفضل في العنوان
+      // (مراجعة 15:26): تنظيف كل مقطع يحمل admin/view بلا استهلاك.
+      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
+        .replace(/^#&+/, '#').replace(/^#$/, '');
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
       catch (e) { /* التحذير تحت يسمي المطلوب يدويًا */ }
-      adminLinkError = '⚠ توكن المشرف وصل في رابط ?admin= فما اتفعّلش ومسحناه من العنوان — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
+      adminLinkError = '⚠ توكن المشرف وصل في رابط بصيغة غير قياسية (?admin= أو #ADMIN=) فما اتفعّلش ومسحناه من العنوان — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
     } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|&|;|$)/i.test(location.hash)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة

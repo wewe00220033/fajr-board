@@ -449,7 +449,7 @@ test('حارس الخطة: إدارة مستخدمين البوت للمالك �
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
       fetchFn,
     );
-  for (const data of ['udel2:555:viewer:1:1:1', 'vis:showStreaks', 'urole:555', 'uactive:555']) {
+  for (const data of ['udel2:555:viewer:1:1:1:d616c004', 'vis:showStreaks', 'urole:555', 'uactive:555']) {
     assert.equal((await press(data)).reason, 'owner-only',
       `admin غير مالك نفّذ ${data}`);
   }
@@ -560,7 +560,7 @@ test('حارس الخطة: حذف مستخدم البوت يربط المسته�
   const edit = calls.find((c) => c.url.endsWith('/editMessageText'));
   assert.equal(edit?.body.chat_id, 999);
   assert.equal(edit?.body.message_id, 42, 'editMessageText بيعدّل رسالة غير المضغوطة');
-  await handleUpdate({ callback_query: { id: 'cb-del', from: { id: 999 }, data: 'udel2:555:viewer:1:1:1',
+  await handleUpdate({ callback_query: { id: 'cb-del', from: { id: 999 }, data: 'udel2:555:viewer:1:1:1:d616c004',
     message: { message_id: 43, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   const del = fake.writes.find((w) => w.sql.startsWith('DELETE FROM telegram_users'));
   assert.deepEqual(del?.args, [555], 'حذف مستخدم البوت ربط رقمًا غير المستهدف');
@@ -989,7 +989,7 @@ test('حارس الخطة: /adduser لا يصنع مالكًا', async () => {
     `/adduser صنع مالكًا: ${JSON.stringify(added?.args)}`);
 });
 
-test('حارس الخطة: إعادة إضافة مستخدم تفعّله وزر المجموعة يُرد عليه فارغًا', async () => {
+test('حارس الخطة: إعادة إضافة مستخدم لا تغيّر تفعيله وزر المجموعة يُرد عليه فارغًا', async () => {
   // طفرة 11:56: active=0 في ON CONFLICT عدّت فإعادة الإضافة تعطّل بدل
   // التفعيل؛ ومراجعة 11:56: زر مجموعة بلا answerCallbackQuery يعلق.
   const { handleUpdate } = await import('../src/bot.js');
@@ -1005,8 +1005,9 @@ test('حارس الخطة: إعادة إضافة مستخدم تفعّله وز�
   await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 555001 مشاهد viewer' } }, envBot, fetchFn);
   const upsert = fake.writes.find((w) => w.sql.includes('telegram_users'));
   assert.ok(upsert, 'كتابة إضافة المستخدم غائبة');
-  assert.match(upsert.sql, /ON CONFLICT[\s\S]*active = 1/, 'إعادة الإضافة لا تفعّل المستخدم');
-  assert.doesNotMatch(upsert.sql, /active = 0/, 'إعادة الإضافة تعطّل المستخدم');
+  // تدريب 15:26: إعادة إضافة معطّل للترقية/التسمية كانت تحييه صامتًا؛
+  // فرع التعارض لا يلمس active أصلًا (الإنشاء الجديد يبدأ نشطًا).
+  assert.doesNotMatch(upsert.sql.split('ON CONFLICT')[1], /active\s*=/, 'إعادة الإضافة تغيّر حالة التفعيل');
 
   calls.length = 0;
   const res = await handleUpdate(
@@ -1443,7 +1444,7 @@ test('حارس الخطة: upsert التسجيل والمستخدم يحدّث �
     assert.ok(userWrite.sql.includes(`${field} = excluded.${field}`),
       `upsert المستخدم لا يحدّث ${field} عند إعادة الإضافة`);
   }
-  assert.ok(userWrite.sql.includes('active = 1'), 'إعادة إضافة مستخدم لا تفعّله');
+  assert.ok(!userWrite.sql.split('ON CONFLICT')[1].includes('active'), 'upsert يلمس active عند التعارض');
   methods.length = 0;
   await handleUpdate(
     { callback_query: { id: 'cb-same', from: { id: 999 }, data: 'menu',
@@ -2974,8 +2975,8 @@ test('حارس الخطة: معرّف فوق حد الأمان وتأكيد حذ
   await press('udel:555');
   const confirm = sent.at(-1);
   assert.match(confirm.text, /مشاهد.*555/, 'تأكيد الحذف ما سمّاش المستخدم ورقمه');
-  assert.match(JSON.stringify(confirm.reply_markup), /udel2:555:viewer:1:1:1/, 'زر الحذف بلا بصمة حالة');
-  const stale = await press('udel2:555:admin:1:1:1');
+  assert.match(JSON.stringify(confirm.reply_markup), /udel2:555:viewer:1:1:1:[0-9a-f]{8}/, 'زر الحذف بلا بصمة حالة واسم');
+  const stale = await press('udel2:555:admin:1:1:1:d616c004');
   assert.equal(stale.reason, 'stale-delete', 'بصمة مختلفة حذفت رغم تغيّر الحالة');
   assert.ok(!fake.writes.some((w) => w.sql.startsWith('DELETE FROM telegram_users')),
     'حذف ببصمة قديمة نفّذ DELETE');
@@ -3287,4 +3288,60 @@ test('حارس الخطة: محارف فاصلة ووسم في adduser مرفو�
   const text = sent.map((m) => m.text ?? '').join('\n');
   assert.match(text, /زرار فتح الموقع مخفي حاليًا بسبب كسر في إعداد الرابط/, 'مشرف بلا تفسير اختفاء الرابط');
   assert.ok(!text.includes('evil.test'), 'تفاصيل إعداد تسربت لغير المالك');
+});
+
+test('حارس الخطة: ويبهوك بلا سر وتوكن بـNUL وأصل CORS لاحق ومسح تصحيحي قبل البداية', async () => {
+  // طفرات 15:26 تسربت: فشل مفتوح بلا WEBHOOK_SECRET، وsafeEqual بلا
+  // فرق طول يقبل توكن+NUL، وCORS بلاحقة مضيف. ومراجعة 15:26: مسح
+  // سجل ملوث قبل البداية كان مستحيلًا من API.
+  const noSecret = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test' });
+  assert.equal(noSecret.status, 403, 'ويبهوك بلا سر مضبوط نفّذ تحديثًا مزورًا');
+  const blankSecret = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': ' ' }, body: '{}',
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', WEBHOOK_SECRET: '  ' });
+  assert.equal(blankSecret.status, 403, 'سر ويبهوك بياض فقط فشل مفتوحًا');
+  const nul = await worker.fetch(new Request('https://x.test/api/board?view=v-test%00'), env);
+  assert.equal(nul.status, 401, 'توكن مشاهدة + NUL عدّى المصادقة');
+  for (const origin of ['https://evil-example.test', 'https://example.test.evil.test', 'http://example.test']) {
+    const pre = await worker.fetch(new Request('https://x.test/api/board', {
+      method: 'OPTIONS', headers: { Origin: origin },
+    }), { ...env, ALLOWED_ORIGIN: 'https://example.test' });
+    assert.equal(pre.status, 403, `أصل لاحق ${origin} عدّى CORS`);
+    assert.equal(pre.headers.get('access-control-allow-origin'), null);
+  }
+  const fake = fakeDb();
+  const envR = { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB };
+  const write = (status) => worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: JSON.stringify({ date: '2026-12-21', participantId: 1, status }),
+  }), envR);
+  assert.equal((await write('present')).status, 400, 'كتابة قبل البداية عدّت');
+  assert.equal((await write(null)).status, 200, 'مسح تصحيحي قبل البداية مرفوض');
+  assert.ok(fake.writes.some((w) => w.sql.startsWith('DELETE FROM records')), 'المسح التصحيحي ما حذفش');
+});
+
+test('حارس الخطة: فشل قراءة مستقبلي التذكير يرمي ومالك بيئة خام لا يزوّر سطرًا', async () => {
+  // تدريب 15:26: success:false في مستقبلي التذكير أسقط مشرفًا صامتًا
+  // واستهلك الخانة. ومراجعة 15:26: OWNER بسطر جديد زوّر سطر مالك.
+  const { reminderRecipients } = await import('../src/reminders.js');
+  const badDb = { prepare: () => ({ bind() { return this; },
+    async all() { return { success: false, results: [] }; } }) };
+  await assert.rejects(() => reminderRecipients({ DB: badDb, OWNER_TELEGRAM_ID: '999' }),
+    /D1 read failed/, 'فشل قراءة المستقبلين ابتُلع كقائمة ناقصة');
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({ callback_query: { id: 'cb-u', from: { id: 444444 }, data: 'users',
+    message: { message_id: 9, chat: { id: 999, type: 'private' } } } },
+  { OWNER_TELEGRAM_ID: '123\n• مزور — مالك (owner) — 456', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  const text = sent.map((m) => m.text ?? '').join('\n');
+  assert.ok(!text.includes('مزور'), 'قيمة مالك البيئة الخام زوّرت سطرًا في شاشة المستخدمين');
+  assert.match(text, /صيغته غلط/, 'صيغة مالك البيئة الغلط بلا تحذير');
 });
