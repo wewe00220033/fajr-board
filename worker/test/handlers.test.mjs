@@ -128,6 +128,9 @@ function fakeDb({ settingsRows = [] } = {}) {
         if (this.args?.[0] === 88888) {
           return { telegram_id: 88888, display_name: 'مشرف موقوف التسجيل', role: 'admin', can_view: 1, can_edit: 0, active: 1 };
         }
+        if (this.args?.[0] === 555001) {
+          return { telegram_id: 555001, display_name: 'أحمد', role: 'admin', can_view: 0, can_edit: 1, active: 1 };
+        }
         if (this.args?.[0] === 888) {
           return { telegram_id: 888, display_name: 'معطّل', role: 'admin', can_view: 1, can_edit: 1, active: 0 };
         }
@@ -2243,7 +2246,7 @@ test('حارس الخطة: الرد يصدي موضوع المحادثة وتن�
   const reply = sent.find((s) => s.url.endsWith('/sendMessage'));
   assert.equal(reply?.body.message_thread_id, 42, 'الرد ما صدّاش موضوع المحادثة');
   const sqls = fake.writes.map((w) => w.sql);
-  const cleanup = sqls.findIndex((s) => s.includes("DELETE FROM processed_updates WHERE seen_at < datetime('now', '-2 days')"));
+  const cleanup = sqls.findIndex((s) => s.includes("done = 1 AND seen_at < datetime('now')"));
   const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
   assert.ok(cleanup !== -1 && claim !== -1 && cleanup < claim,
     'تنظيف الحجز البائت لا يسبق الحجز أو الاحتفاظ مش 48 ساعة');
@@ -3584,4 +3587,76 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
     chat: { id: 999, type: 'private' }, text: '/adduser 55555 اسم جديد viewer' } }, envBot, fetchFn);
   assert.ok(!writes.some((s) => s.includes('INSERT INTO telegram_users')), 'مالك «Owner » اتخفّض بـ/adduser');
   assert.match(sent.at(-1).text, /مالك/, 'رفض تخفيض المالك بلا سبب معلن');
+});
+
+test('حارس الخطة: افتراضيات schema سلوكيًا وتاريخ مستحيل مرفوض بالمخطط', async () => {
+  // طفرة 17:56 تسربت: participants.active DEFAULT 0 عدّى 299/299
+  // فمشارك يُدخل بلا active يختفي صامتًا؛ وتدريب 17:56: 2026-12-99
+  // عدّى قيد الشكل واختفى من كل الأسطح.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO participants (name) VALUES ('جديد')").run();
+  const row = db.prepare("SELECT active FROM participants WHERE name = 'جديد'").get();
+  assert.equal(row.active, 1, 'مشارك بلا active صار مخفيًا بالافتراضي');
+  db.prepare("INSERT INTO telegram_users (telegram_id) VALUES (424242)").run();
+  const u = db.prepare('SELECT can_view, can_edit, active FROM telegram_users WHERE telegram_id = 424242').get();
+  assert.deepEqual([u.can_view, u.can_edit, u.active], [1, 0, 1], 'افتراضيات telegram_users اختلفت');
+  for (const bad of ['2026-12-99', '2027-02-30']) {
+    assert.throws(
+      () => db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, 'present')").run(bad),
+      /CHECK/, `تاريخ مستحيل ${bad} اتقبل في المخطط`);
+  }
+  db.close();
+});
+
+test('حارس الخطة: اسم تنسيق-فقط وgrapheme ومفتاح تكرار بصري وتاريخ فاسد في اللوحة', async () => {
+  // مراجعة+تدريب 17:56 منفذان: اسم ZWSP فقط صف فارغ محسوب، قصّ
+  // code points كسر عائلة إيموجي، NFC/NFD وتطويل وتشكيل وياء فارسية
+  // بلا مميّز، وسجل بتاريخ مستحيل اختفى بلا لوج.
+  const { safeName, nameKeyOf, getBoardData } = await import('../src/bot.js');
+  assert.equal(safeName('\u200B\u200B'), 'بدون اسم');
+  assert.equal(safeName('\u00AD'), 'بدون اسم');
+  const fam = 'س'.repeat(62) + '👨‍👩‍👧‍👦' + 'س'.repeat(5);
+  assert.ok(safeName(fam).includes('👨‍👩‍👧‍👦'), 'قص الاسم كسر عنقود العائلة');
+  assert.equal(nameKeyOf('أحمد'), nameKeyOf('أحمد'.normalize('NFD')));
+  assert.equal(nameKeyOf('سليم'), nameKeyOf('سليـم'));
+  assert.equal(nameKeyOf('سليم'), nameKeyOf('سَلِيم'));
+  assert.equal(nameKeyOf('علي'), nameKeyOf('علی'));
+  const errors = [];
+  const origError = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  try {
+    const DB = { prepare: (sql) => ({ bind() { return this; },
+      async all() {
+        if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'س'.repeat(5000), base_streak: 0, sort: 1 }] };
+        if (sql.includes('FROM records')) return { results: [
+          { date: '2026-12-99', participant_id: 1, status: 'present' },
+          { date: '2026-12-30', participant_id: 1, status: 'present' }] };
+        return { results: [] };
+      } }) };
+    const data = await getBoardData({ DB });
+    assert.deepEqual(Object.keys(data.records), ['2026-12-30'], 'تاريخ مستحيل وصل لرد اللوحة');
+    assert.ok([...data.participants[0].name].length <= 64, 'اسم اللوحة بلا سقف عند حد القراءة');
+  } finally { console.error = origError; }
+  assert.ok(errors.some((e) => e.includes('2026-12-99')), 'سجل التاريخ الفاسد سقط بلا لوج');
+});
+
+test('حارس الخطة: إعادة adduser لمشرف مشاهدته مقفولة تعلن القيد المحفوظ', async () => {
+  // تدريب 17:56 منفذ: نجاح ظاهري والمشاهدة فضلت مقفولة بلا أي سطح
+  // يقول للمالك، عكس قيد التعطيل المعلن.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 555001 أحمد admin' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
+  assert.ok(sent.some((m) => /المشاهدة لسه مقفولة/.test(m.text ?? '')),
+    'إعادة إضافة مشرف can_view=0 نجحت بلا إعلان قيد المشاهدة');
 });

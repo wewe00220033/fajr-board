@@ -207,6 +207,18 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     };
   }
 
+  // مهلة 429 لا تعيش داخل تشغيلة واحدة: تشغيلة الساعة التالية ضربت
+  // الحظر من جديد ففاقمته (تدريب 17:56 منفذ). المهلة محفوظة في
+  // settings وتُفحص قبل الحجز، والوقوف معلن بسبب rate-limited.
+  const retryRows = assertD1Read(await env.DB.prepare(
+    "SELECT key, value FROM settings WHERE key = 'tg_retry_until'",
+  ).all(), 'tg-retry-until');
+  const retryRow = retryRows[0];
+  const retryUntil = Number(retryRow?.value);
+  if (Number.isFinite(retryUntil) && retryUntil > now.getTime()) {
+    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil };
+  }
+
   // حجز التذكير في السجل قبل الإرسال عشان تشغيلتين متزامنتين ما يكرروش.
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO reminder_log (date, slot) VALUES (?, ?)',
@@ -292,7 +304,16 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
       failures.push({ chatId, error: String(err?.message ?? err), ...(err?.retryAfter !== undefined ? { retryAfter: err.retryAfter } : {}) });
       // 429 حظر على البوت كله لا مستلم واحد: الوقوف فورًا بدل تفاقمه
       // بباقي المحاولات (تدريب 17:14 منفذ)، والمهلة تظهر في النتيجة.
-      if (err?.errorCode === 429) { retryAfter = err.retryAfter ?? null; break; }
+      if (err?.errorCode === 429) {
+        retryAfter = err.retryAfter ?? null;
+        if (retryAfter !== null && Number.isFinite(Number(retryAfter))) {
+          await env.DB.prepare(
+            "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+          ).bind(String(now.getTime() + Number(retryAfter) * 1000)).run()
+            .catch((e) => console.error('reminder retry_until save failed:', e));
+        }
+        break;
+      }
     }
   }
 

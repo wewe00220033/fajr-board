@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 299, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 304, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -347,8 +347,8 @@ test('حارس الخطة: عناصر head واستثناءات SW وقائمة 
   assert.match(indexHtml, /<meta name="viewport"/);
   // حذف استثناء config.js كان بيخزّن التوكن في الكاش فتدويره ما يبانش (طفرة M5)
   assert.match(serviceWorker, /url\.origin !== self\.location\.origin/);
-  assert.match(serviceWorker, /url\.pathname\.endsWith\('\/config\.js'\)/);
-  assert.match(serviceWorker, /url\.pathname\.includes\('\/api\/'\)/);
+  assert.match(serviceWorker, /pathname\.endsWith\('\/config\.js'\)/);
+  assert.match(serviceWorker, /pathname\.includes\('\/api\/'\)/);
   // أصل محلي جديد في index.html لازم يدخل قائمة نسخ النشر وكاش SW،
   // وإلا CI تنشر موقعًا مكسورًا والاختبارات خضراء (مراجعة 00:26).
   const localRefs = [...indexHtml.matchAll(/(?:href|src)="([^"#]+)"/g)]
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=62') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=63') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -816,7 +816,7 @@ test('حارس الخطة: جدول اللوحة قابل للتمرير الأ�
   assert.match(stylesCss, /\.table-wrap\s*\{[^}]*overflow-x:\s*(auto|scroll)/,
     '.table-wrap فقد التمرير الأفقي فالجدول ينقص على الموبايل');
   assert.match(serviceWorker,
-    /request\.mode === 'navigate' \|\| url\.pathname\.endsWith\('\/app\.js'\) \|\| url\.pathname\.endsWith\('\/styles\.css'\)/,
+    /request\.mode === 'navigate' \|\| pathname\.endsWith\('\/app\.js'\) \|\| pathname\.endsWith\('\/styles\.css'\)/,
     'app.js/styles.css خرجوا من فرع الشبكة-أولًا في SW');
 });
 
@@ -1397,7 +1397,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.ok((botJs.match(/active = 1/g) ?? []).length >= 2, 'استعلام سجلات بلا قيد نشط');
   assert.doesNotMatch(botJs, /active IN \(0, ?1\)/, 'سجلات غير نشط ترجع في API');
   // تدريب 15:56: تنقل manifest كان يدهس بديل أوفلاين اللوحة.
-  assert.match(serviceWorker, /request\.mode === 'navigate' &&\s*\(url\.pathname === scopePath/,
+  assert.match(serviceWorker, /request\.mode === 'navigate' &&\s*\(pathname === scopePath/,
     'أي تنقل يكتب فوق index.html');
   // مراجعة 15:56: موارد خارجية بصيغ اقتباس/srcset/داخلي كانت تعدي.
   const manifest = read('manifest.webmanifest');
@@ -1445,7 +1445,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.match(appJs, /key\.toLowerCase\(\) === 'view'\) clean\.searchParams\.delete\(key\)/, '?view= يفضل في العنوان بعد رابط المشرف');
   assert.match(stylesCss, /\.admin-bar-actions \{[^}]*flex-wrap: wrap/, 'أزرار شريط المشرف لا تلف على الشاشات الضيقة');
   // تنقل مجلد فرعي لا يدهس هيكل اللوحة: هوية مسار النطاق بالضبط (تدريب 16:26).
-  assert.match(serviceWorker, /url\.pathname === scopePath/, 'تنقل أي مجلد يكتب فوق هيكل اللوحة');
+  assert.match(serviceWorker, /pathname === scopePath/, 'تنقل أي مجلد يكتب فوق هيكل اللوحة');
   // ترتيب مشاركين الواجهة تصاعدي بـsort (طفرة 16:26 تسربت).
   assert.match(appJs, /\(a\.sort - b\.sort\)/, 'ترتيب المشاركين في الواجهة معكوس');
 });
@@ -1504,7 +1504,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=62', 'index.html', 'styles.css?v=62'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=63', 'index.html', 'styles.css?v=63'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1771,7 +1771,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=62']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=63']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2703,7 +2703,7 @@ test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غ�
   assert.match(swJs, /withTimeout\(caches\.keys\(\), 5000/, 'caches.keys بلا مهلة يعلّق التفعيل');
   assert.match(swJs, /Promise\.resolve\(self\.skipWaiting\(\)\)\.catch/, 'رفض skipWaiting يفشل كاشًا سليمًا');
   const botJs = read('worker/src/bot.js');
-  assert.match(botJs, /const points = \[\.\.\.flat\];/, 'قصّ الاسم بوحدات UTF-16 يقطع إيموجي');
+  assert.match(botJs, /Intl\.Segmenter\('ar', \{ granularity: 'grapheme' \}\)/, 'قصّ الاسم بلا حدود grapheme يكسر عناقيد إيموجي');
 });
 
 test('حارس الخطة: عرض الحاوية وreferrer الـ404 ومهلة وظائف CI ومفاتيح config المقتبسة', () => {
@@ -2858,4 +2858,15 @@ test('حارس الخطة: هروب config غير hex مرفوض واتجاه ا
     'رد بلا serverDate يُقبل صامتًا');
   assert.match(appJs, /window\.confirm\('هيتقلب غائب مسجل لحاضر: '/, 'قلب غائب بلا تأكيد مسمّى');
   assert.match(appJs, /window\.confirm\('هيتمسح تسجيل اليوم كله \(/, 'مسح اليوم بلا تأكيد مسمّى');
+});
+
+test('حارس الخطة: مسار مرمّز لا يتجاوز حظر كاش config وإعدادات BotFather موثقة', () => {
+  // مراجعة 17:56 منفذة: %63onfig.js اعتُرض واتكاش و%61pp.js دخل
+  // cache-first؛ وإعدادات BotFather المنصّية غائبة من SETUP كله.
+  assert.match(serviceWorker, /decodeURIComponent\(seg\)/, 'SW يفحص المسار الخام بلا فك ترميز');
+  assert.match(serviceWorker, /catch \{ return; \}/, 'فشل فك ترميز المسار مش فشل مغلق');
+  for (const cmd of ['/setjoingroups', '/setprivacy', '/setdescription', '/setabouttext', 'can_join_groups']) {
+    assert.ok(setupMd.includes(cmd), `SETUP بلا ${cmd}`);
+  }
+  assert.match(appJs, /normalize\('NFC'\)/, 'مفتاح تكرار الواجهة بلا NFC');
 });

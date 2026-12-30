@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v62';
+const CACHE = 'fajr-board-v63';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=62',
-  'app.js?v=62',
+  'styles.css?v=63',
+  'app.js?v=63',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -112,10 +112,17 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;          // الـAPI: شبكة بس
-  if (url.pathname.endsWith('/config.js')) return;           // الإعدادات: شبكة بس
-  if (url.pathname.includes('/api/')) return;                 // أي API على نفس الأصل: شبكة بس
+  // مسار مرمّز (%63onfig.js) تجاوز حظر كاش config ودخل cache-first
+  // (مراجعة 17:56 منفذة بمحاكاة): فك ترميز المقاطع قبل كل فحص مسار،
+  // وفشل الفك فشل مغلق (شبكة بس) لا مرور للكاش.
+  let pathname;
+  try {
+    pathname = url.pathname.split('/').map((seg) => decodeURIComponent(seg)).join('/');
+  } catch { return; }
+  if (pathname.endsWith('/config.js')) return;               // الإعدادات: شبكة بس
+  if (pathname.includes('/api/')) return;                     // أي API على نفس الأصل: شبكة بس
 
-  if (request.mode === 'navigate' || url.pathname.endsWith('/app.js') || url.pathname.endsWith('/styles.css')) {
+  if (request.mode === 'navigate' || pathname.endsWith('/app.js') || pathname.endsWith('/styles.css')) {
     /* الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين.
        مفتاح الكاش هوية المورد نفسه: app.js/styles.css كانا يكتبان فوق
        'index.html' فيقدَّم مصدر JS بدل اللوحة أول فتح أوفلاين (تدريب 10:56). */
@@ -123,7 +130,7 @@ self.addEventListener('fetch', (event) => {
     // الأوفلاين بمحتواه (تدريب 15:56): الكتابة فوق index.html لمسار اللوحة بس.
     const scopePath = new URL(self.registration.scope).pathname;
     const isNavigate = request.mode === 'navigate' &&
-      (url.pathname === scopePath || url.pathname === scopePath + 'index.html');
+      (pathname === scopePath || pathname === scopePath + 'index.html');
     // شبكة معلّقة لا فاشلة كانت تحبس التنقل رغم نسخة مخزنة (مراجعة
     // 21:26): لو فيه كاش، الشبكة لها مهلة وبعدها الكاش يكسب؛ ولو مفيش
     // كاش ننتظر الشبكة نفسها بدل إلغائها بلا بديل.

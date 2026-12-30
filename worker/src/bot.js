@@ -114,6 +114,13 @@ export async function getBoardData(env) {
     // حالة عربية (غائب/حاضر) كانت حقيقة مزدوجة: اللوحة تسقطها ناقصًا
     // و«الكل حاضر» يراها غائبًا (مراجعة 17:14 منفذة): normalizeStatus
     // نفسه عند حد القراءة، وقبول present/absent بعد التطبيع فقط.
+    // تاريخ مستحيل تقويميًا (2026-12-99) عدّى قيد الشكل واختفى من كل
+    // الأسطح بلا إشارة (تدريب 17:56 منفذ): يُسقط من الرد ويُعلن في
+    // اللوج بدل تمريره فيختفي عند كل مستهلك صامتًا.
+    if (!isValidDateString(row.date)) {
+      console.error('board record with invalid date dropped:', row.date, row.participant_id);
+      continue;
+    }
     const norm = normalizeStatus(row.status);
     if (norm === 'present' || norm === 'absent') (records[row.date] ??= {})[row.participant_id] = norm;
   }
@@ -122,7 +129,7 @@ export async function getBoardData(env) {
   return {
     participants: participantsRes.results.map((p) => ({
       id: p.id,
-      name: p.name,
+      name: safeName(p.name), // سقف/تعقيم عند حد القراءة لكل الأسطح (مراجعة 17:56)
       baseStreak: p.base_streak,
       sort: p.sort,
     })),
@@ -358,9 +365,24 @@ export const safeName = (name) => {
   const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/\s+/g, ' ').trim();
-  const points = [...flat];
-  return points.length > 64 ? points.slice(0, 63).join('') + '…' : (flat || 'بدون اسم');
+  // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
+  // محسوبًا في الاكتمال بلا إشارة (مراجعة 17:56 منفذة): لا حرف/رقم/
+  // إيموجي مرئي = «بدون اسم»، مع بقاء ZWNJ/ZWJ داخل اسم حقيقي.
+  if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat)) return 'بدون اسم';
+  // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
+  // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
+  const units = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((s) => s.segment)
+    : [...flat];
+  return units.length > 64 ? units.slice(0, 63).join('') + '…' : flat;
 };
+
+// مفتاح مقارنة الأسماء المعروضة: NFC/NFD والتطويل والتشكيل وياء/كاف
+// فارسية متطابقة بصريًا فلا مميّز ويسجَّل للشخص الغلط (مراجعة 17:56
+// منفذة). المفتاح للمقارنة فقط والعرض كما هو.
+export const nameKeyOf = (name) => safeName(name).normalize('NFC')
+  .replace(/[\u200B\u2060\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
+  .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643');
 
 // اسمان متطابقان لا يُميَّزان في شاشة التسجيل (مراجعة 16:26 منفذة):
 // مميّز ثابت بالمعرّف عند التكرار فقط، في النص والأزرار معًا.
@@ -369,7 +391,7 @@ const displayNames = (participants) => {
   // يتميّز المكرر (مراجعة+تدريب 16:56 منفذان): Map صريح.
   // اسم يختلف بـZWSP بس متطابق بصريًا فلا مميّز (مراجعة 17:14 منفذة):
   // مفتاح المقارنة يجرّد محارف العرض الصفرية والعرض كما هو.
-  const keyOf = (name) => safeName(name).replace(/[\u200B\u2060\uFEFF]/g, '');
+  const keyOf = nameKeyOf;
   const counts = new Map();
   for (const p of participants) counts.set(keyOf(p.name), (counts.get(keyOf(p.name)) ?? 0) + 1);
   return new Map(participants.map((p) => {
@@ -574,13 +596,13 @@ async function usersScreen(env, page = 0, focusId = null) {
   // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
   const userNameCounts = new Map();
-  for (const u of results) { const k = safeName(u.display_name).replace(/[\u200B\u2060\uFEFF]/g, ''); userNameCounts.set(k, (userNameCounts.get(k) ?? 0) + 1); }
+  for (const u of results) { const k = nameKeyOf(u.display_name); userNameCounts.set(k, (userNameCounts.get(k) ?? 0) + 1); }
   const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? safeName(role);
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
       `• ${safeName(u.display_name)} — ${roleLabel(u.role)}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
-    const dup = userNameCounts.get(safeName(u.display_name).replace(/[\u200B\u2060\uFEFF]/g, '')) > 1;
+    const dup = userNameCounts.get(nameKeyOf(u.display_name)) > 1;
     rows.push([btn(`⚙️ ${safeName(u.display_name || u.telegram_id)}${dup ? ` (#${u.telegram_id})` : ''}`, `user:${u.telegram_id}`)]);
   }
   lines.push(
@@ -822,7 +844,7 @@ async function parseAddUser(env, text) {
   // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
   // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.
   const existing = await env.DB.prepare(
-    'SELECT role, can_edit, active FROM telegram_users WHERE telegram_id = ?',
+    'SELECT role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
   ).bind(telegramId).first();
   const existingRole = String(existing?.role ?? '').trim().toLowerCase(); // دور شاذ الصيغة (مراجعة 17:26)
   if (existingRole === 'owner') return 'owner-exists';
@@ -849,7 +871,11 @@ async function parseAddUser(env, text) {
   // success:false من D1 كان يُعلن «اتضاف ✅» والقائمة بعده فاضية
   // (مراجعة 08:26 بتنفيذ): نجاح الكتابة يُثبت لا يُفترض.
   if (!upsert || upsert.success === false) return 'write-failed'; // غياب النتيجة ليس نجاحًا (مراجعة 14:56)
-  return { telegramId, name: rest, role, stillDisabled: existing ? !existing.active : false }; // إعادة إضافة معطّل لا تفعّله صامتًا (تدريب 15:26)
+  // إعادة إضافة مشرف مشاهدته مقفولة نجحت ظاهريًا بلا إعلان القيد
+  // المحفوظ (تدريب 17:56 منفذ): كل قيد محفوظ يُسمّى في رسالة النجاح.
+  return { telegramId, name: rest, role,
+    stillDisabled: existing ? !existing.active : false,
+    stillNoView: existing ? !existing.can_view : false };
 }
 
 
@@ -858,14 +884,21 @@ async function parseAddUser(env, text) {
 async function claimUpdate(env, updateId) {
   if (!Number.isInteger(updateId)) return true;
   await env.DB.prepare(
-    'CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime(\'now\')))',
+    'CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime(\'now\')), done INTEGER NOT NULL DEFAULT 0)',
   ).run();
+  // قواعد قائمة بلا عمود done: إضافته كسولة، ووجوده أصلًا خطأ متوقع.
+  await env.DB.prepare(
+    'ALTER TABLE processed_updates ADD COLUMN done INTEGER NOT NULL DEFAULT 0',
+  ).run().catch(() => {});
   // التنظيف بعد الحجز والاحتفاظ 30 يومًا كانا يبتلعان أول أمر بعد خمول
   // أسبوع لو Telegram أعاد تدوير update_id على رقم محجوز، برد نجاح كاذب
   // (تدريب 05:56 منفذ): تنظيف قبل الحجز واحتفاظ 48 ساعة (أطول من نافذة
   // إعادة تسليم Telegram البالغة 24 ساعة بهامش، لا بأضعاف).
+  // ختم الإتمام +2 يوم مع تنظيف -2 يوم جعل الاحتفاظ الفعلي ~4 أيام
+  // لا 48 ساعة (مراجعة 17:56 بالحساب): المتمم (done=1، seen_at =
+  // لحظة انتهاء الاحتفاظ) يُحذف عند بلوغها، والجارٍ البائت بعد يومين.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-2 days')",
+    "DELETE FROM processed_updates WHERE (done = 1 AND seen_at < datetime('now')) OR (done = 0 AND seen_at < datetime('now', '-2 days'))",
   ).run().catch((err) => console.error('bot claim cleanup failed:', err)); // فشل تنظيف صامت يراكم صفوفًا تبتلع معرّفًا معاد تدويره (مراجعة 13:26)
   // حجز بلا إتمام: موت التنفيذ بعد الحجز وقبل الأثر كان يبتلع الأمر
   // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). حجز أقدم من
@@ -921,7 +954,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     for (let attempt = 0; attempt < 2 && !stamped; attempt += 1) {
       try {
         const stamp = await env.DB.prepare(
-          "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
+          "UPDATE processed_updates SET seen_at = datetime('now', '+2 days'), done = 1 WHERE update_id = ?",
         ).bind(update.update_id).run();
         if (stamp?.success === false) throw new Error('D1 stamp success:false'); // مراجعة 13:56
         stamped = true;
@@ -1080,7 +1113,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     if (!callback) return;
     callbackAnswered = true;
     try {
-      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? String(text).slice(0, 200) : text }, fetchFn);
+      // قص code points لا UTF-16 يقطع surrogate (مراجعة 17:56)
+      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? [...String(text)].slice(0, 200).join('') : text }, fetchFn);
     } catch {
       // إجابة زر منتهية (query too old) ابتلعت سبب الرفض كله (تدريب
       // 09:26 منفذ): التنبيه المؤقت وحده قناة وحيدة، فالبديل رسالة دائمة.
@@ -1532,7 +1566,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}\n\n${screen.text}`,
+          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,

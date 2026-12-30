@@ -788,3 +788,34 @@ test('حارس الخطة: اكتمال أثناء جلب المستلمين ي�
   if (evening > 21) assert.equal(missed.reason, 'missed-morning', `فوات صباح مساءً اتصنف ${missed.reason}`);
   else assert.equal(missed.missedMorning, true, 'إرسال مسائي ابتلع فوات الصباح');
 });
+
+test('حارس الخطة: مهلة 429 محفوظة عبر تشغيلات التذكير', async () => {
+  // تدريب 17:56 منفذ: retry_after=7200 لم يُحفظ فضربت تشغيلة الساعة
+  // التالية الحظر من جديد وفاقمته بدل احترام مهلته.
+  let retryUntil = null;
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes("key = 'tg_retry_until'")) return { results: retryUntil ? [{ key: 'tg_retry_until', value: retryUntil }] : [] };
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 111 }] };
+      return { results: [] };
+    },
+    async run() {
+      if (sql.includes('tg_retry_until')) retryUntil = this.args[0];
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  let attempts = 0;
+  const floodFetch = async () => {
+    attempts += 1;
+    return new Response(JSON.stringify({ ok: false, error_code: 429,
+      description: 'Too Many Requests', parameters: { retry_after: 7200 } }),
+      { status: 429, headers: { 'content-type': 'application/json' } });
+  };
+  const first = await runReminders(env, new Date('2026-12-30T08:00:00Z'), floodFetch); // 10 القاهرة
+  assert.equal(first.reason, 'no-delivery');
+  assert.ok(retryUntil, 'مهلة 429 ما اتحفظتش');
+  const second = await runReminders(env, new Date('2026-12-30T09:00:00Z'), floodFetch); // 11 القاهرة، جوه الحظر
+  assert.equal(second.reason, 'rate-limited', `تشغيلة جوه الحظر ما وقفتش: ${second.reason}`);
+  assert.equal(attempts, 1, 'تشغيلة جوه مهلة 429 ضربت الشبكة من جديد');
+});

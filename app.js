@@ -165,7 +165,16 @@ function normalizeBoard(data) {
       id: String(p.id),
       // اسم ببياض مزدوج/أخير ينهار بصريًا في HTML فيطابق جاره بلا مميّز
       // (تدريب 16:56 منفذ): التطبيع على الصيغة المعروضة نفسها.
-      name: String(p.name).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim() || 'بدون اسم',
+      // سقف 64 grapheme واسم تنسيق-فقط = «بدون اسم» كالبوت (مراجعة
+      // 17:56): اسم طويل مدّد الجدول وحوار التأكيد في الموقع وحده.
+      name: (() => {
+        const flat = String(p.name).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat)) return 'بدون اسم';
+        const units = typeof Intl !== 'undefined' && Intl.Segmenter
+          ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((x) => x.segment)
+          : [...flat];
+        return units.length > 64 ? units.slice(0, 63).join('') + '…' : flat;
+      })(),
       baseStreak: Number.isFinite(Number(p.baseStreak)) ? Math.max(0, Math.trunc(Number(p.baseStreak))) : 0, // سالب/كسري من مصدر شاذ كان يعرض سلسلة مستحيلة (مراجعة 17:26)
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
     }))
@@ -182,7 +191,11 @@ function normalizeBoard(data) {
   // العدّ لاتنين أبدًا (مراجعة+تدريب 16:56 منفذان): Map صريح.
   // اسم يختلف بـZWSP بس متطابق بصريًا (مراجعة 17:14 منفذة): مفتاح
   // المقارنة يجرّد محارف العرض الصفرية.
-  const nameKey = (n) => n.replace(/[\u200B\u2060\uFEFF]/g, '');
+  // NFC/NFD وتطويل وتشكيل وياء/كاف فارسية تطابق بصري بلا مميّز
+  // (مراجعة 17:56): نفس مفتاح البوت للمقارنة فقط.
+  const nameKey = (n) => n.normalize('NFC')
+    .replace(/[\u200B\u2060\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
+    .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643');
   const nameCounts = new Map();
   for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
   for (const p of participants) if (nameCounts.get(nameKey(p.name)) > 1) p.name = `${p.name} (#${p.id})`;

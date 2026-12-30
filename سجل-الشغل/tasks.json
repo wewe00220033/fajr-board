@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30 17:26",
+  "updated": "2026-12-30 17:56",
   "states": [
     "مفتوح",
     "شغال",
@@ -3739,6 +3739,12 @@
       "title": "نشر Worker تدريجي canary ببوابة ترقية ورجوع فوري بدل 100% دفعة واحدة",
       "state": "مفتوح",
       "why": "بحث 17:26 بمصادر أولية (وثائق Cloudflare gradual deployments وGoogle SRE Workbook canarying): deploy الحالي wrangler deploy يأخذ كل الحركة فورًا فعيب هارب يصل للكل. القبول: أمر مبوّب واحد اختبارات ثم versions upload بلا حركة ودخان موجّه للنسخة ونسبة صغيرة، ترقية مشروطة بأحداث دنيا وصفر 5xx من الجديدة مقابل القديمة ورد بوت ناجح ودورة cron سليمة، تسجيل معرّفي النسختين والنسب والأوقات، triggers deploy صريحة لأن versions upload لا يطبق cron، واختبار عقد يرفض wrangler deploy/secret put العاري في مسار النشر؛ طفرة نسخة ترمي 500 توقف الترقية وترجع 100% للقديمة. تحقق حي لسلوك scheduled أثناء التقسيم قبل ادعاء تغطية التذكير (قاعدة 431)"
+    },
+    {
+      "id": 623,
+      "title": "بيان حالة مرغوبة وفاحص انحراف إعدادات قراءة-فقط للمنصات الثلاث",
+      "state": "مفتوح",
+      "why": "بحث 17:56 بمصادر أولية (OpenGitOps continuously reconciled، Argo CD auto-sync/selfHeal، Terraform refresh-only، Telegram getWebhookInfo، GitHub Pages API، Wrangler [secrets] required): إعدادات حاسمة تعيش خارج الريبو (webhook curl في SETUP، مصدر Pages يدوي، أسماء أسرار) ولا قسم [secrets] في wrangler.toml فالنشر لا يتحقق من اكتمال الأسرار، وتعديل لوحة Cloudflare يغيّر الحي بلا أثر. القبول: ملف بيان مرغوب (Telegram url/allowed_updates/max_connections، Cloudflare أسماء أسرار وworkers_dev/preview_urls/cron، GitHub Pages build_type=workflow) وفاحص قراءة-فقط يقارن ويبلّغ بالفرق بلا تعديل وبلا طباعة قيم أسرار، fixture مطابق ينجح ومنحرف بحقل واحد يفشل مسمّيًا الحقل والقيمتين، غياب اعتماد/فشل قراءة فشل صريح، اختبار عقد صفر عمليات كتابة، وتشغيل حي موثق يحيل لمهام 62/604/618؛ لا self-heal تلقائي ولا Argo/Terraform"
     }
   ]
 }

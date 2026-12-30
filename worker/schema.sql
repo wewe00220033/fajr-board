@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS participants (
 -- تسجيل يوم لمشارك. الحالة present/absent فقط؛ غياب الصف نفسه هو «؟/ناقص»
 -- (يوم لسه ما اتسجلش)، فلا تُحفظ حالة missing هنا أبدًا.
 CREATE TABLE IF NOT EXISTS records (
-  date           TEXT    NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- YYYY-MM-DD مبطّن؛ غير المبطّن كان يختفي من كل الأسطح صامتًا (تدريب 07:26)
+  date           TEXT    NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date),  -- مبطّن وممكن تقويميًا؛ 2026-12-99 عدّى الشكل واختفى من كل الأسطح (تدريب 17:56)
   participant_id INTEGER NOT NULL REFERENCES participants (id),
   status         TEXT    NOT NULL CHECK (status IN ('present', 'absent')),
   updated_by     TEXT,              -- مين سجّل: web-admin أو telegram:<id>
@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS reminder_log (
 -- تنفيذ أمر منح/كتابة (يُنشأ أيضًا كسولًا في bot.js لقواعد قائمة).
 CREATE TABLE IF NOT EXISTS processed_updates (
   update_id INTEGER PRIMARY KEY,
-  seen_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  done      INTEGER NOT NULL DEFAULT 0  -- 1 = متمم وseen_at لحظة انتهاء احتفاظ 48 ساعة (مراجعة 17:56)
 );
 
 -- ── البذرة ────────────────────────────────────────────────────────────────
