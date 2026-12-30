@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v72';
+const CACHE = 'fajr-board-v73';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=72',
-  'app.js?v=72',
+  'styles.css?v=73',
+  'app.js?v=73',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -74,6 +74,17 @@ const precacheOne = async (cache, asset, generation) => {
   const response = await fetch(url);
   if (!response.ok || !typeMatches({ url }, response)) {
     throw new Error('precache type mismatch: ' + asset);
+  }
+  // حزمة مختلطة النسخ: HTML قديم من كاش HTTP مع JS جديد خُزّنا معًا
+  // فكسر الأوفلاين (تدريب 00:26): مراجع ?v= في HTML المستلم لازم
+  // تساوي نسخة الكاش قبل أي put، وإلا يفشل التثبيت وتبقى القديمة.
+  if (asset === './' || asset === 'index.html') {
+    const html = await response.clone().text();
+    const version = CACHE.match(/v(\d+)$/)?.[1];
+    const refs = [...html.matchAll(/(?:app\.js|styles\.css)\?v=(\d+)/g)].map((m) => m[1]);
+    if (!version || refs.length < 2 || refs.some((v) => v !== version)) {
+      throw new Error('precache bundle version mismatch: ' + asset);
+    }
   }
   if (generation !== precacheGeneration) return;
   await cache.put(asset, response);

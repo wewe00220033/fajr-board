@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus } from '../src/bot.js';
+import { displayLabels, fitTelegramText, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -4437,4 +4437,11 @@ test('حارس الخطة: توأم LRM يأخذ مميزًا وأمر صلاح�
   assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users')),
     'أمر صلاحية قديم كتب مستخدمًا');
   assert.match(sent.at(-1)?.text ?? '', /قديم التوقيت/, 'رفض الأمر القديم بلا تفسير');
+});
+
+test('حارس الخطة: قص ذيل الشاشة لا يقطع إيموجي لنصف surrogate (00:26)', () => {
+  const tail = ['الناقصين: ' + 'س'.repeat(3900) + '😀' + 'س'.repeat(200)];
+  const out = fitTelegramText(['رأس'], [], tail);
+  assert.ok(out.isWellFormed(), 'نص الشاشة غير صالح الترميز بعد القص');
+  assert.ok(out.length <= 4096, 'نص الشاشة تجاوز حد Telegram');
 });

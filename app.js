@@ -816,7 +816,9 @@ function renderTable() {
       ? ' — كل السجل المعروف.'
       : end > addDays(state.today, state.period.after)
         ? ' — النهاية ممتدة لآخر سجل مستقبلي موجود، أبعد من النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + '.'
-        : ' — النهاردة - ' + state.period.before + ' لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
+        : start > addDays(state.today, -(Number.isFinite(state.period.before) ? state.period.before : 14))
+          ? ' — البداية مقصوصة عند أول يوم معروف، فمفيش صفوف قبلها رغم فترة النهاردة - ' + state.period.before + '.'
+          : ' — النهاردة - ' + state.period.before + ' لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
     (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '') + truncated;
 
   const head = $('boardHead');
@@ -1000,7 +1002,10 @@ async function recordMany(entries) {
       if (!applied) {
         // لوحة الاسترداد أقدم فرفضها applyBoard وبقي التفاؤلي معروضًا:
         // المقارنة ضده كانت تصنع تأكيد نجاح كاذبًا (مراجعة 14:26 منفذة).
-        state.records = snapshot;
+        // نجاح جزئي مؤكد كان يختفي لو فشل الاسترداد (مراجعة 00:26):
+        // اللقطة + المؤكد بس، فالرسالة واللوحة متطابقتان.
+        state.records = JSON.parse(JSON.stringify(snapshot));
+        applyLocally(entries.slice(0, savedCount));
         if (genericError) {
           showMessage('مش متأكد التسجيل وصل الخادم ولا لا (' + genericError.message + ') ونسخة الخادم المستردة أقدم من المعروضة — رجعنا لما قبل المحاولة، حدّث الصفحة قبل ما تعيد التسجيل.', 'error');
         }
@@ -1017,7 +1022,8 @@ async function recordMany(entries) {
         }
       }
     } catch (e) {
-      state.records = snapshot; // الخادم مش بيرد أصلًا: نرجع لما قبل المحاولة
+      state.records = JSON.parse(JSON.stringify(snapshot));
+      applyLocally(entries.slice(0, savedCount)); // المؤكد يفضل ظاهرًا (مراجعة 00:26)
       if (genericError) {
         showMessage('مش متأكد التسجيل وصل الخادم ولا لا (' + genericError.message + ') والخادم مش بيرد — حدّث الصفحة قبل ما تعيد التسجيل.', 'error');
       }
@@ -1231,19 +1237,20 @@ async function refresh(manual) {
     try {
       const { board, reason } = await fetchBoardData();
       if (seq !== state.refreshSeq) return; // رد أقدم متأخر لا يدهس أحدث
+      // حفظ التجريبي بعد applyBoard كان يكتب لقطة الخادم الحقيقية في
+      // DEMO_KEY ويخفي التحذير (مراجعة+تدريب 00:26): الحفظ قبل التطبيق
+      // فعلًا، والحالة لسه تجريبية وقت القرار والتنفيذ.
+      let demoUnsavedWarning = '';
+      if (state.demoUnsaved) {
+        if (saveDemoData()) state.demoUnsaved = false;
+        else { demoUnsavedWarning = ' تنبيه: كان فيه تسجيل تجريبي في الذاكرة بس ما اتحفظش محليًا واختفى برجوع البيانات الحقيقية.'; state.demoUnsaved = false; }
+      }
       // إعلان الرجوع قبل فحص تطبيق اللوحة كان نجاحًا كاذبًا لو رُفضت
       // كقديمة (مراجعة 14:56): الوضع والرسالة بعد التطبيق الفعلي بس.
       if (!applyBoard(board, true)) {
         renderAll();
         showMessage('الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
         return;
-      }
-      // تسجيل تجريبي غير محفوظ ضاع صامتًا عند رجوع API (مراجعة 23:56):
-      // محاولة حفظ أخيرة وتحذير صريح قبل تطبيق لوحة الخادم.
-      let demoUnsavedWarning = '';
-      if (state.demoUnsaved) {
-        if (saveDemoData()) state.demoUnsaved = false;
-        else { demoUnsavedWarning = ' تنبيه: كان فيه تسجيل تجريبي في الذاكرة بس ما اتحفظش محليًا واختفى برجوع البيانات الحقيقية.'; state.demoUnsaved = false; }
       }
       const demoAdminDropped = isAdmin() && !apiAdminToken(); // مشرف التجريبي كان يسقط صامتًا عند رجوع API (تدريب 21:56)
       state.modeReason = reason;
@@ -1266,7 +1273,12 @@ async function refresh(manual) {
     }
     const wasToday = state.today;
     state.today = todayLocalKey();
+    // تحديث تجريبي واحد كان يلوّث مرساة تاريخ الخادم بتاريخ جهاز متقدم
+    // فيُرفض رجوع API (تدريب 00:26): نفس عزل enterDemo لكل مستدعٍ.
+    const savedServerDate = state.lastServerDate;
     applyBoard(loadDemoData(), true);
+    state.lastServerDate = savedServerDate;
+    state.staleServerDate = false;
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
     if (manual) showMessage('اتحدثت البيانات التجريبية المحلية.', 'ok');

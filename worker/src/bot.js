@@ -572,7 +572,7 @@ const looksLikeCommand = (msg) => {
 // نص قائمة بميزانية حد Telegram 4096: 90 مشاركًا كسروا /board صامتًا
 // (تدريب 16:26 منفذ) — قصّ معلن بعدد المحذوف لا موت صامت، والتصفيح
 // الكامل مهمة 619.
-const fitTelegramText = (head, itemLines, tail) => {
+export const fitTelegramText = (head, itemLines, tail) => {
   const budget = 4000;
   const lines = [...head];
   // الذيل وحده (20 اسمًا عند سقف safeName) كسر 4096 رغم قص البنود
@@ -582,8 +582,11 @@ const fitTelegramText = (head, itemLines, tail) => {
   while ([...head, ...tailLines].join('\n').length > budget - 120 && tailLines.length) {
     const last = tailLines[tailLines.length - 1];
     const over = [...head, ...tailLines].join('\n').length - (budget - 120);
-    tailLines[tailLines.length - 1] = last.length > over + 1
-      ? `${last.slice(0, last.length - over - 1)}…` : '…';
+    // قص بوحدات UTF-16 كان يقطع إيموجي لنصف surrogate وحيد فيرفض
+    // Telegram النص (مراجعة 00:26): إسقاط high surrogate أخير قبل العلامة.
+    let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
+    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+    tailLines[tailLines.length - 1] = cut ? `${cut}…` : '…';
     if (tailLines[tailLines.length - 1] === '…') break;
   }
   let used = [...head, ...tailLines].join('\n').length;
@@ -886,7 +889,8 @@ async function userDetailScreen(env, telegramId) {
     `الرقم: ${u.telegram_id}`,
     `الدور: ${staleOwner ? 'مالك قديم ⚠️ — يُعامل admin لحد ما تخفّضه من الزرار تحت' : (ROLE_AR[u.role] ?? safeName(u.role))}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
-    `يقدر يسجّل: ${canEdit(staleOwner ? { ...u, role: 'admin' } : u) ? 'أيوه' : 'لأ'} // دور خام owner قال «أيوه» وcan_edit=0 فعليًا لا (مراجعة 22:56)${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
+    // دور خام owner قال «أيوه» وcan_edit=0 فعليًا لا (مراجعة 22:56) — تعليق كود لا نص رسالة (مراجعة 00:26)
+    `يقدر يسجّل: ${canEdit(staleOwner ? { ...u, role: 'admin' } : u) ? 'أيوه' : 'لأ'}${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
     `الحالة: ${u.active ? 'نشط' : 'معطّل'}`,
   ].join('\n');
 

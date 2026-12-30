@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 341, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 343, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,8 +593,8 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 641, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
-  assert.ok(Math.max(...ids) >= 641, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 643, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
+  assert.ok(Math.max(...ids) >= 643, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; },
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=73"><script src="app.js?v=73"></script>',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=72') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=73') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1093,7 +1093,7 @@ test('حارس الخطة: فشل تسجيل وفشل إعادة جلب يرجّ
   // طفرة 10:56: حذف استعادة snapshot عدّى، والقيم التفاؤلية كانت تفضل
   // معروضة رغم رسالة «رجعنا لآخر نسخة معروفة».
   const body = section(appJs, 'async function recordMany', '\n}\n');
-  assert.match(body, /catch \(e\) \{\s*state\.records = snapshot;/,
+  assert.match(body, /catch \(e\) \{\s*state\.records = JSON\.parse\(JSON\.stringify\(snapshot\)\);/,
     'استعادة لقطة ما قبل المحاولة غائبة من مسار فشل إعادة الجلب');
 });
 
@@ -1341,8 +1341,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 793,
-    'worker/test/handlers.test.mjs': 599,
+    'test/agreement.test.mjs': 799,
+    'worker/test/handlers.test.mjs': 601,
     'worker/test/reminders.test.mjs': 128,
     'worker/test/streaks.test.mjs': 52,
   };
@@ -1490,7 +1490,8 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   const sandbox = {
     console, setTimeout, clearTimeout, AbortController,
     URL,
-    fetch: async (url) => ({ ok: true,
+    fetch: async (url) => ({ ok: true, clone() { return this; },
+      text: async () => '<link href="styles.css?v=73"><script src="app.js?v=73"></script>',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1513,7 +1514,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=72', 'index.html', 'styles.css?v=72'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=73', 'index.html', 'styles.css?v=73'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1786,7 +1787,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=72']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=73']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2307,7 +2308,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 641, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 643, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2679,7 +2680,7 @@ test('حارس الخطة: جرد عبارات schema مغلق واسترداد 
   // مراجعة 14:26: مقارنة الاسترداد ضد التفاؤلي بعد رفض لوحة أقدم صنعت
   // تأكيد نجاح كاذبًا؛ applyBoard يعلن التطبيق والمقارنة مشروطة به.
   assert.match(appJs, /const applied = applyBoard\(recovered\.board, true\)/);
-  assert.match(appJs, /if \(!applied\) \{[\s\S]*?state\.records = snapshot;/);
+  assert.match(appJs, /if \(!applied\) \{[\s\S]*?state\.records = JSON\.parse\(JSON\.stringify\(snapshot\)\);/);
   assert.match(appJs, /return false; \/\/ لم تُطبق/);
   // تدريب 14:26: ?admin= بقي في العنوان بلا تنظيف ولا تحذير
   assert.match(appJs, /\[\?;&\]admin\(\?:=\|&\|;\|\$\)\/i\.test\(location\.search\)/);
@@ -2703,8 +2704,8 @@ test('حارس الخطة: تسميات aria للتنقل ومهلة Telegram و
   // مراجعة 14:56: تعليق Cache Storage أوقف التنقل قبل الشبكة، وأصل
   // اختياري معلّق منع تفعيل SW — مهلتان صريحتان.
   const swJs = read('sw.js');
-  assert.match(swJs, /const safeCacheMatch =[\s\S]*?1500, undefined/, 'قراءة الكاش بلا مهلة');
-  assert.match(swJs, /withTimeout\(precacheOne\(cache, a, optionalGeneration\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
+  assert.match(serviceWorker, /const safeCacheMatch =[\s\S]*?1500, undefined/, 'قراءة الكاش بلا مهلة');
+  assert.match(serviceWorker, /withTimeout\(precacheOne\(cache, a, optionalGeneration\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
 });
 
 test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غائب ومهلات SW وعلم تجريبي', () => {
@@ -2720,9 +2721,9 @@ test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غ�
   assert.match(appJs, /state\.demoUnsaved = false; \/\/ علم تسجيل محذوف/,
     'إعادة تعيين التجريبي لا تصفّر علم غير المحفوظ');
   const swJs = read('sw.js');
-  assert.match(swJs, /withTimeout\(Promise\.all\(ASSETS\.map\(\(a\) => precacheOne\(cache, a, generation\)\)\), 15000/, 'precache بلا مهلة أو بلا فحص نوع يعلّق/يسمّم التثبيت');
-  assert.match(swJs, /withTimeout\(caches\.keys\(\), 5000/, 'caches.keys بلا مهلة يعلّق التفعيل');
-  assert.match(swJs, /Promise\.resolve\(self\.skipWaiting\(\)\)\.catch/, 'رفض skipWaiting يفشل كاشًا سليمًا');
+  assert.match(serviceWorker, /withTimeout\(Promise\.all\(ASSETS\.map\(\(a\) => precacheOne\(cache, a, generation\)\)\), 15000/, 'precache بلا مهلة أو بلا فحص نوع يعلّق/يسمّم التثبيت');
+  assert.match(serviceWorker, /withTimeout\(caches\.keys\(\), 5000/, 'caches.keys بلا مهلة يعلّق التفعيل');
+  assert.match(serviceWorker, /Promise\.resolve\(self\.skipWaiting\(\)\)\.catch/, 'رفض skipWaiting يفشل كاشًا سليمًا');
   const botJs = read('worker/src/bot.js');
   assert.match(botJs, /Intl\.Segmenter\('ar', \{ granularity: 'grapheme' \}\)/, 'قصّ الاسم بلا حدود grapheme يكسر عناقيد إيموجي');
 });
@@ -2818,8 +2819,9 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const puts = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true,
-      headers: { get: () => 'text/html' } }), // صيانة ترد على كل شيء
+    fetch: async (url) => new Response(
+      '<link href="styles.css?v=73"><script src="app.js?v=73"></script>',
+      { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
       match: async () => undefined, keys: async () => [], delete: async () => true,
@@ -2927,7 +2929,7 @@ test('حارس الخطة: وجهة الرد هوية وتصفيح أزرار و
   assert.match(botJs, /err\?\.errorCode === 429\) return false;/, 'بديل إجابة callback يرسل أثناء flood-wait');
   assert.match(botJs, /CAST\(excluded\.value AS INTEGER\) > CAST\(settings\.value AS INTEGER\)/, 'مهلة 429 أقصر تدهس أطول');
   assert.match(remJs, /displayLabels\(participants\)/, 'تذكير بتسميات خام مزوّرة');
-  assert.match(swJs, /generation !== precacheGeneration/, 'كتابة كاش متأخرة بعد مهلة التثبيت');
+  assert.match(serviceWorker, /generation !== precacheGeneration/, 'كتابة كاش متأخرة بعد مهلة التثبيت');
   assert.match(botJs, /WHERE EXISTS \(SELECT 1 FROM participants WHERE id = \? AND active = 1\)/, 'شرط نشاط المشارك بره SQL الكتابة');
   assert.match(appJs, /u\.protocol === 'http:' && \(u\.hostname === 'localhost'/, 'مخطط apiBase غير مقيد على localhost');
 });
@@ -3146,4 +3148,17 @@ test('حارس الخطة: طباعة وإعلان وتباين يدوي وعق�
   assert.match(botJs, /Default_Ignorable_Code_Point/, 'بوت الاسم لا يطوي Default Ignorable');
   assert.match(botJs, /err\.ambiguous = true/, 'مهلة Telegram لا تُصنف غامضة');
   assert.match(botJs, /stale-command/, 'أمر الصلاحية القديم بلا حارس حداثة');
+});
+
+test('حارس الخطة: حفظ تجريبي قبل التطبيق ونجاح جزئي ومرساة وحزمة SW (00:26)', () => {
+  const refreshDemo = appJs.slice(appJs.indexOf('async function refresh'));
+  assert.ok(refreshDemo.indexOf('saveDemoData()') < refreshDemo.indexOf('applyBoard(board, true)'),
+    'حفظ التجريبي بعد تطبيق لوحة الخادم يكتب الحقيقي في DEMO_KEY');
+  assert.equal((appJs.match(/applyLocally\(entries\.slice\(0, savedCount\)\)/g) || []).length, 2,
+    'نجاح جزئي مؤكد يختفي عند فشل الاسترداد في أحد الفرعين');
+  assert.ok((appJs.match(/state\.lastServerDate = savedServerDate;/g) || []).length >= 2,
+    'مستدعي تجريبي بلا عزل مرساة تاريخ الخادم');
+  assert.match(appJs, /البداية مقصوصة عند أول يوم معروف/, 'شرح مدى الجدول يدّعي بداية غير المعروضة');
+  assert.match(serviceWorker, /precache bundle version mismatch/, 'حزمة SW مختلطة النسخ تُخزّن أوفلاين');
+  assert.doesNotMatch(botJs, /لأ'\} \/\/ دور خام/, 'تعليق تطوير داخل نص رسالة مستخدم');
 });
