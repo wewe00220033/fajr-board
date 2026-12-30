@@ -279,7 +279,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   // التذكيرات لسنين (مراجعة 18:26).
   if (Number.isFinite(retryUntil) && retryUntil > now.getTime()
     && retryUntil <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
-    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil, ...missedEveningPart };
+    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
   // قيمة فوق السقف تُتجاهل لكنها بقيت في settings فدخلت النطاق بعد
   // يوم وحجبت خانة كأنها حظر حقيقي (مراجعة 20:56 منفذة بتشغيلتين):
@@ -300,10 +300,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   // بلا إشارة (مراجعة 18:26): خسارة السباق changes=0 وحدها already،
   // وsuccess:false/غياب meta فشل صريح يدخل رمي scheduled.
   if (!claim || claim.success === false || !claim.meta) {
-    return { sent: false, date, hour, slot, reason: 'claim-failed', ...missedEveningPart };
+    return { sent: false, date, hour, slot, reason: 'claim-failed', ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
   if (!claim.meta.changes) {
-    return { sent: false, date, hour, slot, reason: 'already-sent', ...missedEveningPart };
+    return { sent: false, date, hour, slot, reason: 'already-sent', ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
 
   // فك الحجز نفسه قد يرمي فيجمّد الخانة ويخفي سبب الفشل الأصلي
@@ -403,11 +403,11 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     // نتيجة غامضة (200 بجسم فاسد) قد تكون وصلت: فك الحجز كرّر التذكير
     // في نفس الخانة (تدريب 19:56 منفذ) فالحجز يبقى والسبب معلن.
     if (failures.some((f) => f.ambiguous)) {
-      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false, ...missedEveningPart };
+      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
     }
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
   }
   // مشرف حظر البوت/لم يبدأه كان يفقد التذكير صامتًا كل يوم والمالك لا
   // يعرف (تدريب 19:56 منفذ): إشعار مرة في الخانة باسم المعرّف والعلاج.

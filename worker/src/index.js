@@ -204,7 +204,8 @@ async function handleRecord(request, env, url) {
   if (!isValidDateString(date)) {
     return json(request, env, { error: 'التاريخ لازم يكون YYYY-MM-DD صالح.' }, 400);
   }
-  if (date > cairoNowParts().date) {
+  if (date > cairoNowParts().date && body?.status !== null) {
+    // الكتابة لمستقبل مرفوضة والمسح التصحيحي مسموح (مراجعة 01:26 منفذة)
     return json(request, env, { error: 'ما ينفعش تسجيل يوم لسه جاي.' }, 400);
   }
   if (date < INITIATIVE_START && body?.status !== null) {
@@ -279,7 +280,7 @@ async function handleWebhook(request, env) {
   // الأخطاء الداخلية بتتسجل في لوج الـ Worker.
   // غياب update_id من ويبهوك حقيقي تزوير/فساد: حجز منع التكرار بلا
   // مفتاح = إعادة منح صلاحية عند إعادة التسليم (تدريب 18:56 منفذ).
-  if (!Number.isInteger(update?.update_id)) {
+  if (!Number.isSafeInteger(update?.update_id) || update.update_id <= 0) { // سالب/ضخم يُحجز ويبتلع غيره (مراجعة 01:26)
     console.error('webhook bad update_id dropped');
     return new Response('ok', { status: 200 });
   }

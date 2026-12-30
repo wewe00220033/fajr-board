@@ -199,7 +199,7 @@ test('حارس الخطة: فشل التذكير للجميع يفك الحجز 
     { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
     { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   // رفض صريح 400 فشل مؤكد يفك الحجز؛ رمي الشبكة غامض (23:56)
   const failingFetch = async () => new Response(
     JSON.stringify({ ok: false, error_code: 400, description: 'bad request' }),
@@ -240,7 +240,7 @@ test('حارس الخطة: ساعات التذكير تغطي النافذتين
   };
   // 09:00 UTC شتاءً = 11:00 القاهرة: آخر ساعة صباحية، والتسجيل ناقص
   const result = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.sent, true);
   const callbacks = (sent[0]?.reply_markup?.inline_keyboard ?? []).flat()
@@ -276,7 +276,7 @@ test('حارس الخطة: فشل تذكير جزئي يبقي الحجز فلا
     { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
     { telegram_id: 666, role: 'admin', can_edit: 1, can_view: 0, active: 1 }, // مشاهدة مقفولة: لا تذكير بأسماء الناقصين (تدريب 21:26)
   ]);
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const partialFetch = async (url, init) => {
     const body = JSON.parse(init.body);
     if (body.chat_id === 111) throw new Error('blocked');
@@ -307,7 +307,7 @@ test('حارس الخطة: نص كل زر تذكير مقترن بفعله مش 
     });
   };
   const result = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.sent, true);
   const byText = new Map((sent[0]?.reply_markup?.inline_keyboard ?? []).flat()
@@ -331,7 +331,7 @@ test('حارس الخطة: زر فتح اللوحة في التذكير يظهر
       });
     };
     const result = await runReminders(
-      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB, ...extra },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB, ...extra },
       new Date('2026-12-29T09:00:00Z'), fetchFn);
     assert.equal(result.sent, true);
     return (sent[0]?.reply_markup?.inline_keyboard ?? []).flat();
@@ -364,7 +364,7 @@ test('حارس الخطة: حجز تذكير خسره سباق تشغيلتين 
     });
   };
   const result = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.reason, 'already-sent');
   assert.equal(sends, 0, 'تذكير اتبعت رغم خسارة حجز السباق');
@@ -395,7 +395,7 @@ test('حارس الخطة: نص التذكير المرسل يسمي اللي ل
     });
   };
   const result = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.sent, true);
   assert.ok(sent[0]?.text?.includes('سليم'),
@@ -428,7 +428,7 @@ test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء ال
     sends += 1;
     return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
   };
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const first = await runReminders(env, new Date('2027-10-28T20:00:00Z'), fetchFn);
   const second = await runReminders(env, new Date('2027-10-28T21:00:00Z'), fetchFn);
   assert.equal(first.sent, true, 'التشغيلة الأولى ما بعتتش');
@@ -458,7 +458,7 @@ test('حارس الخطة: صفر مشاركين مش اكتمال وحد الم
   const b = reminderTimesForDate('2026-01-01');
   assert.notEqual(a.morning.hour, b.morning.hour, 'صباحي حد المرساة كرر');
   assert.notEqual(a.evening.hour, b.evening.hour, 'مسائي حد المرساة كرر');
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x',
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x',
     DB: { prepare: () => ({ bind() { return this; },
       async all() { return { results: [] }; }, async first() { return null; } }) } };
   const r = await runReminders(env, new Date('2026-12-29T09:00:00Z'),
@@ -472,7 +472,7 @@ test('حارس الخطة: صفر مشاركين برّه النافذة مش ف
   // استعلام المستلمين قبل أي إرسال.
   const emptyDb = { prepare: () => ({ bind() { return this; },
     async all() { return { results: [] }; }, async first() { return null; } }) };
-  const env0 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: emptyDb };
+  const env0 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: emptyDb };
   const r0 = await runReminders(env0, new Date('2026-12-30T01:00:00Z'),
     async () => { throw new Error('ما يبعتش'); }); // 03:00 القاهرة
   assert.equal(r0.reason, 'not-due', 'صفر مشاركين برّه النافذة فشّل cron');
@@ -491,7 +491,7 @@ test('حارس الخطة: صفر مشاركين برّه النافذة مش ف
     },
     async first() { return null; },
     async run() { return { meta: { changes: 1 } }; } }; } };
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   await assert.rejects(
     runReminders(env, new Date('2026-12-30T08:00:00Z'), async () => { throw new Error('ما يبعتش'); }),
     /D1 transient/);
@@ -523,7 +523,7 @@ test('حارس الخطة: اكتمال اليوم موصول في runReminders 
   });
   const noFetch = async () => { throw new Error('ما يبعتش'); };
   const complete = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: mkDb({
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: mkDb({
       participants: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }],
       records: [{ date: '2026-12-29', participant_id: 1, status: 'present' }],
       sentSlots: [],
@@ -532,7 +532,7 @@ test('حارس الخطة: اكتمال اليوم موصول في runReminders 
   assert.equal(complete.reason, 'complete', 'يوم مكتمل ما وقفش التذكير في runReminders');
   assert.equal(complete.sent, false);
   const zeroAfterSent = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: mkDb({
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: mkDb({
       participants: [], records: [], sentSlots: ['morning'],
     }) },
     new Date('2026-12-29T09:00:00Z'), noFetch);
@@ -582,14 +582,14 @@ test('حارس الخطة: اكتمال أثناء التشغيلة يوقف ا�
   const noFetch = async () => { throw new Error('fetch must not be called'); };
   const a = mk({ completeAfterClaim: true, releaseThrows: false });
   const done = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: a.DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: a.DB },
     new Date('2026-12-29T09:00:00Z'), noFetch);
   assert.equal(done.reason, 'complete', 'تذكير اتبعت رغم اكتمال اليوم أثناء التشغيلة');
   assert.ok(a.writes.some((s) => s.startsWith('DELETE FROM reminder_log')), 'حجز خانة مكتملة ما اتفكش');
 
   const b = mk({ completeAfterClaim: false, releaseThrows: true });
   const failed = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: b.DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: b.DB },
     new Date('2026-12-29T09:00:00Z'),
     async () => new Response(JSON.stringify({ ok: false, error_code: 400, description: 'bad' }),
       { status: 400, headers: { 'content-type': 'application/json' } }));
@@ -628,7 +628,7 @@ test('حارس الخطة: نص التذكير من القراءة الطازج�
       { headers: { 'content-type': 'application/json' } });
   };
   const res = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(res.sent, true);
   const text = sent.map((b) => b.text ?? '').join('\n');
@@ -656,7 +656,7 @@ test('حارس الخطة: صفر مشاركين في القراءة الطاز�
     },
   }) };
   const res = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'),
     async () => { throw new Error('fetch must not be called'); });
   assert.equal(res.reason, 'no-participants');
@@ -679,7 +679,7 @@ test('حارس الخطة: عطل D1 في القراءة الطازجة بعد �
       },
       run: (...a) => stmt.run(...a) };
   } };
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: flakyDb };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: flakyDb };
   const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
     { headers: { 'content-type': 'application/json' } });
   await assert.rejects(
@@ -698,7 +698,7 @@ test('حارس الخطة: ساعات تذكير ذهبية مثبّتة وما�
     morning: { slot: 'morning', hour: 9 }, evening: { slot: 'evening', hour: 23 },
   });
   const DB = { prepare: () => ({ bind() { return this; }, async all() { return { results: [] }; } }) };
-  const ids = await reminderRecipients({ OWNER_TELEGRAM_ID: '01012345678', BOT_TOKEN: 'x', DB });
+  const ids = await reminderRecipients({ OWNER_TELEGRAM_ID: '01012345678', BOT_TOKEN: '424242424:x', DB });
   assert.deepEqual(ids, [], 'موبايل بصفر بادئ دخل مستقبلي التذكير');
 });
 
@@ -723,7 +723,7 @@ test('حارس الخطة: 429 يوقف حلقة التذكير ونص النا�
     { telegram_id: 222, role: 'admin', can_edit: 1, active: 1 },
   ];
   const { DB } = reminderDb(users);
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   let attempts = 0;
   const floodFetch = async () => {
     attempts += 1;
@@ -751,7 +751,7 @@ test('حارس الخطة: نص تذكير بناقصين كتير تحت حد T
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
     return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
-  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.sent, true);
   assert.ok(sent[0].text.length <= 4096, `نص التذكير ${sent[0].text.length} فوق حد Telegram`);
@@ -779,7 +779,7 @@ test('حارس الخطة: اكتمال أثناء جلب المستلمين ي�
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
     return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
-  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-30T09:00:00Z'), fetchFn); // 11:00 القاهرة
   assert.equal(result.reason, 'complete', `تذكير اتبعت بعد الاكتمال: ${JSON.stringify(result)}`);
   assert.equal(sent.length, 0, 'رسالة تذكير وصلت رغم الاكتمال أثناء جلب المستلمين');
@@ -793,7 +793,7 @@ test('حارس الخطة: اكتمال أثناء جلب المستلمين ي�
     },
     async run() { return { success: true, meta: { changes: 1 } }; } }) };
   const evening = reminderTimesForDate('2027-01-01').evening.hour;
-  const missed = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: DB2 },
+  const missed = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: DB2 },
     new Date(`2027-01-01T${String(21 - 2).padStart(2, '0')}:00:00Z`), fetchFn);
   if (evening > 21) assert.equal(missed.reason, 'missed-morning', `فوات صباح مساءً اتصنف ${missed.reason}`);
   else assert.equal(missed.missedMorning, true, 'إرسال مسائي ابتلع فوات الصباح');
@@ -814,7 +814,7 @@ test('حارس الخطة: مهلة 429 محفوظة عبر تشغيلات ال�
       if (sql.includes('tg_retry_until')) retryUntil = this.args[0];
       return { success: true, meta: { changes: 1 } };
     } }) };
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   let attempts = 0;
   const floodFetch = async () => {
     attempts += 1;
@@ -850,7 +850,7 @@ test('حارس الخطة: فشل إدراج حجز التذكير claim-failed 
       { headers: { 'content-type': 'application/json' } });
   };
   const result = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.reason, 'claim-failed', 'فشل الحجز اتصنف نجاحًا أخضر');
   assert.equal(sends, 0);
@@ -875,7 +875,7 @@ test('حارس الخطة: tg_retry_until أبعد من السقف فساد لا
       { headers: { 'content-type': 'application/json' } });
   };
   const result = await runReminders(
-    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.notEqual(result.reason, 'rate-limited', 'قيمة مهلة فاسدة قفلت التذكير');
   assert.ok(sends > 0, 'التذكير ما حاولش رغم فساد المهلة المحفوظة');
@@ -920,7 +920,7 @@ test('حارس الخطة: مهلة 429 المسمومة فوق السقف تُ�
       if (sql.startsWith("DELETE FROM settings WHERE key = 'tg_retry_until'")) retryUntil = null;
       return { success: true, meta: { changes: 1 } };
     } }) };
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   let sends = 0;
   const fetchFn = async () => { sends += 1;
     return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
@@ -1059,7 +1059,7 @@ test('حارس الخطة: مهلة شبكة بعد الإرسال غامضة و
   const { DB, writes } = reminderDb([
     { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
   ]);
-  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const timeoutFetch = async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; };
   const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), timeoutFetch);
   assert.equal(result.reason, 'ambiguous-delivery', 'مهلة الشبكة اتصنفت فشلًا مؤكدًا');
@@ -1076,7 +1076,7 @@ test('حارس الخطة: مهلة شبكة بعد الإرسال غامضة و
     };
     return stmt;
   } };
-  const r2 = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: DB2 },
+  const r2 = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: DB2 },
     new Date('2026-12-29T10:00:00Z'), timeoutFetch);
   assert.equal(r2.missedEveningCheckFailed, true, 'فشل فحص فوات أمس ابتُلع');
 });

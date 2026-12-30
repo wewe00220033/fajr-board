@@ -171,7 +171,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
   if (!isValidDateString(date)) return false; // تاريخ بلاحقة كان يتكتب من أي باب مستقبلي (مراجعة 19:54)
-  if (date > cairoNowParts().date) return false;
+  if (date > cairoNowParts().date && status !== null) return false; // مسح تصحيحي لمستقبلي مسموم مسموح كقبل البداية (مراجعة 01:26)
   // سجل شاذ قبل البداية كان لا يُمسح تصحيحيًا من أي سطح (مراجعة
   // 14:56): الكتابة قبل البداية مرفوضة، والمسح التصحيحي مسموح.
   if (date < INITIATIVE_START && status !== null) return false;
@@ -195,11 +195,17 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   const authBind = authTelegramId ? [authTelegramId] : [];
   // CAS للحالة المتوقعة داخل SQL الكتابة: تبويب قديم كان يدهس غيابًا
   // سجّله البوت بلا تعارض (تدريب 00:56 منفذ). undefined = باب قديم.
+  // CAS يقارن بالمعنى لا الصيغة: صف «حاضر» يعرضه الموقع present فيبعت
+  // expected=present، والمقارنة الحرفية قفلت الخلية للأبد (مراجعة 01:26
+  // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
+  // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
+  const PRESENT_ALIASES = "'present', 'حاضر', '✓', '✔'";
+  const ABSENT_ALIASES = "'absent', 'غائب', '#', '✗', '✕'";
   const expectedClause = expected === undefined ? ''
     : expected === null
-      ? ' AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ?)'
-      : ` AND EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND lower(trim(status, ${SQL_WS})) = ?)`;
-  const expectedBind = expected === undefined ? [] : expected === null ? [date, participantId] : [date, participantId, expected];
+      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND lower(trim(status, ${SQL_WS})) IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
+      : ` AND EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND lower(trim(status, ${SQL_WS})) IN (${expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES}))`;
+  const expectedBind = expected === undefined ? [] : [date, participantId];
   let result;
   if (status === null) {
     result = await env.DB.prepare(`DELETE FROM records WHERE date = ? AND participant_id = ?
@@ -239,7 +245,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   if (expected !== undefined && result?.meta && result.meta.changes === 0) {
     const cur = await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
       .bind(date, participantId).first();
-    const curNorm = cur ? normalizeStatus(cur.status) : null;
+    const curRaw = cur ? normalizeStatus(cur.status) : null;
+    const curNorm = curRaw === 'present' || curRaw === 'absent' ? curRaw : null; // missing/غير معروف = ناقص كالعرض
     if (curNorm !== expected) return 'conflict';
     if (status !== null) return false;
   }
@@ -309,6 +316,11 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 
 /** نداء Telegram Bot API. fetchFn قابل للحقن عشان الاختبارات. */
 export async function tg(env, method, payload, fetchFn = fetch) {
+  // توكن مشوّه فيه ../ كان يحوّل sendMessage لـgetMe ويُحسب «وصل»
+  // (مراجعة 01:26 منفذة): صيغة BotFather فقط، فشل مغلق قبل أي نداء.
+  if (!/^\d+:[A-Za-z0-9_-]+$/.test(String(env.BOT_TOKEN ?? '').trim())) {
+    throw new Error('BOT_TOKEN صيغته غلط — لازم يكون بصيغة رقم:سر من BotFather.');
+  }
   let res;
   try {
     res = await fetchFn(`https://api.telegram.org/bot${String(env.BOT_TOKEN ?? '').trim()}/${method}`, {
@@ -501,12 +513,18 @@ export const safeName = (name) => {
   // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
   // محسوبًا في الاكتمال بلا إشارة (مراجعة 17:56 منفذة): لا حرف/رقم/
   // إيموجي مرئي = «بدون اسم»، مع بقاء ZWNJ/ZWJ داخل اسم حقيقي.
-  if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat)) return 'بدون اسم';
+  // اسم @victim أو رابط أو /أمر يفعّله Telegram تلقائيًا في النص الخام
+  // (تدريب 01:26 منفذ): كسر الأنماط بـZWNJ غير مرئي عند العرض.
+  const inert = flat.replace(/@(?=[\w])/g, '@\u200c')
+    .replace(/(^|\s)\/(?=[A-Za-z])/g, '$1/\u200c')
+    .replace(/([\w])\.([\w])/g, '$1.\u200c$2')
+    .replace(/\+(?=\d)/g, '+\u200c');
+  if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(inert)) return 'بدون اسم';
   // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
   // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
   const units = typeof Intl !== 'undefined' && Intl.Segmenter
-    ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((s) => s.segment)
-    : [...flat];
+    ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(inert)].map((s) => s.segment)
+    : [...inert];
   // سقف الغرافيم وحده لا يحدّ الطول: اسم «أ» + 5000 علامة تشكيل
   // غرافيم واحد بـ5001 وحدة كسر حد Telegram (مراجعة 20:26 منفذة).
   // سقف ثانٍ بوحدات UTF-16 بحدود غرافيم.
@@ -1262,7 +1280,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // أحدث (مراجعة 10:56): الملتزم يُختم كالمتمم، وفشل الختم نفسه يُعلن.
   // إعادة تسليم متزامنة كانت تختم حجزًا لسه جارٍ كأنه تم، فلو مات
   // المنفذ الأول ضاع الأمر نهائيًا (مراجعة 11:26 منفذة): المكرر لا يختم.
-  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && result?.reason !== 'duplicate-in-progress' && Number.isInteger(update?.update_id)) {
+  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && result?.reason !== 'duplicate-in-progress' && Number.isSafeInteger(update?.update_id) && update.update_id > 0) {
     // فشل الختم كان يُبتلع فيُعاد تنفيذ أمر متمم بعد الاسترداد (مراجعة
     // 13:26 منفذة): محاولة ثانية وعلم صريح في النتيجة عند الفشل النهائي.
     let stamped = false;
@@ -1364,12 +1382,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   // ويُفك عند الخطأ فإعادة التسليم بعد عطل تعيد المحاولة لا تضيع.
   // update_id مشوّه (نصي/كسري/غائب) كان يلغي حجز منع التكرار فيعيد
   // منح admin عند إعادة التسليم (تدريب 18:56 منفذ): فشل مغلق بلا تنفيذ.
-  if (update?.update_id !== undefined && !Number.isInteger(update.update_id)) {
+  if (update?.update_id !== undefined && (!Number.isSafeInteger(update.update_id) || update.update_id <= 0)) {
     if (callback) await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
     return { handled: false, reason: 'bad-update-id' };
   }
   let claimedUpdateId = null;
-  if (Number.isInteger(update?.update_id)) {
+  if (Number.isSafeInteger(update?.update_id) && update.update_id > 0) {
     let claimed;
     try { claimed = await claimUpdate(env, update.update_id); }
     catch (err) {
@@ -1532,7 +1550,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           (args.length < 3 || args.length > 5) || (pageArg !== undefined && !/^\d{1,6}$/.test(pageArg)) || // قطعة زائدة تُبتلع (تدريب 06:26)؛ الرابعة صفحة التسجيل (مراجعة 19:56)
           (expectedArg !== undefined && !/^[pan]$/.test(expectedArg)) || // الخامسة الحالة المتوقعة وقت الرسم (تدريب 21:26)
           !isValidDateString(date) ||
-          date > cairoNowParts().date ||
+          (date > cairoNowParts().date && rawStatus !== 'none') || // مسح مستقبلي مسموم مسموح (مراجعة 01:26)
           (date < INITIATIVE_START && rawStatus !== 'none') || // مسح تصحيحي قبل البداية فقط (مراجعة 15:26)
           !/^\d+$/.test(pid ?? '') || // 0x2 و2.0 كانتا تكتبان مشارك 2
           Number(pid) <= 0 ||
@@ -1571,13 +1589,22 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         // زر set الفردي كان يكتب بعد إلغاء صلاحية المشرف لأن حارس SQL
         // الحي وصل «الكل حاضر» بس (مراجعة 23:26 منفذة): نفس الشرط هنا.
+        // فحص المتوقعة قراءةً فقط دهسه تصحيح متزامن بين القراءة والكتابة
+        // (تدريب 01:26 منفذ): المتوقعة تسافر داخل SQL الكتابة نفسها.
         const ok = await recordStatus(env, {
           date,
           participantId: Number(pid),
           status,
           updatedBy: `telegram:${fromId}`,
           authTelegramId: user.isEnvOwner ? null : fromId,
+          ...(expectedArg !== undefined ? { expected: currentNorm === 'present' || currentNorm === 'absent' ? currentNorm : null } : {}),
         });
+        if (ok === 'conflict') {
+          if (!(await answerCallback('اتغيّرت من سطح تاني — راجع الحالة الحالية واضغط من جديد.'))) return { handled: true, reason: 'rate-limited' };
+          const screenK = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
+          await reply(env, ctx, screenK.text, screenK.replyMarkup, fetchFn);
+          return { handled: true, reason: 'stale-set-button' };
+        }
         if (!(await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'auth-revoked' ? '⚠️ صلاحيتك اتغيّرت — ما اتسجلش.' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.'))) {
           return { handled: true, reason: 'rate-limited' };
         }
@@ -1807,7 +1834,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               ctx,
               `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[targetRole] ?? safeName(targetRole)}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
-                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${targetRole}:${target.can_view === 1 ? 1 : 0}:${target.can_edit === 1 ? 1 : 0}:${target.active === 1 ? 1 : 0}:${await nameTag(target.display_name)}`)],
+                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${await nameTag(targetRole)}:${target.can_view === 1 ? 1 : 0}:${target.can_edit === 1 ? 1 : 0}:${target.active === 1 ? 1 : 0}:${await nameTag(target.display_name)}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
               ]),
               fetchFn,
@@ -1819,7 +1846,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             ).bind(targetId).first();
             const targetRole2 = String(target?.role ?? '').trim().toLowerCase();
             const fingerprint = target
-              ? [targetRole2, target.can_view === 1 ? '1' : '0', target.can_edit === 1 ? '1' : '0', target.active === 1 ? '1' : '0', await nameTag(target.display_name)]
+              ? [await nameTag(targetRole2), target.can_view === 1 ? '1' : '0', target.can_edit === 1 ? '1' : '0', target.active === 1 ? '1' : '0', await nameTag(target.display_name)]
               : null;
             if (!target || args.slice(1).join(':') !== fingerprint.join(':')) {
               const screen0 = await userDetailScreen(env, targetId);
