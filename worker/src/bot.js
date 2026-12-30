@@ -736,10 +736,14 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // 24 ساعة و5 دقائق فيعيد تنفيذ أمر متمم (مراجعة 09:56 منفذة).
   // seen_at مستقبلي يفرّق «تم» عن «جارٍ مات في
   // المنتصف» فيسترد الثاني بعد مهلة ولا يُعاد تنفيذ الأول (تدريب 06:56).
-  if (result?.handled && Number.isInteger(update?.update_id)) {
+  // خطأ بعد أثر ملتزم كان يرجع handled:false فلا يُختم الحجز، وبعد
+  // 5 دقائق إعادة تسليم تحذفه كـ«جارٍ مات» وتعيد تنفيذ الأمر فوق تصحيح
+  // أحدث (مراجعة 10:56): الملتزم يُختم كالمتمم، وفشل الختم نفسه يُعلن.
+  if ((result?.handled || result?.committed) && Number.isInteger(update?.update_id)) {
     await env.DB.prepare(
       "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
-    ).bind(update.update_id).run().catch(() => {});
+    ).bind(update.update_id).run()
+      .catch((err) => console.error('bot claim stamp failed:', err));
   }
   return result;
 }
@@ -1160,6 +1164,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // محرف غير مرئي داخل اسم الأمر نفسه (/add\u200Buser) كان يُسكته
       // (مراجعة 22:56): تنظيف رمز الأمر الأول فقط لا الاسم كله.
       .replace(/^\S+/, (tok) => tok.replace(/[\u061C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, ''));
+    // رسالة غير نصية (فويس/صورة/ملصق/موقع) كانت ترجع القائمة العامة
+    // نفس رد الكلام غير المفهوم بلا إشارة إنها لم تُفهم ولم تُسجل
+    // (تدريب 10:56 منفذ): رد صريح يسمي النوع ولا تنفيذ.
+    const nonTextKind = ['voice', 'audio', 'photo', 'document', 'sticker',
+      'location', 'contact', 'video', 'video_note', 'animation']
+      .find((kind) => update.message?.[kind]);
+    if (!text && nonTextKind) {
+      await sendMessage(env, chatId, 'أنا ما بفهمش الصوت والصور والملصقات — ما اتسجلش حاجة. سجّل من الزراير أو ابعت /today كنص.', mainMenu(env, user), fetchFn, threadId);
+      return { handled: true, reason: 'non-text-message' };
+    }
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
       // BOARD_URL مضبوط ومرفوض (إعادة تسمية/دومين مخصص) كان يُسقط زراري
       // اللوحة والمشرف صامتًا والموقع شغال (تدريب+مراجعة 08:26): الفشل
@@ -1274,6 +1288,6 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     } else {
       await answerCallback('حصل خطأ، جرّب تاني.');
     }
-    return { handled: false, reason: 'error', error: String(err?.message ?? err) };
+    return { handled: false, committed: committedEffect, reason: 'error', error: String(err?.message ?? err) };
   }
 }

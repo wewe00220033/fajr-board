@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 256, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 258, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -582,13 +582,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 578, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
-  assert.ok(Math.max(...ids) >= 578, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 585, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
+  assert.ok(Math.max(...ids) >= 585, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 365, `قواعد مرآة الحارس نقصت: ${rules.length} < 365`);
+  assert.ok(rules.length >= 370, `قواعد مرآة الحارس نقصت: ${rules.length} < 370`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=48', 'app.js?v=48',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=49', 'app.js?v=49',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=48']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=49']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2460,4 +2460,20 @@ test('حارس الخطة: أسباب فشل scheduled مثبّتة وبذرة �
   assert.doesNotMatch(indexHtml, /<style[\s>]/, 'وسم style في index.html بره حارس الألوان');
   assert.equal((indexHtml.match(/\sstyle="/g) ?? []).length, 1,
     'style attribute إضافية في index.html بره الجرد');
+});
+
+test('حارس الخطة: نمط فحص assert في دليل الاتفاق مثبّت وحفظ التجريبي مثبت بقراءة راجعة', () => {
+  // طفرة 10:56: إضعاف regex حارس الـassert نفسه (سطر 99) لـ/./ عدّى
+  // أخضر فتفريغ أي دليل بعده يعدي؛ الإبرة مبنية ديناميكيًا عشان
+  // الاختبار ما يلاقيش نفسه (فخ الإحالة الذاتية).
+  const needle = 'assert.match(body, /' + 'assert' + '\\./';
+  assert.ok(read('test/agreement.test.mjs').includes(needle),
+    'نمط فحص assert في جسم اختبار الدليل ضعف أو اختفى');
+  // مراجعة 10:56: حفظ تجريبي يبتلع الخطأ ورسالة نجاح غير مشروطة.
+  assert.match(appJs, /return localStorage\.getItem\(DEMO_KEY\) === payload/,
+    'حفظ التجريبي بلا قراءة راجعة');
+  assert.match(appJs, /const demoSaved = saveDemoData\(\)/,
+    'رسالة التسجيل التجريبي غير مشروطة بنتيجة الحفظ');
+  assert.match(appJs, /هيضيع لو قفلت الصفحة/,
+    'فشل حفظ التجريبي لا يُعلن للمستخدم');
 });

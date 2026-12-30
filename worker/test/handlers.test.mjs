@@ -2850,3 +2850,44 @@ test('حارس الخطة: فوات ممتد ومسائي أحمر ومرادف�
       before, `مرادف دور ${word} اتكتب بدل التوضيح`);
   }
 });
+
+test('حارس الخطة: رسالة غير نصية ترد صراحة وخطأ بعد أثر ملتزم يختم الحجز', async () => {
+  // تدريب 10:56: فويس/صورة/ملصق/موقع رجعوا القائمة العامة بلا إشارة
+  // عدم فهم؛ مراجعة 10:56: خطأ بعد كتابة ملتزمة لا يختم حجز التحديث
+  // فإعادة تسليم بعد 5 دقائق تعيد التنفيذ فوق تصحيح أحدث.
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const [i, kind] of ['voice', 'photo', 'sticker', 'location'].entries()) {
+    sent.length = 0;
+    const res = await handleUpdate({ update_id: 7000 + i,
+      message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+        [kind]: kind === 'photo' ? [{ file_id: 'p' }] : { file_id: 'f' } } },
+      envBot, fetchFn);
+    assert.equal(res.reason, 'non-text-message', `رسالة ${kind} ابتُلعت في القائمة`);
+    assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتسجلش حاجة')),
+      `رسالة ${kind} بلا رد صريح بعدم التسجيل`);
+  }
+  // ختم الحجز عند خطأ بعد أثر: كتابة تنجح ثم قراءة الشاشة ترمي
+  const sqls = [];
+  let recordWritten = false;
+  const db = { prepare: (sql) => { sqls.push(sql); const stmt = fake.DB.prepare(sql);
+    return { bind(...a) { stmt.bind(...a); return this; },
+      run: async () => { if (sql.startsWith('INSERT INTO records')) recordWritten = true;
+        return stmt.run(); },
+      first: async () => stmt.first(),
+      all: async () => { if (recordWritten && sql.includes('FROM participants')) throw new Error('screen down');
+        return stmt.all(); } }; } };
+  const res = await handleUpdate({ update_id: 7999, callback_query: { id: 'cb9',
+    from: { id: 999 }, data: 'set:2026-12-30:1:present',
+    message: { message_id: 9, chat: { id: 999, type: 'private' } } } },
+    { ...envBot, DB: db }, fetchFn);
+  assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
+    'خطأ بعد أثر ملتزم ساب الحجز بلا ختم إتمام');
+});

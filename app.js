@@ -246,15 +246,20 @@ function loadDemoData() {
 }
 
 function saveDemoData(data) {
+  // نجاح معلن كاذب (مراجعة 10:56): الحفظ كان يبتلع الخطأ والرسالة تقول
+  // «اتسجل محليًا» حتى لو التخزين مقفول/ممتلئ فيضيع عند إغلاق الصفحة.
+  // قراءة راجعة تثبت الحفظ فعلًا زي باقي أسطح التخزين في الملف.
   try {
-    localStorage.setItem(DEMO_KEY, JSON.stringify(data || {
+    const payload = JSON.stringify(data || {
       demo: true,
       seedDay: state.demoSeedDay || undefined,
       participants: state.participants,
       records: state.records,
       settings: state.settings,
-    }));
-  } catch (e) { /* التخزين مقفول: التجريبي هيعيش في الذاكرة بس لحد ما الصفحة تقفل */ }
+    });
+    localStorage.setItem(DEMO_KEY, payload);
+    return localStorage.getItem(DEMO_KEY) === payload;
+  } catch (e) { return false; }
 }
 
 function enterDemo(reason) {
@@ -778,8 +783,10 @@ async function recordMany(entries) {
   renderAll();
 
   if (state.mode === 'demo') {
-    saveDemoData();
-    showMessage('اتسجل محليًا في الوضع التجريبي بس — ما راحش لأي خادم.', 'ok');
+    const demoSaved = saveDemoData();
+    showMessage(demoSaved
+      ? 'اتسجل محليًا في الوضع التجريبي بس — ما راحش لأي خادم.'
+      : 'اتسجل في ذاكرة الصفحة بس — التخزين المحلي مقفول أو ممتلئ، فهيضيع لو قفلت الصفحة، وما راحش لأي خادم.', demoSaved ? 'ok' : 'error');
     return;
   }
 
