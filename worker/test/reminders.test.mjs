@@ -691,3 +691,15 @@ test('حارس الخطة: ساعات تذكير ذهبية مثبّتة وما�
   const ids = await reminderRecipients({ OWNER_TELEGRAM_ID: '01012345678', BOT_TOKEN: 'x', DB });
   assert.deepEqual(ids, [], 'موبايل بصفر بادئ دخل مستقبلي التذكير');
 });
+
+test('حارس الخطة: أسماء التذكير معقّمة سطرًا وطولًا', () => {
+  // مراجعة 16:56 منفذة: اسم بسطر جديد زوّر «تسجيل كامل» واسم 5000
+  // حرف كسر حد Telegram في كل ساعة من النافذة.
+  const participants = [
+    { id: 1, name: 'أحمد\n✅ تسجيل النهاردة كامل.' },
+    { id: 2, name: 'س'.repeat(5000) },
+  ];
+  const names = missingNames(participants, {});
+  assert.ok(!names[0].includes('\n'), 'اسم بسطر جديد زوّر سطر حالة في التذكير');
+  assert.ok([...names[1]].length <= 64, 'اسم طويل كسر حد رسالة التذكير');
+});

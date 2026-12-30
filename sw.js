@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v59';
+const CACHE = 'fajr-board-v60';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=59',
-  'app.js?v=59',
+  'styles.css?v=60',
+  'app.js?v=60',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -45,7 +45,22 @@ const expectedType = (pathname) =>
   : /text\/html/;
 const typeMatches = (request, response) => {
   const type = response.headers?.get?.('content-type') ?? '';
-  return !type || expectedType(new URL(request.url).pathname).test(type);
+  const pathname = new URL(request.url).pathname;
+  // غياب النوع كان قبولًا: صيانة بلا content-type تدهس JS/CSS السليم
+  // (مراجعة 16:56 منفذة): غياب النوع عدم تطابق لملفات js/css تحديدًا.
+  if (!type) return !/\.(?:js|css)$/.test(pathname);
+  return expectedType(pathname).test(type);
+};
+// التخزين المسبق بـaddAll/add كان بلا فحص نوع أصلًا فصفحة صيانة وقت
+// التثبيت تسمّم الكاش (مراجعة 16:56 منفذة): جلب يدوي وفحص قبل put،
+// والحرج يفشل التثبيت كله لو نوعه غلط فتبقى النسخة القديمة شغالة.
+const precacheOne = async (cache, asset) => {
+  const url = new URL(asset, self.registration.scope).href;
+  const response = await fetch(url);
+  if (!response.ok || !typeMatches({ url }, response)) {
+    throw new Error('precache type mismatch: ' + asset);
+  }
+  await cache.put(asset, response);
 };
 const safeCacheMatch = (...args) => withTimeout(
   caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined),
@@ -57,11 +72,11 @@ self.addEventListener('install', (event) => {
     withTimeout(caches.open(CACHE), 10000, null)
       .then(async (cache) => {
         if (!cache) throw new Error('cache open timeout');
-        // addAll معلّق كان يعلّق التثبيت بلا مهلة (مراجعة 15:26)
-        await withTimeout(cache.addAll(ASSETS), 15000, null).then((r) => { if (r === null) throw new Error('precache timeout'); });
+        // precache معلّق كان يعلّق التثبيت بلا مهلة (مراجعة 15:26)
+        await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a))), 15000, null).then((r) => { if (r === null) throw new Error('precache timeout'); });
         // أصل اختياري معلّق كان يمنع skipWaiting فلا تتفعل النسخة
         // الجديدة رغم نجاح الحرجة (مراجعة 14:56): مهلة لكل اختياري.
-        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(cache.add(a), 5000, undefined)));
+        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a), 5000, undefined)));
       })
       .then(() => Promise.resolve(self.skipWaiting()).catch(() => {})) // رفض skipWaiting لا يفشل كاشًا سليمًا (مراجعة 15:26)
   );
@@ -102,10 +117,14 @@ self.addEventListener('fetch', (event) => {
     // 21:26): لو فيه كاش، الشبكة لها مهلة وبعدها الكاش يكسب؛ ولو مفيش
     // كاش ننتظر الشبكة نفسها بدل إلغائها بلا بديل.
     event.respondWith((async () => {
-      const cached = await safeCacheMatch(isNavigate ? 'index.html' : request, { ignoreSearch: true });
+      const rawCached = await safeCacheMatch(isNavigate ? 'index.html' : request, { ignoreSearch: true });
+      // مخزّن مسموم النوع كان يُقدَّم في سباق البطء بلا فحص (مراجعة
+      // 16:56 منفذة): المخالف النوع كأنه غير موجود في كل البدائل.
+      const cached = rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
       // نسخة أصل قديمة (?v= أقدم) بديل فشل شبكة بس، مش بديل بطء: تقديمها
       // بعد المهلة يخلط HTML جديد بـJS/CSS قديمين (مراجعة 21:56)
-      const exactCached = isNavigate ? cached : await safeCacheMatch(request);
+      const rawExact = isNavigate ? cached : await safeCacheMatch(request);
+      const exactCached = rawExact && typeMatches(request, rawExact) ? rawExact : undefined;
       // شبكة معلّقة لا فاشلة مع غياب النسخة الدقيقة ووجود أقدم كانت تحبس
       // الصفحة بلا مهلة أصلًا (مراجعة 22:26): سقف مطلق 12 ثانية بعده
       // الإلغاء يحوّل التعليق لفشل فتكسب النسخة الأقدم كبديل فشل (قاعدة

@@ -59,7 +59,8 @@ function fakeDb({ settingsRows = [] } = {}) {
         const names = { 1: 'سليم', 2: 'أحمد', 3: 'كارما' };
         const date = this.args?.[0];
         return { results: Object.entries(records[date] ?? {})
-          .filter(([, s]) => s === 'absent')
+          .filter(([, s]) => sql.includes('lower(trim(r.status))')
+            ? String(s).trim().toLowerCase() === 'absent' : s === 'absent')
           .map(([pid]) => ({ id: Number(pid), name: names[pid] })) };
       }
       if (sql.includes('FROM records')) {
@@ -3421,4 +3422,38 @@ test('حارس الخطة: مشاركان بنفس الاسم مميّزان ف�
   const buttons = screen.reply_markup.inline_keyboard.flat().map((b) => b.text);
   assert.ok(buttons.some((t) => t.includes('أحمد (#1)')) && buttons.some((t) => t.includes('أحمد (#2)')),
     'أزرار التسجيل متطابقة الاسم');
+});
+
+test('حارس الخطة: معدّل/محوّل غير أمري صمت ورد الرفض بلا قائمة توكن وغياب شاذ الصيغة في التأكيد', async () => {
+  // تدريب 16:56 منفذ: تعديل موقع حي وخبر محوّل أخذا رفض أمر، ورد
+  // التحويل حمل قائمة فيها زر #admin=. مراجعة 16:56: 'Absent ' بره
+  // استعلام تأكيد الكل حاضر.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  fake.records['2026-12-28'] = { 2: 'Absent ' };
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB, BOARD_URL: 'https://example.github.io/fajr-board/', ADMIN_TOKEN: 'adm-test' };
+  const editedPlain = await handleUpdate({ edited_message: { message_id: 6, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: 'تمام يا جماعة' } }, envBot, fetchFn);
+  assert.equal(editedPlain.reason, 'edited-noncommand');
+  const editedLocation = await handleUpdate({ edited_message: { message_id: 7, chat: { id: 999, type: 'private' }, from: { id: 999 }, location: { latitude: 30, longitude: 31 } } }, envBot, fetchFn);
+  assert.equal(editedLocation.reason, 'edited-noncommand');
+  const fwdNews = await handleUpdate({ message: { message_id: 8, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: 'خبر مهم', forward_origin: { type: 'channel' } } }, envBot, fetchFn);
+  assert.equal(fwdNews.reason, 'forwarded-noncommand');
+  assert.equal(sent.length, 0, 'محتوى غير أمري استدعى ردًا/قائمة توكن');
+  const fwdCmd = await handleUpdate({ message: { message_id: 9, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 123456789 مهاجم admin', forward_origin: { type: 'user' } } }, envBot, fetchFn);
+  assert.equal(fwdCmd.reason, 'forwarded-message');
+  assert.equal(sent.length, 1, 'أمر محوّل بلا رد رفض');
+  assert.ok(!JSON.stringify(sent[0]).includes('#admin='),
+    'رد رفض التحويل حمل زر توكن المشرف');
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length, 0,
+    'أمر محوّل كتب مستخدمًا');
+  const confirm = await handleUpdate({ callback_query: { id: 'cb-absent-case', from: { id: 999 }, data: 'all:2026-12-28', message: { message_id: 10, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.equal(confirm.reason, 'confirm-all',
+    "غياب 'Absent ' ما ظهرش في تأكيد الكل حاضر");
+  assert.ok(sent.some((m) => /أحمد/.test(m.text ?? '') && /غياب مسجل/.test(m.text ?? '')),
+    'تأكيد الكل حاضر ما سمّاش الغائب شاذ الصيغة');
 });

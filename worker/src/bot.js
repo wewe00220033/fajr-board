@@ -341,7 +341,7 @@ const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
 // اسم مشارك بسطر جديد زوّر سطور لوحة كاملة واسم 5000 حرف كسر الإرسال
 // برسالة «جرّب تاني» الحتمية (تدريب 14:56 منفذ): تعقيم عند العرض —
 // سطر واحد وسقف طول — مهما كان مصدر الاسم في القاعدة.
-const safeName = (name) => {
+export const safeName = (name) => {
   // قصّ UTF-16 كان يقطع إيموجي لنصف surrogate وحيد في رسالة Telegram
   // (مراجعة 15:26): القص بحدود code points وتنظيف الوحيد الوارد.
   const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ')
@@ -354,12 +354,25 @@ const safeName = (name) => {
 // اسمان متطابقان لا يُميَّزان في شاشة التسجيل (مراجعة 16:26 منفذة):
 // مميّز ثابت بالمعرّف عند التكرار فقط، في النص والأزرار معًا.
 const displayNames = (participants) => {
-  const counts = {};
-  for (const p of participants) counts[safeName(p.name)] = (counts[safeName(p.name)] ?? 0) + 1;
+  // عدّاد كائن عادي يقرأ constructor/__proto__ من البروتوتايب فلا
+  // يتميّز المكرر (مراجعة+تدريب 16:56 منفذان): Map صريح.
+  const counts = new Map();
+  for (const p of participants) counts.set(safeName(p.name), (counts.get(safeName(p.name)) ?? 0) + 1);
   return new Map(participants.map((p) => {
     const base = safeName(p.name);
-    return [String(p.id), counts[base] > 1 ? `${base} (#${p.id})` : base];
+    return [String(p.id), counts.get(base) > 1 ? `${base} (#${p.id})` : base];
   }));
+};
+
+// شبه-أمر: شرطة قيادية بعد محارف غير مرئية أو كيان bot_command.
+// الرفض الصريح للمعدّل/المحوّل للأمري بس؛ غير الأمري صمت (تدريب 16:56:
+// تعديل موقع حي وخبر محوّل أخذا رفض أمر وقائمة فيها زر التوكن).
+const looksLikeCommand = (msg) => {
+  const raw = String(msg?.text ?? msg?.caption ?? '')
+    .replace(/^[\u061C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]+/, '').trim();
+  const entities = [...(Array.isArray(msg?.entities) ? msg.entities : []),
+    ...(Array.isArray(msg?.caption_entities) ? msg.caption_entities : [])];
+  return /^[/\uFF0F]/.test(raw) || entities.some((e) => e?.type === 'bot_command');
 };
 
 // نص قائمة بميزانية حد Telegram 4096: 90 مشاركًا كسروا /board صامتًا
@@ -908,6 +921,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   // (تدريب 23:56): رد صريح للمستخدم المسجل في محادثة خاصة، ولا تنفيذ.
   if (update?.edited_message) {
     const em = update.edited_message;
+    if (!looksLikeCommand(em)) return { handled: true, reason: 'edited-noncommand' };
     if (em.chat?.type === 'private' && em.from?.id && !em.from.is_bot) {
       // خطأ D1 لحظي كان يُعامل كغريب غير مسجل فيُبتلع التعديل بلا رد
       // (مراجعة 08:26): الخطأ يرد صراحة، والصمت للغريب المقصود بس.
@@ -1155,7 +1169,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRows = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND r.status = 'absent' AND p.active = 1 ORDER BY p.sort, p.id`,
+              WHERE r.date = ? AND lower(trim(r.status)) = 'absent' AND p.active = 1 ORDER BY p.sort, p.id`, // صيغة شاذة 'Absent ' غائب في كل سطح (مراجعة 16:56)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
@@ -1174,7 +1188,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
             await answerCallback('فيه غياب مسجل — أكّد الأول.');
             await reply(env, ctx,
-              `⚠️ يوم ${date} فيه غياب مسجل: ${absentRows.map((r) => r.name).join('، ')}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              `⚠️ يوم ${date} فيه غياب مسجل: ${absentRows.map((r) => safeName(r.name)).join('، ')}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`, // اسم خام بسطر يزوّر التأكيد (مراجعة 16:56)
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
@@ -1342,7 +1356,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // التحويل: المرسل الظاهر المالك والنص من طرف ثالث (تدريب+مراجعة
       // 14:26 منفذان، مهمة 194). sender_chat/author_signature نفس الفئة.
       || fwd?.via_bot || fwd?.sender_chat || fwd?.author_signature || fwd?.is_automatic_forward) {
-      await sendMessage(env, chatId, 'الرسالة المحوّلة ما بتتنفذش هنا — لو عاوز تنفّذ أمر اكتبه بنفسك كرسالة جديدة.', mainMenu(env, user), fetchFn, threadId);
+      // محتوى محوّل غير أمري صمت: لا رفض أمر ولا قائمة بزر التوكن
+      // يستدعيها محتوى طرف ثالث (تدريب 16:56 منفذ). ورد الرفض نفسه
+      // بلا قائمة أسرار.
+      if (!looksLikeCommand(fwd)) return { handled: true, reason: 'forwarded-noncommand' };
+      await sendMessage(env, chatId, 'الرسالة المحوّلة ما بتتنفذش هنا — لو عاوز تنفّذ أمر اكتبه بنفسك كرسالة جديدة.', undefined, fetchFn, threadId);
       return { handled: true, reason: 'forwarded-message' };
     }
 
@@ -1358,7 +1376,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       ? update.message.caption_entities : [];
     if (/^[/\uFF0F]/.test(caption)
       || captionEntities.some((e) => e?.type === 'bot_command')) {
-      await sendMessage(env, chatId, 'الأمر المكتوب في وصف صورة أو ملف ما بيتنفذش هنا — ابعت الأمر كنص لوحده عشان يتنفذ.', mainMenu(env, user), fetchFn, threadId);
+      await sendMessage(env, chatId, 'الأمر المكتوب في وصف صورة أو ملف ما بيتنفذش هنا — ابعت الأمر كنص لوحده عشان يتنفذ.', undefined, fetchFn, threadId); // رد رفض بلا قائمة توكن (تدريب 16:56)
       return { handled: true, reason: 'caption-command' };
     }
 

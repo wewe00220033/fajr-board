@@ -114,6 +114,7 @@ const state = {
   refreshInFlight: 0,
   lastServerDate: null, // serverDate أحادي الاتجاه داخل الجلسة (تدريب 12:56)
   staleServerDate: false,
+  staleReason: '', // 'future' | 'old' — اتجاه الرفض يسمّى صح في الرسالة (تدريب 16:56)
   demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
 };
 
@@ -162,7 +163,9 @@ function normalizeBoard(data) {
     .filter((p) => p && p.id !== undefined && p.name)
     .map((p, i) => ({
       id: String(p.id),
-      name: String(p.name),
+      // اسم ببياض مزدوج/أخير ينهار بصريًا في HTML فيطابق جاره بلا مميّز
+      // (تدريب 16:56 منفذ): التطبيع على الصيغة المعروضة نفسها.
+      name: String(p.name).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim() || 'بدون اسم',
       baseStreak: Number.isFinite(Number(p.baseStreak)) ? Math.max(0, Math.trunc(Number(p.baseStreak))) : 0, // سالب/كسري من مصدر شاذ كان يعرض سلسلة مستحيلة (مراجعة 17:26)
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
     }))
@@ -175,9 +178,11 @@ function normalizeBoard(data) {
   }
   // اسمان متطابقان لا يُميَّزان في الجدول/الأزرار (مراجعة 16:26):
   // مميّز ثابت بالمعرّف عند التكرار فقط.
-  const nameCounts = {};
-  for (const p of participants) nameCounts[p.name] = (nameCounts[p.name] ?? 0) + 1;
-  for (const p of participants) if (nameCounts[p.name] > 1) p.name = `${p.name} (#${p.id})`;
+  // عدّاد كائن عادي يقرأ constructor/__proto__ من البروتوتايب فلا يصل
+  // العدّ لاتنين أبدًا (مراجعة+تدريب 16:56 منفذان): Map صريح.
+  const nameCounts = new Map();
+  for (const p of participants) nameCounts.set(p.name, (nameCounts.get(p.name) ?? 0) + 1);
+  for (const p of participants) if (nameCounts.get(p.name) > 1) p.name = `${p.name} (#${p.id})`;
 
   const records = {};
   if (data.records && typeof data.records === 'object') {
@@ -227,10 +232,12 @@ function applyBoard(board, keepSelected) {
     + '-' + String(capDate.getDate()).padStart(2, '0');
   if (board.serverDate && board.serverDate > capKey) {
     state.staleServerDate = true;
+    state.staleReason = 'future';
     return false;
   }
   if (board.serverDate && state.lastServerDate && board.serverDate < state.lastServerDate) {
     state.staleServerDate = true;
+    state.staleReason = 'old';
     state.today = state.lastServerDate;
     if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
     return false; // لم تُطبق: مستدعي الاسترداد لا يقارن ضد التفاؤلي (مراجعة 14:26)
@@ -248,6 +255,7 @@ function applyBoard(board, keepSelected) {
       state.today = state.lastServerDate;
     } else {
       state.staleServerDate = false;
+      state.staleReason = '';
       state.lastServerDate = board.serverDate;
       state.today = board.serverDate;
     }
@@ -436,7 +444,9 @@ function isMissingDay(date) {
   return state.participants.some((p) => !statusOn(date, p.id));
 }
 function isCompleteDay(date) {
-  return state.participants.every((p) => statusOn(date, p.id));
+  // صفر مشاركين اكتمال فراغي كاذب (تدريب 16:56: لوحة مرفوضة فارغة
+  // أعلنت «مكتمل»): الاكتمال يحتاج مشاركًا واحدًا على الأقل.
+  return state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id));
 }
 function searchLowerBound() {
   // صفر سجلات: ما نخترعش بداية قبل النهاردة، وإلا «أقدم ناقص»
@@ -607,7 +617,8 @@ function renderRecord() {
   const future = date > state.today;
 
   $('dateInput').min = state.mode === 'demo' ? (knownStart() || date) : INITIATIVE_START;
-  $('dateInput').value = date;
+  // إعادة رسم دورية كانت تدهس إدخالًا جارٍ لم يُحسم (مراجعة 16:56)
+  if (document.activeElement !== $('dateInput')) $('dateInput').value = date;
   $('recordHeading').textContent = admin ? 'تسجيل يوم' : 'اليوم المختار';
   $('selectedDateLabel').textContent = formatDate(date);
   const badgesBox = $('selectedBadges');
@@ -706,8 +717,8 @@ function renderTable() {
   section.hidden = !state.settings.showTable;
   if (section.hidden) return;
 
-  $('periodBefore').value = state.period.before;
-  $('periodAfter').value = state.period.after;
+  if (document.activeElement !== $('periodBefore')) $('periodBefore').value = state.period.before;
+  if (document.activeElement !== $('periodAfter')) $('periodAfter').value = state.period.after;
   $('periodBefore').disabled = state.showAll;
   $('periodAfter').disabled = state.showAll;
   const showAllBtn = $('showAllBtn');
@@ -1093,8 +1104,11 @@ function wireEvents() {
     if (!token || /[^\x21-\x7E]/.test(token)) { showMessage('التوكن لازم يكون حروفًا وأرقامًا إنجليزية ورموزًا بس، من غير مسافات أو عربي — انسخه من جديد.', 'error'); return; }
     // فشل الحفظ كان يُبتلع والرسالة تعلن التفعيل كذبًا (مراجعة 17:26، قاعدة 31)
     const tokenKey = state.mode === 'demo' ? DEMO_ADMIN_KEY : ADMIN_KEY;
-    try { localStorage.setItem(tokenKey, token); } catch (err) { /* يتحقق تحت */ }
-    if (localStorage.getItem(tokenKey) !== token) { showMessage('التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.', 'error'); return; }
+    // القراءة الراجعة برّه try كانت ترمي في بيئة تخزين محظور بلا رسالة
+    // (مراجعة 16:56): الحفظ والقراءة في نفس المحاولة.
+    let savedToken = null;
+    try { localStorage.setItem(tokenKey, token); savedToken = localStorage.getItem(tokenKey); } catch (err) { /* يتحقق تحت */ }
+    if (savedToken !== token) { showMessage('التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.', 'error'); return; }
     dialog.close();
     renderAll();
     showMessage(
@@ -1167,7 +1181,9 @@ async function refresh(manual) {
     applyBoard(board, true);
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
-    if (state.staleServerDate) showMessage('وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — رفضناه كله وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
+    if (state.staleServerDate) showMessage(state.staleReason === 'future'
+      ? 'وصل رد لوحة بتاريخ مستقبلي بعيد عن تاريخ جهازك — رفضناه كله وفضلنا على آخر نسخة، راجع ساعة الجهاز.'
+      : 'وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — رفضناه كله وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
     else if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
   } catch (err) {
     if (seq !== state.refreshSeq) return; // فشل قديم لا يدهس نجاح أحدث (مراجعة 22:56)
@@ -1273,8 +1289,15 @@ async function init() {
       const { board, reason } = await fetchBoardData();
       state.modeReason = reason;
       state.mode = 'api';
-      applyBoard(board, false);
+      // رفض أول تحميل كان يُبتلع: لوحة فارغة تدّعي «متصل بالخادم»
+      // (مراجعة+تدريب 16:56 منفذان): الرفض يُعلن باتجاهه والبانر يسمّيه.
+      if (!applyBoard(board, false)) {
+        state.modeReason = state.staleReason === 'future'
+          ? '⚠ رد الخادم اترفض لأن تاريخه مستقبلي بعيد عن تاريخ جهازك (راجع ساعة الجهاز) — اللوحة فاضية لحد ما يتظبط. '
+          : '⚠ رد الخادم اترفض لأنه أقدم من آخر تاريخ معروف — اللوحة فاضية لحد ما يوصل رد أحدث. ';
+      }
       renderAll();
+      if (state.staleServerDate) showMessage(state.modeReason.trim(), 'error');
     } catch (err) {
       enterDemo('تعذر الاتصال بالـAPI (' + err.message + ')، فشغالين تجريبي لحد ما يرجع.');
       renderAll();

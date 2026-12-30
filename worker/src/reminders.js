@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { INITIATIVE_START, assertD1Read, cairoNowParts, getBoardData, safeBoardUrl, sendMessage } from './bot.js';
+import { INITIATIVE_START, assertD1Read, cairoNowParts, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -89,7 +89,9 @@ export function dueReminderSlot({ date, hour, complete, sentSlots }) {
 /** أسماء اللي لسه ما اتسجلوش النهاردة. */
 export function missingNames(participants, dayRecords) {
   const { missingIds } = dayCompleteness(participants, dayRecords);
-  const byId = new Map(participants.map((p) => [String(p.id), p.name]));
+  // اسم خام بسطر جديد زوّر سطر «تسجيل كامل» في التذكير واسم 5000 حرف
+  // كسر حد Telegram كل ساعة (مراجعة 16:56 منفذة): تعقيم safeName نفسه.
+  const byId = new Map(participants.map((p) => [String(p.id), safeName(p.name)]));
   return missingIds.map((id) => byId.get(String(id)) ?? String(id));
 }
 

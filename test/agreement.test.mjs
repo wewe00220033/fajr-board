@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 287, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 291, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,9 +668,12 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout,
-    fetch: async () => ({ ok: true, clone() { return this; } }),
+    fetch: async (url) => ({ ok: true, clone() { return this; },
+      headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
+        : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
+        : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
     caches: {
-      open: async () => ({ put: async () => {}, add: async () => {}, addAll: async () => { calls.push('addAll'); } }),
+      open: async () => ({ put: async (a) => { calls.push('put:' + a); }, add: async () => {}, addAll: async () => { calls.push('addAll'); } }),
       match: async () => undefined,
       keys: async () => [],
       delete: async () => true,
@@ -689,8 +692,10 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   let waited;
   handlers.install({ waitUntil: (p) => { waited = p; } });
   await waited;
-  assert.deepEqual(calls, ['addAll', 'skipWaiting'],
-    'skipWaiting ما اتندهتش مرة واحدة بعد تجهيز الكاش');
+  assert.equal(calls[calls.length - 1], 'skipWaiting',
+    'skipWaiting ما اتندهتش بعد تجهيز الكاش');
+  assert.ok(calls.includes('put:app.js?v=60') && !calls.includes('addAll'),
+    'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
 test('حارس الخطة: جلب اللوحة يرمّز توكن المشاهدة كاملًا في الرابط', async () => {
@@ -1048,7 +1053,8 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
   const sandbox = {
     URL,
     console, setTimeout, clearTimeout,
-    fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; } }),
+    fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
+      headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
         put: async (key, res) => { puts.push(key); store.set(key?.url ?? key, res); },
@@ -1252,7 +1258,7 @@ test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ 
     [true, true, true], 'غياب الإعدادات أخفى أقسامًا افتراضيًا ظاهرة');
   // مراجعة 12:56 بمحاكاة: رد 500 كان يرجع بدل النسخة المخزنة السليمة.
   const sw = read('sw.js');
-  assert.match(sw, /const cached = await safeCacheMatch\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return \(isNavigate \? cached : exactCached\) \|\| response;/,
+  assert.match(sw, /const rawCached = await safeCacheMatch\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return \(isNavigate \? cached : exactCached\) \|\| response;/,
     'SW ما بيقعش على الكاش عند رد HTTP خطأ');
   // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
   assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
@@ -1459,7 +1465,8 @@ test('حارس الخطة: حقول جسم API وقيمة المهلة ومحت�
   assert.doesNotMatch(pagesWorkflow, /write-all|read-all/, 'صلاحيات CI شاملة');
   assert.equal((pagesWorkflow.match(/: write$/gm) ?? []).length, 2, 'نطاقات كتابة CI غير صفحات/id-token فقط');
   // مراجعة 17:26: نجاح كاذب عند فشل حفظ التوكن، ورفض صامت لتوكن الرابط، وسلسلة سالبة.
-  assert.match(appJs, /localStorage\.getItem\(tokenKey\) !== token/, 'فشل حفظ توكن المشرف يُبتلع');
+  assert.match(appJs, /savedToken = localStorage\.getItem\(tokenKey\); \} catch/, 'قراءة إثبات حفظ التوكن برّه try ترمي بلا رسالة');
+  assert.match(appJs, /if \(savedToken !== token\)/, 'فشل حفظ توكن المشرف يُبتلع');
   assert.match(appJs, /adminLinkError = 'رابط المشرف/, 'توكن رابط مرفوض بلا رسالة');
   assert.match(appJs, /Math\.max\(0, Math\.trunc\(Number\(p\.baseStreak\)\)\)/, 'baseStreak سالب/كسري يمر للعرض');
 });
@@ -1469,15 +1476,19 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   // وطفرة addAll(ASSETS.slice(0,2)) تسربت 161/161.
   const handlers = {};
   const deleted = [];
-  let precached = null;
+  const precached = [];
   const optional = [];
   const sandbox = {
     console, setTimeout, clearTimeout,
     URL,
+    fetch: async (url) => ({ ok: true,
+      headers: { get: () => url.includes('.js') ? 'text/javascript'
+        : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
+        : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
     caches: {
       keys: async () => ['fajr-board-v31', 'fajr-board-v34', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
-      open: async () => ({ addAll: async (assets) => { precached = assets; }, add: async (a) => { optional.push(a); } }),
+      open: async () => ({ put: async (a) => { (['manifest.webmanifest', 'icons/icon.svg', '404.html'].includes(a) ? optional : precached).push(a); } }),
       match: async () => undefined,
     },
   };
@@ -1493,9 +1504,9 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=59', 'app.js?v=59'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=60', 'index.html', 'styles.css?v=60'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
-  assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
+  assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1760,7 +1771,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=59']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=60']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1833,7 +1844,7 @@ test('حارس الخطة: مهلة SW مثبّتة ونسخة الأصل الد
   // ثم صار API بوعد قديم، ونصوص تعد بجدول/بطاقة مخفيين.
   assert.match(serviceWorker, /setTimeout\(\(\) => resolve\(exactCached\), 3500\)/,
     'مهلة SW اتغيرت أو رجعت للنسخة غير الدقيقة');
-  assert.match(serviceWorker, /const exactCached = isNavigate \? cached : await safeCacheMatch\(request\);/,
+  assert.match(serviceWorker, /const exactCached = rawExact && typeMatches\(request, rawExact\) \? rawExact : undefined;/,
     'بديل البطء لا يميز نسخة الأصل المطلوبة بالضبط');
   assert.match(serviceWorker, /\/\^fajr-board-v\\d\+\$\//,
     'تنظيف الكاش رجع لبادئة واسعة تمسح بيئة شقيقة');
@@ -2281,7 +2292,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 619, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 620, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2672,7 +2683,7 @@ test('حارس الخطة: تسميات aria للتنقل ومهلة Telegram و
   // اختياري معلّق منع تفعيل SW — مهلتان صريحتان.
   const swJs = read('sw.js');
   assert.match(swJs, /const safeCacheMatch =[\s\S]*?1500, undefined/, 'قراءة الكاش بلا مهلة');
-  assert.match(swJs, /withTimeout\(cache\.add\(a\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
+  assert.match(swJs, /withTimeout\(precacheOne\(cache, a\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
 });
 
 test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غائب ومهلات SW وعلم تجريبي', () => {
@@ -2688,7 +2699,7 @@ test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غ�
   assert.match(appJs, /state\.demoUnsaved = false; \/\/ علم تسجيل محذوف/,
     'إعادة تعيين التجريبي لا تصفّر علم غير المحفوظ');
   const swJs = read('sw.js');
-  assert.match(swJs, /withTimeout\(cache\.addAll\(ASSETS\), 15000/, 'precache بلا مهلة يعلّق التثبيت');
+  assert.match(swJs, /withTimeout\(Promise\.all\(ASSETS\.map\(\(a\) => precacheOne\(cache, a\)\)\), 15000/, 'precache بلا مهلة أو بلا فحص نوع يعلّق/يسمّم التثبيت');
   assert.match(swJs, /withTimeout\(caches\.keys\(\), 5000/, 'caches.keys بلا مهلة يعلّق التفعيل');
   assert.match(swJs, /Promise\.resolve\(self\.skipWaiting\(\)\)\.catch/, 'رفض skipWaiting يفشل كاشًا سليمًا');
   const botJs = read('worker/src/bot.js');
@@ -2743,4 +2754,68 @@ test('حارس الخطة: هوية مكررة بعد التطبيع ترفض ا
     'محتوى غلط النوع يدهس النسخة السليمة');
   assert.match(serviceWorker, /response\.ok && typeMatches\(request, response\)/,
     'مسار الكاش-أولًا يخزّن غلط النوع');
+});
+
+test('حارس الخطة: تكرار أسماء بالبياض وبروتوتايب يتميّز وصفر مشاركين مش اكتمال ورفض أول تحميل معلن', () => {
+  // تدريب+مراجعة 16:56 منفذان: أزواج تختلف بالبياض فقط وconstructor×2
+  // بلا مميّز، ولوحة فارغة مرفوضة أعلنت اكتمالًا فراغيًا.
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const sandbox = { names: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    this.names = normalizeBoard({ participants: [
+      { id: 1, name: 'أحمد محمد' }, { id: 2, name: 'أحمد  محمد' },
+      { id: 3, name: 'constructor' }, { id: 4, name: 'constructor' },
+      { id: 5, name: 'سليم ' }, { id: 6, name: 'سليم' },
+    ], records: {}, settings: {} }).participants.map((p) => p.name);
+  `, sandbox);
+  assert.deepEqual([...sandbox.names],
+    ['أحمد محمد (#1)', 'أحمد محمد (#2)', 'constructor (#3)', 'constructor (#4)', 'سليم (#5)', 'سليم (#6)'],
+    'تكرار بصري بالبياض/بروتوتايب بلا مميّز في الواجهة');
+  assert.match(appJs, /return state\.participants\.length > 0 && state\.participants\.every/,
+    'صفر مشاركين يعدّي اكتمالًا فراغيًا');
+  assert.match(appJs, /if \(!applyBoard\(board, false\)\) \{[\s\S]*?staleReason === 'future'/,
+    'رفض أول تحميل يُبتلع أو بلا اتجاه');
+  assert.match(appJs, /state\.staleReason = 'future';/, 'سبب الرفض المستقبلي مش مسجل');
+  assert.match(appJs, /document\.activeElement !== \$\('periodBefore'\)/,
+    'إعادة الرسم تدهس إدخال فترة جارٍ');
+  assert.match(appJs, /document\.activeElement !== \$\('dateInput'\)/,
+    'إعادة الرسم تدهس إدخال تاريخ جارٍ');
+});
+
+test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب النوع يرفض JS', async () => {
+  // مراجعة 16:56 منفذة: addAll بلا فحص نوع سمّم الكاش بصفحة صيانة،
+  // وtypeMatches قبل غياب النوع قبولًا.
+  assert.match(serviceWorker, /if \(!type\) return !\/\\\.\(\?:js\|css\)\$\//,
+    'غياب content-type قبول لملفات js/css');
+  assert.doesNotMatch(serviceWorker, /cache\.addAll|cache\.add\(/,
+    'رجوع تخزين مسبق بلا فحص نوع');
+  const handlers = {};
+  const puts = [];
+  const sandbox = {
+    URL, console, setTimeout, clearTimeout,
+    fetch: async (url) => ({ ok: true,
+      headers: { get: () => 'text/html' } }), // صيانة ترد على كل شيء
+    caches: {
+      open: async () => ({ put: async (a) => { puts.push(a); } }),
+      match: async () => undefined, keys: async () => [], delete: async () => true,
+    },
+  };
+  sandbox.self = {
+    location: { origin: 'https://example.github.io' },
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  let waited;
+  handlers.install({ waitUntil: (p) => { waited = p; } });
+  await assert.rejects(waited, /precache type mismatch/,
+    'تثبيت SW قبل صفحة صيانة مكان app.js');
+  assert.ok(!puts.some((a) => String(a).includes('app.js')),
+    'app.js المسموم اتخزن في precache');
 });
