@@ -172,7 +172,10 @@ function normalizeBoard(data) {
       if (!isValidKey(date) || !day || typeof day !== 'object') continue;
       const clean = Object.create(null); // pid __proto__ كان يسقط صامتًا (مراجعة 06:26)
       for (const [pid, status] of Object.entries(day)) {
-        if (status === 'present' || status === 'absent') clean[String(pid)] = status;
+        // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
+        // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
+        const norm = typeof status === 'string' ? status.trim().toLowerCase() : '';
+        if (norm === 'present' || norm === 'absent') clean[String(pid)] = norm;
       }
       if (Object.keys(clean).length > 0) records[date] = clean;
     }
@@ -291,7 +294,15 @@ function enterDemo(reason) {
   state.mode = 'demo';
   state.modeReason = reason;
   state.today = todayLocalKey();
+  // تاريخ جهاز التجريبي كان يلوّث lastServerDate فيُرفض رجوع الـAPI
+  // الحقيقي ويُعلن نجاحه كذبًا (مراجعة 14:56 منفذة): التجريبي لا يكتب
+  // في مرساة تاريخ الخادم أصلًا.
+  const savedServerDate = state.lastServerDate;
   applyBoard(loadDemoData(), false);
+  state.lastServerDate = savedServerDate;
+  state.staleServerDate = false;
+  state.today = todayLocalKey();
+  state.selected = state.today;
 }
 
 /* ================= الاتصال بالـAPI ================= */
@@ -1078,9 +1089,15 @@ async function refresh(manual) {
     try {
       const { board, reason } = await fetchBoardData();
       if (seq !== state.refreshSeq) return; // رد أقدم متأخر لا يدهس أحدث
+      // إعلان الرجوع قبل فحص تطبيق اللوحة كان نجاحًا كاذبًا لو رُفضت
+      // كقديمة (مراجعة 14:56): الوضع والرسالة بعد التطبيق الفعلي بس.
+      if (!applyBoard(board, true)) {
+        renderAll();
+        showMessage('الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
+        return;
+      }
       state.modeReason = reason;
       state.mode = 'api';
-      applyBoard(board, true);
       renderAll();
       showMessage('رجع الاتصال بالخادم ✓ دي البيانات الحقيقية دلوقتي.', 'ok');
       return;

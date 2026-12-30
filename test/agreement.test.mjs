@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 277, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 280, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -635,7 +635,7 @@ test('حارس الخطة: تفعيل SW يسيطر على الصفحات الم
   const handlers = {};
   let claimed = 0;
   const sandbox = {
-    URL, console,
+    URL, console, setTimeout, clearTimeout,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       open: async () => ({ put: async () => {}, addAll: async () => {} }),
@@ -665,7 +665,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const handlers = {};
   const calls = [];
   const sandbox = {
-    URL, console,
+    URL, console, setTimeout, clearTimeout,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       open: async () => ({ put: async () => {}, add: async () => {}, addAll: async () => { calls.push('addAll'); } }),
@@ -856,7 +856,7 @@ test('حارس الخطة: SW ما يكاشش رد خطأ في فرع الكاش
   const handlers = {};
   const puts = [];
   const sandbox = {
-    URL, console,
+    URL, console, setTimeout, clearTimeout,
     fetch: async () => ({ ok: false, status: 404, clone() { return this; } }),
     caches: {
       open: async () => ({ put: async (...a) => { puts.push(a); }, addAll: async () => {} }),
@@ -1045,7 +1045,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
   const store = new Map();
   const sandbox = {
     URL,
-    console,
+    console, setTimeout, clearTimeout,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; } }),
     caches: {
       open: async () => ({
@@ -1470,7 +1470,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let precached = null;
   const optional = [];
   const sandbox = {
-    console,
+    console, setTimeout, clearTimeout,
     URL,
     caches: {
       keys: async () => ['fajr-board-v31', 'fajr-board-v34', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
@@ -1491,7 +1491,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=56', 'app.js?v=56'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=57', 'app.js?v=57'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1569,7 +1569,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   const handlers = {};
   const puts = [];
   const swSandbox = {
-    console, URL,
+    console, URL, setTimeout, clearTimeout,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       match: async () => undefined,
@@ -1758,7 +1758,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=56']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=57']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2094,7 +2094,7 @@ test('حارس الخطة: ربط أسرار CI بأسمائها وSW لا يع�
     'FAJR_VIEW_TOKEN مش مربوط بالسر اللي بنفس اسمه');
   const handlers = {};
   const swSandbox = {
-    console, URL,
+    console, URL, setTimeout, clearTimeout,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       match: async () => undefined,
@@ -2650,4 +2650,25 @@ test('حارس الخطة: جرد عبارات schema مغلق واسترداد 
   // تدريب 14:26: ?admin= بقي في العنوان بلا تنظيف ولا تحذير
   assert.match(appJs, /\[\?;&\]admin\(\?:=\|&\|;\|\$\)\/i\.test\(location\.search\)/);
   assert.match(appJs, /توكن المشرف وصل في رابط \?admin=/);
+});
+
+test('حارس الخطة: تسميات aria للتنقل ومهلة Telegram وshell CI مثبّتة وتاريخ التجريبي معزول', () => {
+  // طفرات 14:56 تسربت: aria-label معكوسة، مهلة tg ‏900 ثانية، وshell
+  // افتراضي pwsh يكسر سكريبتات البوابة — التلاتة مثبّتة دلاليًا دلوقتي.
+  assert.match(indexHtml, /id="prevDayBtn" aria-label="اليوم اللي قبله"/, 'تسمية زر السابق مش مطابقة لاتجاهه');
+  assert.match(indexHtml, /id="nextDayBtn" aria-label="اليوم اللي بعده/, 'تسمية زر التالي مش مطابقة لاتجاهه');
+  const botJs = read('worker/src/bot.js');
+  assert.match(botJs, /signal: AbortSignal\.timeout\(10000\)/, 'مهلة نداء Telegram مش مثبّتة على 10 ثوانٍ');
+  assert.ok(!/^\s*defaults:/m.test(pagesWorkflow), 'defaults على مستوى workflow يبدّل shell البوابة صامتًا');
+  // مراجعة 14:56 منفذة: تاريخ جهاز التجريبي لوّث مرساة الخادم فاترفض
+  // رجوع الـAPI واتعلن نجاحه كذبًا؛ العزل والفحص قبل الإعلان مثبّتان.
+  assert.match(appJs, /const savedServerDate = state\.lastServerDate;[\s\S]*?state\.lastServerDate = savedServerDate;/,
+    'التجريبي بيكتب في مرساة تاريخ الخادم');
+  assert.match(appJs, /if \(!applyBoard\(board, true\)\) \{[\s\S]*?لسه في التجريبي/,
+    'رجوع API يُعلن قبل فحص تطبيق اللوحة');
+  // مراجعة 14:56: تعليق Cache Storage أوقف التنقل قبل الشبكة، وأصل
+  // اختياري معلّق منع تفعيل SW — مهلتان صريحتان.
+  const swJs = read('sw.js');
+  assert.match(swJs, /const safeCacheMatch =[\s\S]*?1500, undefined/, 'قراءة الكاش بلا مهلة');
+  assert.match(swJs, /withTimeout\(cache\.add\(a\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
 });

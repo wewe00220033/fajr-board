@@ -63,8 +63,17 @@ const SETTING_DEFAULTS = {
   showRecordCard: true,
 };
 
+// قراءة D1 بـsuccess:false كانت ترجع افتراضيات كأنها بيانات حقيقية
+// (مراجعة 14:56 منفذة): الفشل الصريح يرمي، لا يتنكر في شكل فراغ.
+function assertD1Read(res, what) {
+  if (!res || res.success === false || !Array.isArray(res.results)) {
+    throw new Error(`D1 read failed: ${what}`);
+  }
+  return res.results;
+}
+
 export async function getSettings(env) {
-  const { results } = await env.DB.prepare('SELECT key, value FROM settings').all();
+  const results = assertD1Read(await env.DB.prepare('SELECT key, value FROM settings').all(), 'settings');
   const raw = Object.fromEntries(results.map((r) => [r.key, r.value]));
   const bool = (key) =>
     raw[key] === undefined ? SETTING_DEFAULTS[key] : raw[key] === '1' || raw[key] === 'true';
@@ -93,9 +102,15 @@ export async function getBoardData(env) {
     getSettings(env),
   ]);
 
+  assertD1Read(participantsRes, 'participants');
+  assertD1Read(recordsRes, 'records');
   const records = {};
   for (const row of recordsRes.results) {
-    (records[row.date] ??= {})[row.participant_id] = row.status;
+    // حالة بصيغة شاذة ('Absent ') كانت حقيقة مزدوجة بين الأسطح وقلب
+    // «الكل حاضر» الصامت (تدريب 14:56 منفذ): تطبيع عند حد القراءة،
+    // والمجهول يسقط لناقص بدل ادعاء حالة.
+    const norm = typeof row.status === 'string' ? row.status.trim().toLowerCase() : '';
+    if (norm === 'present' || norm === 'absent') (records[row.date] ??= {})[row.participant_id] = norm;
   }
 
   const { startDate, ...publicSettings } = settings;
@@ -121,7 +136,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
   if (!isValidDateString(date)) return false; // تاريخ بلاحقة كان يتكتب من أي باب مستقبلي (مراجعة 19:54)
   if (date > cairoNowParts().date) return false;
-  if (date < INITIATIVE_START) return false;
+  // سجل شاذ قبل البداية كان لا يُمسح تصحيحيًا من أي سطح (مراجعة
+  // 14:56): الكتابة قبل البداية مرفوضة، والمسح التصحيحي مسموح.
+  if (date < INITIATIVE_START && status !== null) return false;
   // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
   if (!Number.isSafeInteger(participantId) || participantId <= 0) return false; // معرّف مقرَّب فوق 2^53 (تدريب 12:26)
@@ -145,7 +162,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? " WHERE records.status <> 'absent'" : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? " WHERE lower(trim(records.status)) <> 'absent'" : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null)
       .run();
@@ -153,7 +170,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
   // وفشل الكتابة كان يُصنّف «المشارك مش موجود» (مراجعة 09:56 منفذة):
   // نتيجة مميزة، والمستهلكون يقارنون === true لا الحقيقة العامة.
-  if (result?.success === false) return 'write-failed';
+  // غياب نتيجة الكتابة أصلًا (undefined) كان يُعلن نجاحًا (مراجعة
+  // 14:56 منفذة): النجاح يحتاج دليلًا إيجابيًا لا غياب فشل.
+  if (!result || result.success === false) return 'write-failed';
   // كتابة مشروطة لم تُنفذ لأن غيابًا وصل بعد فحص التأكيد (مراجعة 13:26
   // TOCTOU منفذة): نتيجة مميزة «اتخطى» لا فشل ولا قلب صامت.
   if (preserveAbsent && result?.meta && result.meta.changes === 0) return 'skipped-absent';
@@ -163,9 +182,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
 
 /** يسجّل الكل حاضر في يوم. يرجع عدد المشاركين اللي اتسجلوا. */
 export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
-  const { results } = await env.DB.prepare(
+  const results = assertD1Read(await env.DB.prepare(
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
-  ).all();
+  ).all(), 'participants');
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
@@ -177,7 +196,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     const existing = await env.DB.prepare(
       'SELECT status FROM records WHERE date = ? AND participant_id = ?',
     ).bind(date, p.id).first();
-    if (existing?.status === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; }
+    if (normalizeStatus(existing?.status) === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; } // صيغة شاذة لا تُقلب صامتًا (تدريب 14:56)
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
     // الشرط داخل SQL نفسه: غياب يصل بين إعادة الفحص والكتابة لا يُقلب
@@ -317,6 +336,13 @@ const isOwner = (user) => user.role === 'owner';
 
 const ROLE_AR = { owner: 'مالك', admin: 'مشرف (admin)', viewer: 'مشاهد (viewer)' };
 const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
+// اسم مشارك بسطر جديد زوّر سطور لوحة كاملة واسم 5000 حرف كسر الإرسال
+// برسالة «جرّب تاني» الحتمية (تدريب 14:56 منفذ): تعقيم عند العرض —
+// سطر واحد وسقف طول — مهما كان مصدر الاسم في القاعدة.
+const safeName = (name) => {
+  const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  return flat.length > 64 ? flat.slice(0, 63) + '…' : (flat || 'بدون اسم');
+};
 
 // ── شاشات البوت ───────────────────────────────────────────────────────────
 
@@ -346,7 +372,13 @@ function mainMenu(env, user) {
 // القائمة كان يخفي تحذير BOARD_URL وغياب ADMIN_TOKEN بلا تحذير أصلًا
 // (مراجعة 09:56 منفذة).
 function ownerHealthWarning(env, user) {
-  if (!isOwner(user)) return '';
+  // مشرف اختفى عنه زرارا اللوحة عند كسر BOARD_URL بلا تفسير فبدا
+  // كعطل صلاحية (مراجعة 14:56 منفذة): سبب عام بلا تفاصيل إعداد.
+  if (!isOwner(user)) {
+    return env.BOARD_URL && !safeBoardUrl(env) && (canView(user) || canEdit(user))
+      ? '\n\n⚠️ زرار فتح الموقع مخفي حاليًا بسبب كسر في إعداد الرابط — التسجيل من البوت شغال، وكلّم المالك يصلح الإعداد.'
+      : '';
+  }
   const parts = [];
   if (env.BOARD_URL && !safeBoardUrl(env)) parts.push('BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN');
   if (!String(env.ADMIN_TOKEN ?? '').trim()) parts.push('ADMIN_TOKEN غير مضبوط (أو بياض فقط) فزرار فتح الموقع كمشرف مخفي');
@@ -393,7 +425,7 @@ async function boardText(env, user) {
         : todayStatus === 'absent'
           ? STATUS_AR.absent
           : 'لسه ما اتسجلش ؟';
-    let line = `• ${p.name}: ${todayLabel}`;
+    let line = `• ${safeName(p.name)}: ${todayLabel}`;
     if (showStreaks) {
       const s = streaks[String(p.id)];
       line += ` — السلسلة: ${s.streak}${s.provisional ? ' (مؤقتة، فيها أيام ؟)' : ''}`;
@@ -427,15 +459,15 @@ async function recordScreen(env, date) {
     const status = normalizeStatus(records[date]?.[p.id]);
     const label =
       status === 'present' ? STATUS_AR.present : status === 'absent' ? STATUS_AR.absent : '؟';
-    lines.push(`• ${p.name}: ${label}`);
+    lines.push(`• ${safeName(p.name)}: ${label}`);
     rows.push([
-      btn(`${p.name}: حاضر ✓`, `set:${date}:${p.id}:present`),
+      btn(`${safeName(p.name)}: حاضر ✓`, `set:${date}:${p.id}:present`),
       btn('غائب #', `set:${date}:${p.id}:absent`),
       btn('مسح ؟', `set:${date}:${p.id}:none`),
     ]);
   }
   const { complete, missingIds } = dayCompleteness(participants, records[date]);
-  const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => p.name);
+  const missingNames = participants.filter((p) => missingIds.includes(p.id)).map((p) => safeName(p.name));
   lines.push('', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingNames.join('، ')}`);
   rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
@@ -466,9 +498,9 @@ async function usersScreen(env, page = 0, focusId = null) {
   if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
-      `• ${u.display_name || '(من غير اسم)'} — ${ROLE_AR[u.role]}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
+      `• ${safeName(u.display_name)} — ${ROLE_AR[u.role]}${u.active ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
-    rows.push([btn(`⚙️ ${u.display_name || u.telegram_id}`, `user:${u.telegram_id}`)]);
+    rows.push([btn(`⚙️ ${safeName(u.display_name || u.telegram_id)}`, `user:${u.telegram_id}`)]);
   }
   lines.push(
     '',
@@ -496,7 +528,7 @@ async function userDetailScreen(env, telegramId) {
   if (!u) return { text: 'المستخدم ده مش موجود.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
 
   const text = [
-    `👤 ${u.display_name || '(من غير اسم)'}`,
+    `👤 ${safeName(u.display_name)}`,
     `الرقم: ${u.telegram_id}`,
     `الدور: ${ROLE_AR[u.role]}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
@@ -599,7 +631,10 @@ async function parseAddUser(env, text) {
   // محارف تنسيق بره مجموعة التطبيع (ALM/واصلة ناعمة/علامة تباين) ملاصقة
   // لكلمة دور كانت تُسقط admin إلى viewer وتلوث الاسم (مراجعة 23:26):
   // توضيح ولا كتابة، أأمن من تطبيع صامت قد يمس اسمًا مشروعًا.
-  if (/[\u061C\u00AD\u034F\u206A-\u206F\u180E]/.test(body)) return 'format-chars';
+  // فواصل أسطر Unicode ومحارف عزل اتجاه ووسم كانت تُخزن وتُسقط
+  // admin إلى viewer (مراجعة 14:56 منفذة): نفس رفض محارف التنسيق.
+  if (/[\u061C\u00AD\u034F\u206A-\u206F\u180E\u0085\u2028\u2029\u2066-\u2069]/.test(body)) return 'format-chars';
+  if (/[\u{E0000}-\u{E007F}]/u.test(body)) return 'format-chars';
   // VS16 بعد إيموجي (❤️) تركيب مشروع كان يُرفض برسالة «اكتبه يدويًا» المستحيلة،
   // وبعد كلمة دور يُسقطها viewer صامتًا (تدريب 03:56): يُقبل بعد رمز مصوّر فقط.
   if ([...body].some((ch, i, a) => ch === '\uFE0F' && !/\p{Extended_Pictographic}/u.test(a[i - 1] ?? ''))) return 'format-chars';
@@ -728,7 +763,7 @@ async function parseAddUser(env, text) {
     .run();
   // success:false من D1 كان يُعلن «اتضاف ✅» والقائمة بعده فاضية
   // (مراجعة 08:26 بتنفيذ): نجاح الكتابة يُثبت لا يُفترض.
-  if (upsert?.success === false) return 'write-failed';
+  if (!upsert || upsert.success === false) return 'write-failed'; // غياب النتيجة ليس نجاحًا (مراجعة 14:56)
   return { telegramId, name: rest, role };
 }
 
@@ -758,7 +793,7 @@ async function claimUpdate(env, updateId) {
   ).bind(updateId).run();
   // غياب meta.changes كان يفشل مفتوحًا فيتنفذ الأمر وربما مرتين عند
   // إعادة التسليم (مراجعة 04:56): الحجز لا يُصدَّق إلا بـchanges=1.
-  if (claim.meta?.changes !== 1) return false;
+  if (claim.success === false || claim.meta?.changes !== 1) return false; // success:false مع changes=1 متناقض لا يُصدَّق (مراجعة 14:56)
   return true;
 }
 
@@ -1157,7 +1192,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           const screen = await visibilityScreen(env);
           // success:false كان يعيد عرض الشاشة القديمة بلا أي إشارة فشل
           // (مراجعة 08:56 بتنفيذ): الفشل يظهر بنفس وضوح النجاح.
-          await reply(env, ctx, visWrite?.success === false
+          await reply(env, ctx, !visWrite || visWrite.success === false
             ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
             : screen.text, screen.replyMarkup, fetchFn);
         } else {
@@ -1215,7 +1250,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             await reply(
               env,
               ctx,
-              `متأكد إنك عاوز تحذف «${target.display_name || '(من غير اسم)'}» (${target.telegram_id}، ${ROLE_AR[target.role] ?? target.role}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
+              `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[target.role] ?? target.role}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
                 [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${target.role}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
@@ -1321,7 +1356,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       await sendMessage(
         env,
         chatId,
-        menuText(env, user, `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`) + boardUrlWarning,
+        menuText(env, user, `أهلًا ${safeName(user.display_name)} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`) + boardUrlWarning,
         mainMenu(env, user),
         fetchFn,
         threadId,

@@ -156,7 +156,7 @@ function fakeDb({ settingsRows = [] } = {}) {
         // يعدّي فعليًا مش يتجاهل بصمت (طفرة 03:56)
         const exists = records[date]?.[pid] !== undefined;
         // الـfake بيحترم شرط الحفاظ على الغياب في SQL نفسه (مراجعة 13:26)
-        if (exists && records[date][pid] === 'absent' && sql.includes("WHERE records.status <> 'absent'")) {
+        if (exists && records[date][pid] === 'absent' && sql.includes("WHERE lower(trim(records.status)) <> 'absent'")) {
           return { success: true, meta: { changes: 0 } };
         }
         if (!(exists && sql.includes('DO NOTHING'))) {
@@ -3031,7 +3031,7 @@ test('حارس الخطة: الكل حاضر لا يقلب غيابًا وصل �
     },
     async run() {
       if (sql.startsWith('INSERT INTO records')) {
-        if (store.status === 'absent' && sql.includes("WHERE records.status <> 'absent'")) {
+        if (store.status === 'absent' && sql.includes("WHERE lower(trim(records.status)) <> 'absent'")) {
           return { success: true, meta: { changes: 0 } };
         }
         store.status = 'present';
@@ -3195,4 +3195,96 @@ test('حارس الخطة: via_bot لا يمنح وأنواع محتوى جدي�
   const successText = sent.map((m) => m.text ?? '').join('\n');
   assert.match(successText, /اتضاف ياسر/);
   assert.match(successText, /• ياسر —/, 'المضاف مش ظاهر في شاشة نجاحه');
+});
+
+test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شاذة الصيغة لا تُقلب ومسح قبل البداية تصحيحي', async () => {
+  const { getBoardData, getSettings, recordStatus, recordAllPresent } = await import('../src/bot.js');
+  // مراجعة 14:56 منفذة: success:false في القراءة رجع افتراضيات كأنها بيانات
+  const failDb = { prepare: () => ({ bind() { return this; },
+    async all() { return { success: false, results: [] }; },
+    async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  await assert.rejects(() => getSettings({ DB: failDb }), /D1 read failed/);
+  await assert.rejects(() => getBoardData({ DB: failDb }), /D1 read failed/);
+  // تدريب 14:56 منفذ: 'Absent ' غائب عند البوت وناقص عند الموقع ويتقلب
+  // في «الكل حاضر» بلا تأكيد؛ التطبيع عند القراءة وفي إعادة الفحص.
+  const store = { '2026-12-28': { 1: 'Absent ', 2: 'Present ' } };
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('JOIN participants')) return { results: [
+        { date: '2026-12-28', participant_id: 1, status: 'Absent ' },
+        { date: '2026-12-28', participant_id: 2, status: 'Present ' },
+        { date: '2026-12-28', participant_id: 3, status: 'weird' },
+      ] };
+      return { results: [{ id: 1, name: 'سليم' }, { id: 2, name: 'أحمد' }] };
+    },
+    async first() {
+      if (sql.includes('FROM records')) return { status: store[this.args[0]]?.[this.args[1]] ?? null };
+      return { id: this.args?.[0] ?? 1 };
+    },
+    async run() {
+      if (sql.startsWith('INSERT INTO records')) {
+        const [date, pid, status] = this.args;
+        if (sql.includes("lower(trim(records.status)) <> 'absent'")
+          && String(store[date]?.[pid] ?? '').trim().toLowerCase() === 'absent') {
+          return { success: true, meta: { changes: 0 } };
+        }
+        (store[date] ??= {})[pid] = status;
+      }
+      if (sql.startsWith('DELETE FROM records')) delete store[this.args[0]]?.[this.args[1]];
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const board = await getBoardData({ DB });
+  assert.deepEqual(board.records, { '2026-12-28': { 1: 'absent', 2: 'present' } },
+    'حالة شاذة الصيغة مش مطبّعة عند حد القراءة أو المجهول اتدّعى');
+  const out = await recordAllPresent({ DB }, '2026-12-28', 'test', []);
+  assert.equal(store['2026-12-28'][1], 'Absent ', 'غياب شاذ الصيغة اتقلب حاضرًا صامتًا');
+  assert.deepEqual(out.skipped.map((x) => x.id), [1]);
+  // مراجعة 14:56: سجل قبل البداية لا يُمسح من أي سطح؛ المسح تصحيحي
+  store['2026-12-21'] = { 1: 'present' };
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-21', participantId: 1, status: 'absent', updatedBy: 't' }), false,
+    'كتابة قبل البداية اتقبلت');
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-21', participantId: 1, status: null, updatedBy: 't' }), true,
+    'مسح تصحيحي قبل البداية اترفض');
+  assert.equal(store['2026-12-21'][1], undefined);
+  // مراجعة 14:56: غياب نتيجة الكتابة أصلًا كان نجاحًا معلنًا
+  const noResultDb = { prepare: () => ({ bind() { return this; },
+    async first() { return { id: 1 }; }, async run() { return undefined; } }) };
+  assert.equal(await recordStatus({ DB: noResultDb },
+    { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 't' }), 'write-failed');
+});
+
+test('حارس الخطة: محارف فاصلة ووسم في adduser مرفوضة ومشرف يرى سبب اختفاء رابط الموقع', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const users = new Map([[999, { telegram_id: 999, display_name: 'المالك', role: 'owner', can_view: 1, can_edit: 1, active: 1 }],
+    [777, { telegram_id: 777, display_name: 'مشرف', role: 'admin', can_view: 1, can_edit: 1, active: 1 }]]);
+  const writes = [];
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: [...users.values()] }; },
+    async first() { return users.get(this.args?.[0]) ?? null; },
+    async run() { writes.push({ sql, args: this.args }); return { success: true, meta: { changes: 1 } }; } }) };
+  const fetchFn = async (url, opts) => {
+    sent.push(JSON.parse(opts.body));
+    return { ok: true, json: async () => ({ ok: true, result: { message_id: sent.length } }) };
+  };
+  const envBot = { DB, BOT_TOKEN: 't', OWNER_TELEGRAM_ID: '999',
+    BOARD_URL: 'https://evil.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: 'tok' };
+  // مراجعة 14:56 منفذة: U+2028/U+2066/وسم خُزنت وأسقطت admin إلى viewer
+  let uid = 145600;
+  for (const bad of ['أحمد\u2028admin', 'أحمد admin\u2066', 'أحمد admin\u{E0061}', 'أحمد\u0085• مالك']) {
+    writes.length = 0;
+    await handleUpdate({ update_id: ++uid, message: { message_id: 1, from: { id: 999 },
+      chat: { id: 999, type: 'private' }, text: `/adduser 123456 ${bad}` } }, envBot, fetchFn);
+    assert.equal(writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')).length, 0,
+      `اسم بمحرف فاصل/وسم اتكتب: ${JSON.stringify(bad)}`);
+  }
+  // مراجعة 14:56 منفذة: مشرف بلا زرار موقع وبلا سبب عند كسر BOARD_URL
+  sent.length = 0;
+  await handleUpdate({ update_id: ++uid, message: { message_id: 2, from: { id: 777 },
+    chat: { id: 777, type: 'private' }, text: '/start' } }, envBot, fetchFn);
+  const text = sent.map((m) => m.text ?? '').join('\n');
+  assert.match(text, /زرار فتح الموقع مخفي حاليًا بسبب كسر في إعداد الرابط/, 'مشرف بلا تفسير اختفاء الرابط');
+  assert.ok(!text.includes('evil.test'), 'تفاصيل إعداد تسربت لغير المالك');
 });

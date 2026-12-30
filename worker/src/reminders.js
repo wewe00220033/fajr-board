@@ -201,7 +201,7 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   )
     .bind(date, slot)
     .run();
-  if (!claim.meta?.changes) {
+  if (claim.success === false || !claim.meta?.changes) { // حجز متناقض لا يُصدَّق (مراجعة 14:56)
     return { sent: false, date, hour, slot, reason: 'already-sent' };
   }
 

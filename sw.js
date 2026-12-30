@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v56';
+const CACHE = 'fajr-board-v57';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=56',
-  'app.js?v=56',
+  'styles.css?v=57',
+  'app.js?v=57',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -28,14 +28,25 @@ const OPTIONAL_ASSETS = [
 // فشل الكاش يعني «لا نسخة» لا فشل الطلب.
 // caches.match على كل كاشات الأصل كان قد يقدّم نسخة كاش قديم رفض الحذف
 // رغم تفعيل الجديد (مراجعة 08:26): القراءة من كاش النسخة الحالية بس.
-const safeCacheMatch = (...args) => caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined);
+// تعليق Cache Storage بلا رفض كان يوقف التنقل قبل بدء الشبكة أصلًا
+// (مراجعة 14:56 منفذة في vm): قراءة الكاش لها مهلة وبعدها «لا نسخة».
+const withTimeout = (promise, ms, fallback) => Promise.race([
+  promise,
+  new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+]);
+const safeCacheMatch = (...args) => withTimeout(
+  caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined),
+  1500, undefined,
+);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
       .then(async (cache) => {
         await cache.addAll(ASSETS);
-        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => cache.add(a)));
+        // أصل اختياري معلّق كان يمنع skipWaiting فلا تتفعل النسخة
+        // الجديدة رغم نجاح الحرجة (مراجعة 14:56): مهلة لكل اختياري.
+        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(cache.add(a), 5000, undefined)));
       })
       .then(() => self.skipWaiting())
   );
