@@ -205,7 +205,7 @@ function normalizeBoard(data) {
   // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
   const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
   const nameKey = (n) => n.normalize('NFKC')
-    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE0E\uFE0F\u0640\u064B-\u065F\u0670]/g, '')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE00-\uFE0F\u0640\u064B-\u065F\u0670\u{E0001}\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, '')
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')

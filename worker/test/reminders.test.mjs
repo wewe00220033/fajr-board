@@ -987,6 +987,7 @@ test('حارس الخطة: فوات مساء أمس يُقرّ مرة واحدة
         return { results: boardReads > 1 ? [{ date: '2026-12-30', participant_id: 1, status: 'present' }] : [] };
       }
       if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1 }] };
+      if (sql.includes('FROM settings')) return { results: acked.has(this.args?.[0]) ? [{ key: this.args[0] }] : [] };
       return { results: [] };
     },
     async run() {
@@ -1007,4 +1008,47 @@ test('حارس الخطة: فوات مساء أمس يُقرّ مرة واحدة
   boardReads = 0;
   const second = await runReminders(env, new Date('2026-12-30T10:00:00Z'), okFetch);
   assert.notEqual(second.missedEvening, true, 'فوات مساء أمس تكرر بعد إقراره');
+});
+
+
+test('حارس الخطة: إقرار فوات أمس لا يوقف تذكير اليوم ولا يُبتلع بصفر مشاركين (23:26)', async () => {
+  // مراجعة+تدريب 23:26 منفذان: رمي كتابة الإقرار أوقف خانة اليوم،
+  // والإقرار المبكر اتاكل عند رمي لاحق، وصفر مشاركين ابتلع العلم.
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const makeDb = ({ participants = [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }],
+    ackThrows = false, recipientsThrow = false } = {}) => ({ prepare: (sql) => ({
+    bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: participants };
+      if (sql.includes('FROM records')) return { results: [] };
+      if (sql.includes('FROM telegram_users')) {
+        if (recipientsThrow) throw new Error('recipients boom');
+        return { results: [{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1 }] };
+      }
+      return { results: [] };
+    },
+    async run() {
+      if (ackThrows && this.args?.[0]?.startsWith?.('missed_evening_reported')) throw new Error('ack boom');
+      return { success: true, meta: { changes: 1 } };
+    },
+  }) });
+  const ackFail = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb({ ackThrows: true }) },
+    new Date('2026-12-30T09:00:00Z'), okFetch);
+  assert.equal(ackFail.sent, true, 'رمي إقرار أمس أوقف تذكير اليوم');
+  assert.equal(ackFail.missedEvening, true, 'علم فوات أمس ضاع مع رمي الإقرار');
+  const zero = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb({ participants: [] }) },
+    new Date('2026-12-30T09:00:00Z'), okFetch);
+  assert.equal(zero.missedEvening, true, 'صفر مشاركين ابتلع علم فوات أمس');
+  // رمي بعد الحجز وقبل النتيجة: الإقرار لم يُكتب فالعلم يرجع التشغيلة
+  // التالية بدل ما يتاكل.
+  await assert.rejects(runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb({ recipientsThrow: true }) },
+    new Date('2026-12-30T09:00:00Z'), okFetch), /recipients boom/);
+  const retry = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb() },
+    new Date('2026-12-30T10:00:00Z'), okFetch);
+  assert.equal(retry.missedEvening, true, 'علم فوات أمس اتاكل قبل اكتمال البلاغ');
 });

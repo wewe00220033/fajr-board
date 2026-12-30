@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { handleUpdate, isValidDateString, recordAllPresent, recordStatus } from '../src/bot.js';
+import { displayLabels, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -2032,7 +2032,11 @@ test('حارس الخطة: سلسلة البوت لما أول سجل يكون �
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date());
-  for (const [status, streak] of [['present', 18], ['absent', 0]]) {
+  // الرقم كان ثابتًا 18 فانكسر عند منتصف ليل 31/12 (فحص 23:26):
+  // المرساة بداية المبادرة وكل يوم ناقص مؤقت، فالمتوقع من التاريخ.
+  const daysSinceStart = Math.round((Date.parse(`${today}T00:00:00Z`)
+    - Date.parse('2026-12-22T00:00:00Z')) / 86400000) + 1;
+  for (const [status, streak] of [['present', 17 + daysSinceStart], ['absent', 0]]) {
     const fake = fakeDb();
     fake.records[today] = { 1: status };
     const sent = [];
@@ -4365,4 +4369,51 @@ test('حارس الخطة: ustale SQL صالح وغياب meta فشل وصلاح
   await recordAllPresent({ OWNER_TELEGRAM_ID: '999', DB: allDb }, '2026-12-30', 'telegram:777');
   assert.ok(allSqls.some((s) => s.includes('INSERT INTO records') && s.includes('FROM telegram_users')
     && s.includes('can_edit = 1')), 'كتابة الكل حاضر بلا شرط صلاحية حي في SQL');
+});
+
+
+test('حارس الخطة: توكن مختلط الحالة وصلاحية ملغاة وتوائم غير مرئية (23:26)', async () => {
+  // طفرة M2 تسربت: تخفيض حالة سر env عدّى لأن كل توكنات الاختبارات
+  // صغيرة أصلًا؛ الصحيح مختلط الحالة ينجح وصورته الصغيرة تُرفض.
+  const mixed = { VIEW_TOKEN: 'View-Secret-ABC', ADMIN_TOKEN: 'Admin-Secret-XYZ', WEBHOOK_SECRET: 'Hook-Secret-Q' };
+  const okView = await worker.fetch(new Request('https://x.test/api/board?view=View-Secret-ABC'), mixed);
+  assert.notEqual(okView.status, 401, 'توكن مشاهدة مختلط الحالة بصورته الصحيحة رُفض');
+  const lowView = await worker.fetch(new Request('https://x.test/api/board?view=view-secret-abc'), mixed);
+  assert.equal(lowView.status, 401, 'صورة التوكن الصغيرة عدّت المصادقة');
+  const lowAdmin = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret-xyz' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), mixed);
+  assert.equal(lowAdmin.status, 401, 'صورة توكن المشرف الصغيرة عدّت المصادقة');
+  // مراجعة 23:26: إلغاء المشرف أثناء الكتابة يُصنّف auth-revoked لا
+  // غائب/مش موجود، في الكل حاضر والفردي معًا.
+  const revokedDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() {
+      if (sql.includes('FROM participants')) return { id: 1 };
+      if (sql.includes('FROM telegram_users')) return null;
+      return null;
+    },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم' }] };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 0 } }; },
+  }) };
+  const single = await recordStatus({ DB: revokedDb },
+    { date: '2026-12-30', participantId: 1, status: 'present', updatedBy: 'telegram:777', authTelegramId: 777 });
+  assert.equal(single, 'auth-revoked', 'كتابة فردية بعد إلغاء الصلاحية لم تُصنّف إلغاءً');
+  const all = await recordAllPresent({ OWNER_TELEGRAM_ID: '999', DB: revokedDb }, '2026-12-30', 'telegram:777');
+  assert.equal(all.recorded, 0, 'الكل حاضر سجّل رغم إلغاء الصلاحية');
+  assert.equal(all.skipped.length, 0, 'إلغاء الصلاحية صُنّف غائبًا لم يُسمَّ');
+  assert.equal(all.failed[0]?.reason, 'auth-revoked', 'فشل الكل حاضر لم يسمِّ إلغاء الصلاحية');
+  // تدريب 23:26: محارف تغيير/وسوم غير مرئية صنعت توائم بلا مميّز.
+  const twins = displayLabels([
+    { id: 2, name: 'أحمد\uFE00' }, { id: 7, name: 'أحمد\u{E0100}' }, { id: 9, name: 'أحمد\u{E0061}' },
+  ]);
+  assert.ok(twins.get('2').includes('(#2)'), 'توأم FE00 بلا مميّز');
+  assert.ok(twins.get('7').includes('(#7)'), 'توأم E0100 بلا مميّز');
+  assert.ok(twins.get('9').includes('(#9)'), 'توأم وسم E0061 بلا مميّز');
+  assert.equal(nameKeyOf('أحمد\uFE00'), nameKeyOf('أحمد'), 'مفتاح الاسم لا يطوي مدى التغيير كله');
 });

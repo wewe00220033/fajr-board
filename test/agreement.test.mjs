@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 334, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 337, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,13 +593,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 636, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
-  assert.ok(Math.max(...ids) >= 636, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 639, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
+  assert.ok(Math.max(...ids) >= 639, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 508, `قواعد مرآة الحارس نقصت: ${rules.length} < 508`);
+  assert.ok(rules.length >= 516, `قواعد مرآة الحارس نقصت: ${rules.length} < 508`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1341,9 +1341,9 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 752,
-    'worker/test/handlers.test.mjs': 559,
-    'worker/test/reminders.test.mjs': 112,
+    'test/agreement.test.mjs': 777,
+    'worker/test/handlers.test.mjs': 593,
+    'worker/test/reminders.test.mjs': 125,
     'worker/test/streaks.test.mjs': 51,
   };
   for (const [file, floor] of Object.entries(floors)) {
@@ -2160,7 +2160,7 @@ test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطو�
   // تعدّل المنشور والحارس يبحث عن نصوص معروفة بس — جرد أسماء الخطوات.
   const stepNames = [...pagesWorkflow.matchAll(/^\s*- name: (.+)$/gm)].map((m) => m[1].trim());
   assert.deepEqual(stepNames, [
-    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor', 'Minimum agreement items floor', 'Minimum task count floor',
+    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor', 'Minimum agreement items floor', 'Minimum assertion floors', 'Minimum task count floor',
     'Checkout', 'Configure GitHub Pages', 'Stage frontend files only',
     'Upload site artifact', 'Deploy to GitHub Pages',
   ], `خطوات workflow النشر اتغيرت: ${stepNames}`);
@@ -2179,7 +2179,7 @@ test('حارس الخطة: جرد خطوات بلا اسم ومفاتيح wrangl
   // مراجعة 04:26 بمحاكاة: خطوة run بلا name ومفاتيح TOML علوية وقيم
   // dev/db:schema كانت بره الجرد فتعديلها يمر أخضر.
   const stepItems = [...pagesWorkflow.matchAll(/^\s*- (name|uses|run):/gm)].map((m) => m[1]);
-  assert.equal(stepItems.length, 12, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
+  assert.equal(stepItems.length, 13, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
   const unnamedUses = [...pagesWorkflow.matchAll(/^\s*- uses: (\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(unnamedUses, ['actions/checkout@v4', 'actions/setup-node@v4'],
     'خطوة uses بلا اسم جديدة بره الجرد');
@@ -2307,7 +2307,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 636, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 639, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2556,7 +2556,7 @@ test('حارس الخطة: تباين معروف وبيئة CI وTOML منقط �
       envKeys.push(m[2]);
     }
   });
-  assert.deepEqual(envKeys.sort(), ['FAJR_API_BASE', 'FAJR_MIN_AGREEMENT_ITEMS', 'FAJR_MIN_TASKS', 'FAJR_MIN_TESTS', 'FAJR_VIEW_TOKEN'],
+  assert.deepEqual(envKeys.sort(), ['FAJR_API_BASE', 'FAJR_MIN_AGREEMENT_ITEMS', 'FAJR_MIN_ASSERTS_AGREEMENT', 'FAJR_MIN_ASSERTS_HANDLERS', 'FAJR_MIN_ASSERTS_REMINDERS', 'FAJR_MIN_ASSERTS_STREAKS', 'FAJR_MIN_TASKS', 'FAJR_MIN_TESTS', 'FAJR_VIEW_TOKEN'],
     'مفاتيح env في CI خارج الجرد المغلق');
   assert.match(pagesWorkflow, /viewToken\.isWellFormed\(\)/, 'بوابة config تقبل surrogate وحيد في viewToken');
   const topToml = wranglerToml.split(/^\[/m)[0];
@@ -3090,4 +3090,37 @@ test('حارس الخطة: SQL بلا placeholder حرفي وفترة الجدو
   // فجوة بعد فقط: حاضر 22، 23 ناقص، النهاردة 24 غير مسجل
   assert.equal(streak({ '2026-12-22': { 1: 'present' } },
     '2026-12-24').provisional, true, 'فجوة بعد وحدها لم تجعل السلسلة مؤقتة');
+});
+
+
+test('حارس الخطة: تباين مؤقت الغامق وحدود التأكيدات مثبّتة متقاطعة وطيّ غير المرئي (23:26)', () => {
+  // طفرة M4 تسربت: قيمة --provisional-fg الداكنة غير مثبّتة وتباينها
+  // هبط 10.39 إلى 3.04 أخضر. الزوجان (فاتح/غامق) بتباين AA.
+  const fgs = [...stylesCss.matchAll(/--provisional-fg:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1]);
+  const bgs = [...stylesCss.matchAll(/--provisional-bg:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1]);
+  assert.equal(fgs.length, 2, 'قيم provisional-fg ليست زوج ثيمين');
+  assert.equal(bgs.length, 2, 'قيم provisional-bg ليست زوج ثيمين');
+  assert.ok(contrastRatio(fgs[0], bgs[0]) >= 4.5, 'تباين مؤقت الفاتح تحت AA');
+  assert.ok(contrastRatio(fgs[1], bgs[1]) >= 4.5, 'تباين مؤقت الغامق تحت AA');
+  // طفرة M5 تسربت: حد التأكيدات في ملف الاختبار وحده خُفّض 100 أخضر.
+  // الحدود مثبّتة متقاطعة في workflow كحد عدد الاختبارات.
+  const workflow = pagesWorkflow;
+  for (const [envName, file] of [
+    ['FAJR_MIN_ASSERTS_AGREEMENT', 'test/agreement.test.mjs'],
+    ['FAJR_MIN_ASSERTS_HANDLERS', 'worker/test/handlers.test.mjs'],
+    ['FAJR_MIN_ASSERTS_REMINDERS', 'worker/test/reminders.test.mjs'],
+    ['FAJR_MIN_ASSERTS_STREAKS', 'worker/test/streaks.test.mjs'],
+  ]) {
+    const envMatch = workflow.match(new RegExp(`${envName}:\\s*"(\\d+)"`));
+    assert.ok(envMatch, `حد تأكيدات ${file} غير مثبّت في workflow`);
+    const floorMatch = read('test/agreement.test.mjs').match(new RegExp(`'${file.replaceAll('/', '\\/')}':\\s*(\\d+)`));
+    assert.ok(floorMatch, `حد تأكيدات ${file} غير موجود في ملف الاختبار`);
+    assert.equal(Number(envMatch[1]), Number(floorMatch[1]),
+      `حد تأكيدات ${file} مختلف بين workflow وملف الاختبار`);
+  }
+  // تدريب 23:26: طيّ مديات Default Ignorable في سطحي مفتاح الاسم.
+  assert.match(appJs, /E0100/, 'واجهة مفتاح الاسم لا تطوي مدى التغيير التكميلي');
+  assert.match(botJs, /E0100/, 'بوت مفتاح الاسم لا يطوي مدى التغيير التكميلي');
+  assert.match(botJs, /authTelegramId: user\.isEnvOwner \? null : fromId/,
+    'زر set الفردي بلا حارس صلاحية حي');
 });

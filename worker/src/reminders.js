@@ -156,6 +156,28 @@ export async function reminderRecipients(env) {
  * وما بترميش أخطاء: فشل إرسال لشخص ما يوقفش الباقيين.
  */
 export async function runReminders(env, now = new Date(), fetchFn = fetch) {
+  const result = await runRemindersInner(env, now, fetchFn);
+  // إقرار فوات مساء أمس كان يُكتب قبل اكتمال المسار فموت/رمي بعده أكل
+  // البلاغ، ورمي الإقرار نفسه أوقف تذكير اليوم (مراجعة+تدريب 23:26
+  // منفذان): الإقرار بعد رجوع النتيجة كاملة، أفضل-جهد لا يمنع شيئًا،
+  // وصفوف الإقرار القديمة تُنظّف فلا تتراكم في settings للأبد.
+  if (result?.missedEvening && result.date) {
+    try {
+      const y = new Date(`${result.date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
+      const yesterday = y.toISOString().slice(0, 10);
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
+      ).bind(`missed_evening_reported:${yesterday}`, result.date).run();
+      const old = new Date(`${result.date}T00:00:00Z`); old.setUTCDate(old.getUTCDate() - 8);
+      await env.DB.prepare(
+        "DELETE FROM settings WHERE key LIKE 'missed_evening_reported:%' AND key < ?",
+      ).bind(`missed_evening_reported:${old.toISOString().slice(0, 10)}`).run();
+    } catch (err) { console.error('missed-evening ack failed:', err); }
+  }
+  return result;
+}
+
+async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   const { date, hour } = cairoNowParts(now);
   // قبل بداية المبادرة التذكير كان يطلب تسجيل يوم ممنوع تسجيله وأزراره
   // ترد «تاريخ غير صالح» (تدريب 03:56 منفذ): حالة «لسه ما بدأناش» صريحة
@@ -172,41 +194,49 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
   // والخانات المرسلة فعلًا تُقرأ قبل التصنيف: تعطيل الكل بعد إرسال
   // الخانة كان يحوّل بقية النافذة لفشل cron كاذب (مراجعة 02:26).
-  if (!participants.length) {
-    // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
-    // التصنيف الأحمر جوه النافذة المستحقة بس.
-    const due = dueReminderSlot({ date, hour, complete: false, sentSlots });
-    return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', times: reminderTimesForDate(date) };
-  }
-  const { complete } = dayCompleteness(participants, records[date]);
-
-  const slot = dueReminderSlot({ date, hour, complete, sentSlots });
-  const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
   // فوات مساء أمس كان يُفحص قبل 9 صباحًا بس، فأول تشغيلة 11:00 أرسلت
   // الصباحي أخضر بلا إشارة واكتمال اليوم محاه (مراجعة 22:26 منفذة):
-  // العلم يُحسب أي ساعة ويُرفق بكل نتيجة، وscheduled يرمي به.
+  // العلم يُحسب أي ساعة ويُرفق بكل نتيجة، وscheduled يرمي به. وحسابه
+  // قبل رجوع صفر المشاركين ومعزول بخطئه: صفر مشاركين ابتلعه، ورمي
+  // كتابة إقراره أوقف تذكير اليوم (مراجعة 23:26 منفذة).
   let missedEveningFlag = false;
-  {
+  try {
     const y = new Date(`${date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
     const yesterday = y.toISOString().slice(0, 10);
-    if (yesterday >= INITIATIVE_START
-      && !dayCompleteness(participants, records[yesterday]).complete) {
+    // صفر مشاركين اكتماله فراغي فيبتلع العلم (مراجعة 23:26): بلا
+    // مشاركين، غياب أي سجل أمس هو غياب دليل اكتمال لا اكتمال.
+    const yesterdayComplete = participants.length
+      ? dayCompleteness(participants, records[yesterday]).complete
+      : Object.keys(records[yesterday] ?? {}).length > 0;
+    if (yesterday >= INITIATIVE_START && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
         'SELECT slot FROM reminder_log WHERE date = ?',
       ).bind(yesterday).all(), 'reminder-log-yesterday');
       missedEveningFlag = !yRows.some((r) => r.slot === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد
-        // (مراجعة 22:56 منفذة): حجز إقرار ذرّي مرة واحدة لكل أمس،
-        // وغياب meta فشل مغلق يبقي البلاغ ظاهرًا.
-        const ack = await env.DB.prepare(
-          'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
-        ).bind(`missed_evening_reported:${yesterday}`, date).run();
-        if (ack?.meta && ack.meta.changes === 0) missedEveningFlag = false;
+        // (مراجعة 22:56 منفذة): إقرار مرة واحدة لكل أمس يُقرأ هنا
+        // ويُكتب في الغلاف بعد رجوع النتيجة (تدريب 23:26).
+        const ackRows = assertD1Read(await env.DB.prepare(
+          'SELECT key FROM settings WHERE key = ?',
+        ).bind(`missed_evening_reported:${yesterday}`).all(), 'missed-evening-ack');
+        if (ackRows.length) missedEveningFlag = false;
       }
     }
+  } catch (err) {
+    console.error('missed-evening check failed:', err);
   }
   const missedEveningPart = missedEveningFlag ? { missedEvening: true } : {};
+  if (!participants.length) {
+    // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
+    // التصنيف الأحمر جوه النافذة المستحقة بس.
+    const due = dueReminderSlot({ date, hour, complete: false, sentSlots });
+    return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', ...missedEveningPart, times: reminderTimesForDate(date) };
+  }
+  const { complete } = dayCompleteness(participants, records[date]);
+
+  const slot = dueReminderSlot({ date, hour, complete, sentSlots });
+  const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
   if (!slot) {
     // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر
     // (تدريب 09:56 منفذ): أول ساعة بعد النافذة بلاغ أحمر مرة واحدة.

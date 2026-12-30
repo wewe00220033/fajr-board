@@ -220,6 +220,15 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   if (!result || result.success === false || !result.meta) return 'write-failed'; // غياب meta نجاح بلا دليل كتابة (مراجعة 22:56)
   // كتابة مشروطة لم تُنفذ لأن غيابًا وصل بعد فحص التأكيد (مراجعة 13:26
   // TOCTOU منفذة): نتيجة مميزة «اتخطى» لا فشل ولا قلب صامت.
+  // صفر تغييرات مع حارس صلاحية: إلغاء المشرف أثناء «الكل حاضر» صُنّف
+  // «غائب لم يُسمَّ/مش موجود» فوجّه المالك لعلاج وهمي (مراجعة 23:26
+  // منفذة). إعادة قراءة الصلاحية تميّز الإلغاء من الغياب/التعطيل.
+  if (result?.meta && result.meta.changes === 0 && status !== null && authTelegramId) {
+    const auth = await env.DB.prepare(
+      `SELECT telegram_id FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner')`,
+    ).bind(authTelegramId).first();
+    if (!auth) return 'auth-revoked';
+  }
   if (preserveAbsent && result?.meta && result.meta.changes === 0) return 'skipped-absent';
   // صفر تغييرات بلا preserveAbsent: تعطيل بين الفحص والكتابة (مراجعة
   // 18:56) — الشرط داخل SQL فالكتابة لم تحدث، والتصنيف «مش موجود/معطّل».
@@ -231,6 +240,12 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     const remaining = await env.DB.prepare(
       'SELECT status FROM records WHERE date = ? AND participant_id = ?',
     ).bind(date, participantId).first();
+    if (remaining && authTelegramId) {
+      const auth = await env.DB.prepare(
+        `SELECT telegram_id FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner')`,
+      ).bind(authTelegramId).first();
+      if (!auth) return 'auth-revoked';
+    }
     if (remaining) return false;
   }
   return true;
@@ -488,7 +503,7 @@ export const safeName = (name) => {
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
 const normalizeNameKey = (s) => String(s).normalize('NFKC')
-  .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE0E\uFE0F\u0640\u064B-\u065F\u0670]/g, '')
+  .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE00-\uFE0F\u0640\u064B-\u065F\u0670\u{E0001}\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, '')
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
@@ -1516,13 +1531,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, action };
           }
         }
+        // زر set الفردي كان يكتب بعد إلغاء صلاحية المشرف لأن حارس SQL
+        // الحي وصل «الكل حاضر» بس (مراجعة 23:26 منفذة): نفس الشرط هنا.
         const ok = await recordStatus(env, {
           date,
           participantId: Number(pid),
           status,
           updatedBy: `telegram:${fromId}`,
+          authTelegramId: user.isEnvOwner ? null : fromId,
         });
-        if (!(await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.'))) {
+        if (!(await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'auth-revoked' ? '⚠️ صلاحيتك اتغيّرت — ما اتسجلش.' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.'))) {
           return { handled: true, reason: 'rate-limited' };
         }
         const screen = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
@@ -1589,9 +1607,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // (مراجعة 12:56 منفذة 367 حرفًا): الإجابة بالعدد والسبب فقط،
         // والأسماء في شاشة التسجيل اللي بعدها.
         const writeFailed = failed.filter((p) => p.reason === 'write-failed').length;
-        const notFound = failed.length - writeFailed;
+        const authRevoked = failed.filter((p) => p.reason === 'auth-revoked').length;
+        const notFound = failed.length - writeFailed - authRevoked;
         const allAnswered = await answerCallback(failed.length
-          ? `⚠️ اتسجل حاضر (${count})` + (writeFailed ? ` وفشلت كتابة ${writeFailed} — جرّب تاني` : '') + (notFound ? ` و${notFound} مش موجود/معطّل فما اتسجلش` : '') + '.'
+          ? `⚠️ اتسجل حاضر (${count})` + (authRevoked ? ' وصلاحيتك اتغيّرت أثناء التسجيل فالباقي ما اتسجلش' : '') + (writeFailed ? ` وفشلت كتابة ${writeFailed} — جرّب تاني` : '') + (notFound ? ` و${notFound} مش موجود/معطّل فما اتسجلش` : '') + '.'
           : skipped.length
           ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد (${skipped.length}).`
           : late.length ? `اتسجل حاضر (${count}) ✅ — بس اتضاف ${late.length} أثناء التسجيل ولسه ناقص.` : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
