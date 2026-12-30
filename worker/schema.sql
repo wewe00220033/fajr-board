@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS reminder_log (
   PRIMARY KEY (date, slot)
 );
 
+-- تحديثات Telegram المنفذة: إعادة تسليم تحديث لم يصله تأكيده لا تعيد
+-- تنفيذ أمر منح/كتابة (يُنشأ أيضًا كسولًا في bot.js لقواعد قائمة).
+CREATE TABLE IF NOT EXISTS processed_updates (
+  update_id INTEGER PRIMARY KEY,
+  seen_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- ── البذرة ────────────────────────────────────────────────────────────────
 -- المشاركون الحقيقيون وسلاسلهم الأساسية قبل يوم 27:
 -- سليم 17، أحمد 15، كارما 15 — فإذا سُجّل يوم 27 «حاضر» للكل طلعت السلاسل

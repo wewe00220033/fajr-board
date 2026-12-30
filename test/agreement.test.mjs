@@ -290,12 +290,18 @@ test('حارس الخطة: نشر الـworker اليدوي مربوط بالا�
 test('حارس الخطة: مفيش اختبار متخطي وعدد الاختبارات ما ينقصش', () => {
   // جسم مليان assert بس متخطي بيعدّي أخضر (طفرة تدريب ذاتي 23:56):
   // الخضراء من غير عدّ اللي اشتغل فعلًا مش دليل.
-  const skipPattern = new RegExp('(?:test|it|describe|suite)' + '\\.(skip|todo|only)\\('); // it/describe todo كانت تسكت الدليل أخضر (مراجعة 23:26)
+  // صيغ مكافئة (مسافات حول النقطة/وصول بالأقواس) كانت تفلت من النمط
+  // النصي وتسكت اختبارًا أخضر (مراجعة 02:26 منفذة).
+  const skipPattern = new RegExp('(?:test|it|describe|suite)\\s*(?:\\.\\s*(?:skip|todo|only)|\\[\\s*[\u0022\u0027\u0060](?:skip|todo|only)[\u0022\u0027\u0060]\\s*\\])\\s*\\(');
   assert.doesNotMatch(allTestSources, skipPattern, 'تخطي اختبار قرار صريح بمهمة مفتوحة مش تعديل صامت');
+  const sp = 'sk' + 'ip';
+  assert.match(`test . ${sp}('x')`, skipPattern, 'نمط التخطي ما بيمسكش المسافات');
+  assert.match(`test['${sp}']('x')`, skipPattern, 'نمط التخطي ما بيمسكش الوصول بالأقواس');
   // التخطي بخيارات الاختبار بيخرج بصفر والتعريف محسوب في الحد الأدنى
   // (مراجعة 00:56 بتحقق فعلي)؛ النص ده نفسه لازم ما يطابقش النمط.
-  const skipOption = new RegExp('\\{\\s*[\\u0022\\u0027\\u0060\\[]?\\s*(skip|todo)\\s*[\\u0022\\u0027\\u0060\\]]?\\s*:\\s*true');
+  const skipOption = new RegExp('\\{\\s*\\[?\\s*[\\u0022\\u0027\\u0060]?(skip|todo)[\\u0022\\u0027\\u0060]?\\s*\\]?\\s*:\\s*true');
   assert.doesNotMatch(allTestSources, skipOption, 'تخطي بخيارات الاختبار ممنوع زي test.skip بالظبط');
+  assert.match(`{['${sp}']: true}`, skipOption, 'نمط خيار التخطي ما بيمسكش المفتاح المحسوب');
   // only يُسكت بقية ملفه وعدّ التعريفات ثابت (مراجعة 14:26)
   const onlyPattern = new RegExp('(?:test|describe|it)' + '\\s*\\.\\s*only\\s*\\(');
   assert.doesNotMatch(allTestSources, onlyPattern, 'only ممنوع: بيخفي بقية اختبارات ملفه');
@@ -303,7 +309,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 206, `عدد الاختبارات نقص: ${count} < 206`);
+  assert.ok(count >= 211, `عدد الاختبارات نقص: ${count} < 211`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -572,13 +578,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 512, `عدد المهام نقص: ${tasks.tasks.length} < 512`);
-  assert.ok(Math.max(...ids) >= 512, 'أعلى رقم مهمة نقص عن 512: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 517, `عدد المهام نقص: ${tasks.tasks.length} < 517`);
+  assert.ok(Math.max(...ids) >= 517, 'أعلى رقم مهمة نقص عن 517: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 270, `قواعد مرآة الحارس نقصت: ${rules.length} < 270`);
+  assert.ok(rules.length >= 275, `قواعد مرآة الحارس نقصت: ${rules.length} < 275`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1411,7 +1417,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.ok(appJs.includes(String.raw`/^[\x21-\x7E]+$/.test(token)) {`) && appJs.indexOf('history.replaceState') < appJs.indexOf('localStorage.setItem(ADMIN_KEY, token)'),
     'توكن رابط غير ASCII يُخزن فيعلق التسجيل بلا 401');
   assert.match(appJs, /\[\^\\x21-\\x7E\]/, 'حوار التوكن يقبل عربي/إيموجي يقع في هيدر Authorization');
-  assert.match(appJs, /searchParams\.delete\('view'\)/, '?view= يفضل في العنوان بعد رابط المشرف');
+  assert.match(appJs, /key\.toLowerCase\(\) === 'view'\) clean\.searchParams\.delete\(key\)/, '?view= يفضل في العنوان بعد رابط المشرف');
   assert.match(stylesCss, /\.admin-bar-actions \{[^}]*flex-wrap: wrap/, 'أزرار شريط المشرف لا تلف على الشاشات الضيقة');
   // تنقل مجلد فرعي لا يدهس هيكل اللوحة: هوية مسار النطاق بالضبط (تدريب 16:26).
   assert.match(serviceWorker, /url\.pathname === scopePath/, 'تنقل أي مجلد يكتب فوق هيكل اللوحة');
@@ -1467,7 +1473,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=36', 'app.js?v=36',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=37', 'app.js?v=37',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1517,7 +1523,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   assert.match(pagesWorkflow, /rm -rf _site\n\s+mkdir -p _site\/icons/,
     'تجهيز _site بلا تنظيف قبله فملف متعقب زائد يُنشر على نفس الأصل');
   // تدريب 18:56 منفذ: تخطي بسبب نصي عطّل اختبار دليل والبوابة خضراء.
-  const skipAny = new RegExp('\\{\\s*[\\u0022\\u0027\\u0060\\[]?\\s*(skip|todo)\\s*[\\u0022\\u0027\\u0060\\]]?\\s*:');
+  const skipAny = new RegExp('\\{\\s*\\[?\\s*[\\u0022\\u0027\\u0060]?(skip|todo)[\\u0022\\u0027\\u0060]?\\s*\\]?\\s*:');
   assert.doesNotMatch(allTestSources, skipAny, 'تخطي اختبار بأي صيغة قيمة ممنوع');
   // مراجعة 18:56: مصارف/قدرات بره جرد الحارس.
   assert.doesNotMatch(appJs, /\bsrcdoc\b|\bDOMParser\b|\blocation\s*=[^=]/,
@@ -1526,7 +1532,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
     'قدرة متصفح قوية جديدة بره الجرد');
   // مراجعة 18:56: وجهة postRecord (حاملة توكن المشرف) سلوكيًا لا نصيًا.
   const postFn = section(appJs, 'async function postRecord', '/* ================= منطق السجل');
-  const sandbox = { seen: null, result: null };
+  const sandbox = { seen: null, result: null, AbortController, setTimeout, clearTimeout };
   vm.createContext(sandbox);
   vm.runInContext(`
     const state = { apiBase: 'https://api.test' };
@@ -1538,6 +1544,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   await sandbox.result;
   assert.equal(sandbox.seen.url, 'https://api.test/api/record', 'وجهة postRecord انحرفت');
   assert.equal(sandbox.seen.opts.headers.Authorization, 'Bearer tok', 'هيدر توكن postRecord انحرف');
+  assert.ok(sandbox.seen.opts.signal, 'طلب التسجيل بلا مهلة إلغاء');
   // SW cache-first: جلب manifest ناجح يكتب بمفتاح الطلب نفسه لا index.html.
   const handlers = {};
   const puts = [];
@@ -1731,7 +1738,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=36']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=37']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2046,6 +2053,46 @@ test('حارس الخطة: صفحة 404 عربية منشورة وتحديث م�
   assert.doesNotMatch(notFound, /<script|config\.js|app\.js/, '404 تحمل سكربت/توكن');
   assert.match(pagesWorkflow, /cp index\.html 404\.html/, '404 بره قائمة نسخ _site');
   assert.match(appJs, /pendingRefresh = true/, 'تحديث أثناء الحفظ بلا حجز');
-  assert.match(appJs, /if \(state\.pendingRefresh\) \{ state\.pendingRefresh = false; refreshBoard\(true\); \}/,
+  // النداء كان refreshBoard غير المعرفة والاختبار نفسه ثبّت النص الخاطئ
+  // فالوعد انكسر صامتًا والبوابة خضراء (مراجعة 02:26).
+  assert.match(appJs, /if \(state\.pendingRefresh\) \{ state\.pendingRefresh = false; refresh\(true\); \}/,
     'التحديث المعلّق ما بيتنفذش بعد الحفظ');
+  assert.doesNotMatch(appJs, /refreshBoard/, 'دالة تحديث وهمية رجعت');
+});
+
+test('حارس الخطة: ربط أسرار CI بأسمائها وSW لا يعترض غير GET ودخول مشرف بعد التحميل', () => {
+  // تبديل مصدري سرّي النشر عدّى 206/206 وينشر لوحة مكسورة خضراء،
+  // وحذف حارس غير-GET من SW عدّى كمان (طفرتا 02:26).
+  assert.match(pagesWorkflow, /^\s+FAJR_API_BASE: \$\{\{ secrets\.FAJR_API_BASE \}\}$/m,
+    'FAJR_API_BASE مش مربوط بالسر اللي بنفس اسمه');
+  assert.match(pagesWorkflow, /^\s+FAJR_VIEW_TOKEN: \$\{\{ secrets\.FAJR_VIEW_TOKEN \}\}$/m,
+    'FAJR_VIEW_TOKEN مش مربوط بالسر اللي بنفس اسمه');
+  const handlers = {};
+  const swSandbox = {
+    console, URL,
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+    caches: {
+      match: async () => undefined,
+      open: async () => ({ put: async () => {} }),
+      keys: async () => [], delete: async () => true,
+    },
+  };
+  swSandbox.self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    location: { origin: 'https://example.github.io' },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(swSandbox);
+  vm.runInContext(serviceWorker, swSandbox);
+  for (const method of ['POST', 'PUT', 'DELETE']) {
+    let responded = false;
+    handlers.fetch({
+      request: { method, mode: 'cors', url: 'https://example.github.io/fajr-board/app.js?v=37' },
+      respondWith: () => { responded = true; }, waitUntil: () => {},
+    });
+    assert.equal(responded, false, `SW اعترض طلب ${method}`);
+  }
+  assert.match(appJs, /state\.mode === 'loading'[\s\S]{0,200}ادخل كمشرف/,
+    'دخول المشرف أثناء التحميل بلا حارس');
 });

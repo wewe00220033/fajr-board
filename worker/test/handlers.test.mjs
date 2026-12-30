@@ -47,6 +47,7 @@ test('حارس الخطة: غياب status خطأ مش مسح، وردود API �
 function fakeDb({ settingsRows = [] } = {}) {
   const writes = [];
   const records = {};
+  const processed = new Set();
   const prepare = (sql) => ({
     bind(...args) {
       this.args = args;
@@ -113,6 +114,9 @@ function fakeDb({ settingsRows = [] } = {}) {
         }
         // admin معطّل: حذف فحص active من getBotUser كان بيعدّي ويرجّع
         // له التسجيل بصلاحياته القديمة (طفرة 07:26)
+        if (this.args?.[0] === 77777) {
+          return { telegram_id: 77777, display_name: 'مشرف قائم', role: 'admin', can_view: 1, can_edit: 1, active: 1 };
+        }
         if (this.args?.[0] === 888) {
           return { telegram_id: 888, display_name: 'معطّل', role: 'admin', can_view: 1, can_edit: 1, active: 0 };
         }
@@ -122,6 +126,16 @@ function fakeDb({ settingsRows = [] } = {}) {
     },
     async run() {
       writes.push({ sql, args: this.args });
+      if (sql.includes('INSERT OR IGNORE INTO processed_updates')) {
+        const id = this.args[0];
+        if (processed.has(id)) return { success: true, meta: { changes: 0 } };
+        processed.add(id);
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.startsWith('DELETE FROM processed_updates WHERE update_id')) {
+        processed.delete(this.args[0]);
+        return { success: true, meta: { changes: 1 } };
+      }
       if (sql.startsWith('INSERT INTO records')) {
         const [date, pid, status] = this.args;
         // الـfake بيحترم DO NOTHING لو موجودة: تغيير يوم مسجل لازم
@@ -1713,8 +1727,10 @@ test('حارس الخطة: تعديل رسالة يرد صراحة وتكرار 
   await handleUpdate(dup, envBot, fetchFn);
   await handleUpdate(dup, envBot, fetchFn);
   const visWrites = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO settings'));
-  assert.deepEqual(visWrites.map((w) => w.args), [['showTable', '0'], ['showTable', '0']],
-    'تكرار نفس التحديث قلب القيمة بدل تثبيتها');
+  // حجز update_id (تدريب 02:26) خلّى الإعادة بلا كتابة أصلًا: أقوى من
+  // كتابة نفس القيمة المستهدفة مرتين.
+  assert.deepEqual(visWrites.map((w) => w.args), [['showTable', '0']],
+    'تكرار نفس التحديث كتب تاني أو قلب القيمة');
   const botSender = await handleUpdate({ message: { from: { id: 999, is_bot: true }, chat: { id: 999, type: 'private' }, text: '/board' } }, envBot, fetchFn);
   assert.equal(botSender.reason, 'bot-sender');
 });
@@ -1872,4 +1888,74 @@ test('حارس الخطة: إعادة تسليم زر تعطيل لا تفعّل
   const botJs = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
   assert.match(botJs, /isValidDateString\(startDate\) && startDate >= INITIATIVE_START/,
     'تاريخ إعداد فاسد يدخل حساب السلسلة');
+});
+
+test('حارس الخطة: سر الويبهوك من الهيدر بس وطرق API مقيدة بمساراتها', async () => {
+  // قبول السر من ?secret= وإسقاط شرط طريقة /api/record عدّيا 206/206
+  // (طفرتا 02:26): قناة/طريقة بديلة لازم تترفض صراحة بصفر كتابة.
+  const fake = fakeDb();
+  const envX = { VIEW_TOKEN: 'view-x', ADMIN_TOKEN: 'admin-x', WEBHOOK_SECRET: 'hook-x', DB: fake.DB };
+  const hookQuery = await worker.fetch(
+    new Request('https://x.test/telegram/webhook?secret=hook-x', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    }), envX);
+  assert.equal(hookQuery.status, 403, 'سر ويبهوك صحيح في الرابط اتقبل');
+  const hookWrongHeader = await worker.fetch(
+    new Request('https://x.test/telegram/webhook?secret=hook-x', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'wrong' },
+      body: '{}',
+    }), envX);
+  assert.equal(hookWrongHeader.status, 403, 'هيدر غلط + سر صحيح في الرابط اتقبل');
+  for (const [method, path] of [['PUT', '/api/record'], ['DELETE', '/api/record'],
+    ['GET', '/api/record'], ['POST', '/api/board'], ['GET', '/telegram/webhook']]) {
+    const res = await worker.fetch(new Request(`https://x.test${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', authorization: 'Bearer admin-x' },
+      body: method === 'GET' ? undefined : JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+    }), envX);
+    assert.equal(res.status, 404, `${method} ${path} ما اترفضش`);
+  }
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length, 0,
+    'طريقة بديلة كتبت تسجيلًا');
+});
+
+test('حارس الخطة: إعادة تسليم تحديث منح لا تعيد الصلاحية والكل حاضر يؤكد قبل قلب غياب', async () => {
+  // تدريب 02:26 منفذ: إعادة تسليم /adduser admin بعد تخفيض رجّعت
+  // admin، وزر تذكير قديم قلب غيابًا مسجلًا صامتًا.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const grant = { update_id: 424242, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 555001 أحمد admin' } };
+  await handleUpdate(grant, envBot, fetchFn);
+  const replay = await handleUpdate(grant, envBot, fetchFn);
+  assert.equal(replay.reason, 'duplicate-update', 'إعادة تسليم نفس التحديث اتنفذت تاني');
+  assert.equal(
+    fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length, 1,
+    'منح الصلاحية اتكتب مرتين من تحديث واحد');
+  await handleUpdate(
+    { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 77777 قائم' } },
+    envBot, fetchFn);
+  const kept = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1);
+  assert.deepEqual(kept?.args, [77777, 'قائم', 'admin', 1],
+    '/adduser بلا دور خفض مشرفًا قائمًا');
+  fake.records['2026-12-28'] = { 2: 'absent' };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-all', from: { id: 999 }, data,
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const writesBefore = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length;
+  const confirm = await press('all:2026-12-28');
+  assert.equal(confirm.reason, 'confirm-all', 'الكل حاضر قلب غيابًا بلا تأكيد');
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length, writesBefore,
+    'ضغطة التأكيد كتبت قبل التأكيد');
+  assert.ok(sent.some((m) => String(m.text).includes('غياب مسجل')), 'رسالة التأكيد ما سمّتش الغياب');
+  await press('all:2026-12-28:force');
+  assert.ok(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length > writesBefore,
+    'التأكيد الصريح ما كتبش');
 });

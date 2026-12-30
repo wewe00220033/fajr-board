@@ -572,9 +572,13 @@ async function parseAddUser(env, text) {
   // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
   // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.
   const existing = await env.DB.prepare(
-    'SELECT role FROM telegram_users WHERE telegram_id = ?',
+    'SELECT role, can_edit FROM telegram_users WHERE telegram_id = ?',
   ).bind(telegramId).first();
   if (existing?.role === 'owner') return 'owner-exists';
+  // إعادة /adduser بلا دور بعد فشل تأكيد كانت تخفض مشرفًا لمشاهد صامتًا
+  // (مراجعة 02:26): غياب الدور يعني «ما تغيّرش دور قائم»، والتخفيض
+  // الصريح بكلمة viewer بس.
+  if (!roleMatch && existing?.role === 'admin') role = 'admin';
   await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -627,6 +631,31 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
       await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
     }
     return { handled: true, reason: 'group-chat' };
+  }
+
+  // إعادة تسليم Telegram لتحديث لم يصله تأكيده كانت تعيد تنفيذ أمر
+  // منح صلاحية بعد تخفيضها فترجع admin بلا قرار جديد (تدريب 02:26
+  // منفذ): حجز ذري برقم التحديث كمجموعة لا أكبر قيمة (قاعدة 45)،
+  // ويُفك عند الخطأ فإعادة التسليم بعد عطل تعيد المحاولة لا تضيع.
+  let claimedUpdateId = null;
+  if (Number.isInteger(update?.update_id)) {
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime(\'now\')))',
+    ).run();
+    const claim = await env.DB.prepare(
+      'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
+    ).bind(update.update_id).run();
+    if (claim.meta?.changes === 0) {
+      if (callback) {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
+      }
+      return { handled: true, reason: 'duplicate-update' };
+    }
+    claimedUpdateId = update.update_id;
+    // تنظيف دوري خفيف: إعادة التسليم لا تتأخر شهرًا.
+    await env.DB.prepare(
+      "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-30 days')",
+    ).run().catch(() => {});
   }
 
   const ctx = { chatId, messageId: callback ? message.message_id : null };
@@ -731,6 +760,25 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         if (!isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
+        }
+        // زر «الكل حاضر» في تذكير قديم كان يدهس غيابًا مسجلًا صامتًا
+        // (تدريب 02:26 منفذ): ملء الناقص غير قلب المسجل، والتأكيد
+        // يسمّي مَن سيُقلب قبل أي كتابة.
+        if (args[1] !== 'force') {
+          const { results: absentRows } = await env.DB.prepare(
+            `SELECT p.name FROM records r JOIN participants p ON p.id = r.participant_id
+              WHERE r.date = ? AND r.status = 'absent' AND p.active = 1 ORDER BY p.sort, p.id`,
+          ).bind(date).all();
+          if (absentRows.length) {
+            await answerCallback('فيه غياب مسجل — أكّد الأول.');
+            await reply(env, ctx,
+              `⚠️ يوم ${date} فيه غياب مسجل: ${absentRows.map((r) => r.name).join('، ')}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              inline([
+                [btn('✅ أيوه، الكل حاضر', `all:${date}:force`)],
+                [btn('⬅️ القائمة الرئيسية', 'menu')],
+              ]), fetchFn);
+            return { handled: true, reason: 'confirm-all' };
+          }
         }
         const count = await recordAllPresent(env, date, `telegram:${fromId}`);
         await answerCallback(count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
@@ -921,6 +969,12 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     }
     return { handled: true, action: 'message' };
   } catch (err) {
+    // فك حجز التحديث عند الخطأ: إعادة تسليم Telegram تعيد المحاولة
+    // بدل ضياع الأمر صامتًا (توازن قاعدة 45 مع مهمة ضياع التحديث).
+    if (claimedUpdateId !== null) {
+      await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ?')
+        .bind(claimedUpdateId).run().catch(() => {});
+    }
     console.error('bot handleUpdate error:', err);
     await answerCallback('حصل خطأ، جرّب تاني.');
     return { handled: false, reason: 'error', error: String(err?.message ?? err) };

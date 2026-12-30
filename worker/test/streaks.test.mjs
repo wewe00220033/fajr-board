@@ -149,3 +149,15 @@ test('حارس الخطة: أساس سلسلة كسري يتقص مش يتقرب
   assert.equal(computeStreak(17.6, []).streak, 17);
   assert.equal(computeStreak(17.6, ['present']).streak, 18);
 });
+
+test('حارس الخطة: مفاتيح سجلات معكوسة الترتيب آخرها غائب تصفّر السلسلة', () => {
+  // حذف sort من orderedDates عدّى 206/206 لأن اختبار الترتيب كان
+  // حاضر/حاضر فالترتيب مش فارق (طفرة 02:26).
+  const records = {
+    '2026-12-28': { 1: 'absent' },
+    '2026-12-27': { 1: 'present' },
+  };
+  const participants = [{ id: 1, name: 'سليم', baseStreak: 17, sort: 1 }];
+  const result = computeStreaks(participants, records);
+  assert.equal(result['1'].streak, 0, 'ترتيب إدخال معكوس غيّر السلسلة');
+});

@@ -138,22 +138,23 @@ export async function reminderRecipients(env) {
 export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   const { date, hour } = cairoNowParts(now);
   const { participants, records } = await getBoardData(env);
-  // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
-  // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
-  if (!participants.length) {
-    // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
-    // التصنيف الأحمر جوه النافذة المستحقة بس.
-    const due = dueReminderSlot({ date, hour, complete: false, sentSlots: [] });
-    return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', times: reminderTimesForDate(date) };
-  }
-  const { complete } = dayCompleteness(participants, records[date]);
-
   const { results: sentRows } = await env.DB.prepare(
     'SELECT slot FROM reminder_log WHERE date = ?',
   )
     .bind(date)
     .all();
   const sentSlots = sentRows.map((r) => r.slot);
+  // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
+  // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
+  // والخانات المرسلة فعلًا تُقرأ قبل التصنيف: تعطيل الكل بعد إرسال
+  // الخانة كان يحوّل بقية النافذة لفشل cron كاذب (مراجعة 02:26).
+  if (!participants.length) {
+    // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
+    // التصنيف الأحمر جوه النافذة المستحقة بس.
+    const due = dueReminderSlot({ date, hour, complete: false, sentSlots });
+    return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', times: reminderTimesForDate(date) };
+  }
+  const { complete } = dayCompleteness(participants, records[date]);
 
   const slot = dueReminderSlot({ date, hour, complete, sentSlots });
   if (!slot) {

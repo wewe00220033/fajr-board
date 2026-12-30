@@ -490,3 +490,42 @@ test('حارس الخطة: صفر مشاركين برّه النافذة مش ف
   assert.ok(sqls.some((s) => s.includes('DELETE FROM reminder_log')),
     'الحجز ما اتفكش بعد استثناء قبل أي توصيل');
 });
+
+test('حارس الخطة: اكتمال اليوم موصول في runReminders وصفر مشاركين بعد إرسال الخانة مش فشل', async () => {
+  // فصل الاكتمال عن السجلات عدّى 206/206 وبعت تذكيرًا بقائمة فاضية
+  // (طفرة 02:26)، وصفر مشاركين بعد إرسال الخانة كان فشل cron كاذبًا
+  // (مراجعة 02:26).
+  const mkDb = ({ participants, records, sentSlots }) => ({
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async all() {
+          if (sql.includes('FROM participants')) return { results: participants };
+          if (sql.includes('FROM records')) return { results: records };
+          if (sql.includes('FROM settings')) return { results: [] };
+          if (sql.includes('FROM reminder_log')) return { results: sentSlots.map((slot) => ({ slot })) };
+          return { results: [] };
+        },
+        async first() { return null; },
+        async run() { return { success: true, meta: { changes: 1 } }; },
+      };
+    },
+  });
+  const noFetch = async () => { throw new Error('ما يبعتش'); };
+  const complete = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: mkDb({
+      participants: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }],
+      records: [{ date: '2026-12-29', participant_id: 1, status: 'present' }],
+      sentSlots: [],
+    }) },
+    new Date('2026-12-29T09:00:00Z'), noFetch);
+  assert.equal(complete.reason, 'complete', 'يوم مكتمل ما وقفش التذكير في runReminders');
+  assert.equal(complete.sent, false);
+  const zeroAfterSent = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: mkDb({
+      participants: [], records: [], sentSlots: ['morning'],
+    }) },
+    new Date('2026-12-29T09:00:00Z'), noFetch);
+  assert.equal(zeroAfterSent.reason, 'not-due',
+    'صفر مشاركين بعد إرسال خانة الصباح اتصنف فشلًا');
+});

@@ -288,14 +288,23 @@ async function fetchBoardData() {
 }
 
 async function postRecord(date, participantId, status) {
-  const res = await fetch(state.apiBase + '/api/record', {
+  // طلب كتابة معلّق بلا مهلة كان يقفل busy للأبد والواجهة عارضة حاضر
+  // متفائلًا كأنه تم (تدريب 02:26 منفذ): مهلة زي الجلب، ونتيجتها
+  // «غير مؤكد» يحسمها استرداد اللوحة في recordMany.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let res;
+  try {
+    res = await fetch(state.apiBase + '/api/record', {
+    signal: controller.signal,
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + apiAdminToken(),
     },
     body: JSON.stringify({ date, participantId: Number(participantId), status }),
-  });
+    });
+  } finally { clearTimeout(timer); }
   if (!res.ok) {
     const err = new Error('الخادم رد بـ ' + res.status);
     err.status = res.status;
@@ -744,6 +753,7 @@ async function recordMany(entries) {
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
     showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
   } catch (err) {
+    let genericError = null;
     if (err.status === 401) {
       // 401 وحده دليل رفض التوكن؛ 403 قد يكون حظر شبكة/WAF فلا نمسح
       // توكنًا قد يكون سليمًا (تدريب 12:26).
@@ -753,20 +763,35 @@ async function recordMany(entries) {
     } else if (err.status === 403) {
       showMessage('الطلب اترفض (403) — ممكن حظر شبكة أو وسيط؛ توكن المشرف لسه محفوظ، جرّب تاني من شبكة تانية.', 'error');
     } else {
-      showMessage('التسجيل ما وصلش للخادم (' + err.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
+      genericError = err; // الحكم بعد الاسترداد: الرد قد ينقطع بعد كتابة الخادم
     }
     try {
       const recovered = await fetchBoardData();
       state.modeReason = recovered.reason;
       applyBoard(recovered.board, true);
+      if (genericError) {
+        // رسالة «ما وصلش» كانت تناقض لوحة مستردة فيها التسجيل نفسه أو
+        // جزء منه (مراجعة 02:26): قارن المطلوب بالمسترد وسمِّ النتيجة.
+        const matched = entries.filter((e) => statusOn(e.date, e.participantId) === e.status).length;
+        if (matched === entries.length) {
+          showMessage('الرد اتقطع في الطريق بس التسجيل وصل الخادم فعلًا ✓ دي نسخته المؤكدة.', 'ok');
+        } else if (matched > 0) {
+          showMessage(`وصل جزء من التسجيل بس (${matched} من ${entries.length}) — المعروض دلوقتي نسخة الخادم، كمّل الباقي.`, 'error');
+        } else {
+          showMessage('التسجيل ما وصلش للخادم (' + genericError.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
+        }
+      }
     } catch (e) {
       state.records = snapshot; // الخادم مش بيرد أصلًا: نرجع لما قبل المحاولة
+      if (genericError) {
+        showMessage('مش متأكد التسجيل وصل الخادم ولا لا (' + genericError.message + ') والخادم مش بيرد — حدّث الصفحة قبل ما تعيد التسجيل.', 'error');
+      }
     }
   } finally {
     state.busy = false;
     renderAll();
     // وعد «التحديث هيحصل بعده» كان بلا قائمة انتظار (مراجعة 01:56)
-    if (state.pendingRefresh) { state.pendingRefresh = false; refreshBoard(true); }
+    if (state.pendingRefresh) { state.pendingRefresh = false; refresh(true); }
   }
 }
 
@@ -892,6 +917,9 @@ function wireEvents() {
     ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة.'
     : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
   $('adminBtn').addEventListener('click', () => {
+    // حوار أثناء التحميل الأول كان يعلن نجاحًا ثم يختفي في التجريبي
+    // لاختلاف مفتاح التوكن (مراجعة 02:26): الدخول بعد حسم الوضع.
+    if (state.mode === 'loading') { showMessage('استنى ثواني لحد ما اللوحة تتحمّل وبعدين ادخل كمشرف.', 'error'); return; }
     if (isAdmin()) {
       try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); localStorage.removeItem(DEMO_ADMIN_KEY); } catch (e) { /* تجاهل */ }
       if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
@@ -1000,7 +1028,14 @@ async function init() {
       try { token = decodeURIComponent(token); } catch (e) { /* توكن خام قديم */ }
       // تنظيف الرابط قبل الحفظ: تخزين يرمي كان يسيب التوكن في العنوان
       // والسجل والمشرف غير مفعّل صامتًا (مراجعة 01:56).
-      const clean = new URL(location.href); clean.searchParams.delete('view'); clean.hash = '';
+      const clean = new URL(location.href);
+      // نفس تنظيف فرع view وحده: VIEW و;view كانتا تفضلان في العنوان
+      // والسجل عند اجتماعهما مع رابط مشرف (مراجعة 02:26).
+      for (const key of [...clean.searchParams.keys()]) {
+        if (key.toLowerCase() === 'view') clean.searchParams.delete(key);
+      }
+      clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
+      clean.hash = '';
       history.replaceState(null, '', clean.pathname + clean.search);
       if (/^[\x21-\x7E]+$/.test(token)) {
         try { localStorage.setItem(ADMIN_KEY, token); }
