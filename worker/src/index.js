@@ -145,6 +145,13 @@ async function handleRecord(request, env) {
   if (!safeEqual(bearerToken(request), env.ADMIN_TOKEN)) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
   }
+  // ترميز معلن غير UTF-8 (UTF-16) كان يُقرأ UTF-8 فيُرفض JSON سليم
+  // برسالة «مش JSON صالح» المضللة (تدريب 08:26 منفذ): عقد الترميز
+  // صريح — 415 يسمي الترميز غير المدعوم، بلا كتابة.
+  const charset = (request.headers.get('content-type') ?? '').match(/charset\s*=\s*"?([^";\s]+)"?/i)?.[1];
+  if (charset && charset.toLowerCase() !== 'utf-8' && charset.toLowerCase() !== 'utf8') {
+    return json(request, env, { error: `ترميز الجسم (${charset}) غير مدعوم — ابعت JSON بترميز UTF-8.` }, 415);
+  }
   let body;
   try {
     const parsed = await readJsonBody(request);

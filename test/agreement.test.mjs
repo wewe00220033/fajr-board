@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 242, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 244, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -1403,7 +1403,7 @@ test('حارس الخطة: نهاية جدول وسجلات غير نشط وتن
   assert.ok((appJs.match(/ما اتحفظش على الجهاز/g) ?? []).length >= 3, 'فشل حفظ ثيم/فترة/عرض الكل صامت');
   // قواعد AGENTS نفسها محروسة، وconfig المولد يتحقق نحويًا قبل الرفع.
   const agents = read('AGENTS.md');
-  for (const phrase of ['AGREEMENT.md','تعديل واحد ضيق','اختبارات worker قبل وبعد','الموقع الحي','نسخة كاش'])
+  for (const phrase of ['AGREEMENT.md','تعديل واحد ضيق','اختبارات الاتفاق وworker قبل وبعد','الموقع الحي','نسخة كاش'])
     assert.ok(agents.includes(phrase), `قاعدة AGENTS مفقودة: ${phrase}`);
   assert.match(pagesWorkflow, /node --check _site\/config\.js/, 'config.js المنشور بلا فحص صياغة');
   // خطافات npm: مفاتيح scripts مثبتة ولا .npmrc يبدل shell.
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=43', 'app.js?v=43',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=44', 'app.js?v=44',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=43']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=44']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1935,8 +1935,8 @@ test('حارس الخطة: سمة مكررة ووسم el وكاش SW الأول 
     console, URL, setTimeout, clearTimeout,
     fetch: () => new Promise(() => {}), // شبكة معلقة لا فاشلة
     caches: {
-      match: async () => cachedResp,
-      open: async () => ({ put: async () => {} }),
+      match: async () => ({ ok: true, body: 'old-cache' }),
+      open: async () => ({ put: async () => {}, match: async () => cachedResp }),
       keys: async () => [], delete: async () => true,
     },
   };
@@ -1970,7 +1970,8 @@ test('حارس الخطة: أمر npm test المحلي كامل ورفض قرا
     console, URL, Promise, setTimeout, clearTimeout, AbortController, Request,
     caches: {
       match: async () => { throw new Error('Cache Storage unavailable'); },
-      open: async () => ({ put: async () => {}, addAll: async () => {} }),
+      open: async () => ({ put: async () => {}, addAll: async () => {},
+        match: async () => { throw new Error('Cache Storage unavailable'); } }),
       keys: async () => [], delete: async () => true,
     },
     fetch: async () => ({ ok: true, clone() { return this; } }),
@@ -2258,7 +2259,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 561, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 566, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2279,7 +2280,7 @@ test('حارس الخطة: جسم اختبار فارغ وملف حالة إعا
   // طفرة 07:26 تسربت: تفريغ جسم اختبار عدّى 237/237 لأن الحد بيعدّ
   // إعلانات test بس. كل مقطع اختبار لازم فيه assert فعلي.
   const segments = allTestSources.split(/^test\(/m).slice(1);
-  assert.ok(segments.length >= 242, 'عدد مقاطع الاختبارات تحت الحد');
+  assert.ok(segments.length >= 244, 'عدد مقاطع الاختبارات تحت الحد');
   for (const seg of segments) {
     // assert لاحق في helper بعد الاختبار كان يقنّع جسمًا فارغًا لأن
     // المقطع يمتد للاختبار التالي (مراجعة 07:56 بمحاكاة): الفحص يقف
@@ -2328,4 +2329,22 @@ test('حارس الخطة: هروب config غير المتصفح وسجل مست
   const selfSource = read('test/agreement.test.mjs');
   assert.match(selfSource, /const cut = seg\.search/,
     'حارس الاختبار الفارغ يمتد لما بعد جسم الاختبار');
+});
+
+test('حارس الخطة: مرساة تجريبي ثابتة وreplaceState لا يبتلع التوكن وكاش SW الحالي بس', () => {
+  // مراجعة 08:26: مسح يوم البذرة حرّك بداية التجريبي وأخفى الفجوة،
+  // ورفض replaceState ابتلع توكن المشرف صامتًا، وcaches.match عبر كل
+  // الكاشات قدّم نسخة قديمة رفضت الحذف.
+  assert.match(appJs, /seedDay: isValidKey\(data\.seedDay\) \? data\.seedDay : null/,
+    'مرساة البذرة تسقط في التطبيع');
+  assert.match(appJs, /if \(state\.mode !== 'api' && state\.demoSeedDay\) return state\.demoSeedDay;/,
+    'بداية التجريبي تتحرك مع أول سجل');
+  assert.match(appJs, /seedDay: state\.demoSeedDay \|\| undefined/,
+    'حفظ التجريبي لا يمرر المرساة');
+  assert.match(appJs, /try \{ history\.replaceState\(null, '', clean\.pathname \+ clean\.search\); \}/,
+    'replaceState رابط المشرف بلا حماية تبتلع التوكن');
+  assert.match(serviceWorker, /caches\.open\(CACHE\)\.then\(\(cache\) => cache\.match\(\.\.\.args\)\)/,
+    'قراءة SW ليست من كاش النسخة الحالية بس');
+  assert.doesNotMatch(serviceWorker, /caches\.match\(/,
+    'SW يقرأ عبر كل كاشات الأصل');
 });

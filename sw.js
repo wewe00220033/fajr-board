@@ -9,19 +9,21 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v43';
+const CACHE = 'fajr-board-v44';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=43',
-  'app.js?v=43',
+  'styles.css?v=44',
+  'app.js?v=44',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
 
 // رفض قراءة الكاش كان يكسر التنقل رغم شبكة سليمة (مراجعة 00:26 منفذة):
 // فشل الكاش يعني «لا نسخة» لا فشل الطلب.
-const safeCacheMatch = (...args) => caches.match(...args).catch(() => undefined);
+// caches.match على كل كاشات الأصل كان قد يقدّم نسخة كاش قديم رفض الحذف
+// رغم تفعيل الجديد (مراجعة 08:26): القراءة من كاش النسخة الحالية بس.
+const safeCacheMatch = (...args) => caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

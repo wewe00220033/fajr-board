@@ -638,7 +638,7 @@ async function parseAddUser(env, text) {
   // عمدًا بزر uedit (مراجعة 04:56): غياب الدور يحفظ علم التسجيل كمان.
   const canEdit = role !== 'admin' ? 0
     : (!roleMatch && existing?.role === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
-  await env.DB.prepare(
+  const upsert = await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
      ON CONFLICT (telegram_id) DO UPDATE SET
@@ -649,6 +649,9 @@ async function parseAddUser(env, text) {
   )
     .bind(telegramId, rest, role, canEdit)
     .run();
+  // success:false من D1 كان يُعلن «اتضاف ✅» والقائمة بعده فاضية
+  // (مراجعة 08:26 بتنفيذ): نجاح الكتابة يُثبت لا يُفترض.
+  if (upsert?.success === false) return 'write-failed';
   return { telegramId, name: rest, role };
 }
 
@@ -710,7 +713,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   if (update?.edited_message) {
     const em = update.edited_message;
     if (em.chat?.type === 'private' && em.from?.id && !em.from.is_bot) {
-      const editor = await getBotUser(env, em.from.id).catch(() => null);
+      // خطأ D1 لحظي كان يُعامل كغريب غير مسجل فيُبتلع التعديل بلا رد
+      // (مراجعة 08:26): الخطأ يرد صراحة، والصمت للغريب المقصود بس.
+      let editor = null;
+      try { editor = await getBotUser(env, em.from.id); }
+      catch {
+        await sendMessage(env, em.chat.id, 'حصل خطأ وأنا بتحقق من حسابك، فتعديل الرسالة ما اتنفذش — ابعت الأمر من جديد كرسالة جديدة.', undefined, fetchFn,
+          Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
+        return { handled: true, reason: 'edited-lookup-error' };
+      }
       if (editor) {
         // التعديل كان بره حجز منع التكرار فإعادة تسليمه تكرر الرد
         // (مراجعة 04:26 منفذة): نفس حجز باقي التحديثات قبل الرد.
@@ -1075,10 +1086,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // (مراجعة 22:56): تنظيف رمز الأمر الأول فقط لا الاسم كله.
       .replace(/^\S+/, (tok) => tok.replace(/[\u061C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, ''));
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
+      // BOARD_URL مضبوط ومرفوض (إعادة تسمية/دومين مخصص) كان يُسقط زراري
+      // اللوحة والمشرف صامتًا والموقع شغال (تدريب+مراجعة 08:26): الفشل
+      // المغلق الأمني له إشارة صحة صريحة للمالك.
+      const boardUrlWarning = isOwner(user) && env.BOARD_URL && !safeBoardUrl(env)
+        ? '\n\n⚠️ تنبيه للمالك: BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN.'
+        : '';
       await sendMessage(
         env,
         chatId,
-        menuText(env, user, `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`),
+        menuText(env, user, `أهلًا ${user.display_name || ''} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`) + boardUrlWarning,
         mainMenu(env, user),
         fetchFn,
         threadId,
@@ -1120,6 +1137,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الدور مكتوب بصيغة ملتبسة (لوحده أو ملزوق في ترقيم/أقواس) فما اتنفذش عشان ما يمنحش دور أقل من قصدك. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
       } else if (added === 'owner-exists') {
         await sendMessage(env, chatId, 'الشخص ده مسجل مالك (owner) في قاعدة البيانات — /adduser ما بيغيّرش دور مالك. لو ده مش مقصود راجع صفّه يدويًا الأول.', undefined, fetchFn, threadId);
+      } else if (added === 'write-failed') {
+        await sendMessage(env, chatId, 'الإضافة ما اتكتبتش في قاعدة البيانات فما اتنفذتش — جرّب تاني، ولو اتكررت راجع حالة D1.', undefined, fetchFn, threadId);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn, threadId);
       } else if (!added) {
@@ -1152,6 +1171,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     } else if (/^\/(board|today|users)(@\w+)?\s+\S/i.test(text)) {
       // أمر معروف بوسائط زائدة كان يبتلع في القائمة العامة (مراجعة 01:56)
       await sendMessage(env, chatId, 'الأمر ده من غير وسائط — ابعته لوحده.', mainMenu(env, user), fetchFn, threadId);
+    } else if (/^／/.test(text) || /^\/(start|menu|board|today|users|adduser)(@\w+)?[.!؟?،,؛;:]\s*$/i.test(text)
+      || /\/(start|menu|board|today|users|adduser)\b/i.test(text)) {
+      // أمر منسوخ بصيغة شبه أمر (شرطة كاملة العرض/نقطة أخيرة/مضمّن في
+      // جملة) كان يقع في القائمة العامة فيظن المالك إنه اتنفذ (تدريب
+      // 08:26 منفذ): لا تنفيذ لمضمّن أبدًا، ورد صريح بسبب عدم التنفيذ.
+      await sendMessage(env, chatId, 'النص ده شكله أمر لكنه ما اتنفذش — الأوامر لازم تتبعت لوحدها بصيغتها بالظبط (زي /today أو /adduser ...) من غير نسخ جوه جملة أو علامات ترقيم بعدها.', mainMenu(env, user), fetchFn, threadId);
     } else {
       await sendMessage(env, chatId, menuText(env, user, 'اختار من القائمة:'), mainMenu(env, user), fetchFn, threadId);
     }

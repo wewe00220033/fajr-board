@@ -109,6 +109,7 @@ const state = {
   busy: false,
   pendingRefresh: false,
   pendingRefreshManual: false,
+  demoSeedDay: null, // مرساة بداية الوضع التجريبي الثابتة
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
 };
 
@@ -186,6 +187,9 @@ function normalizeBoard(data) {
     records,
     settings,
     serverDate: isValidKey(data.serverDate) ? data.serverDate : null,
+    // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
+    // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
+    seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
   };
 }
 
@@ -193,6 +197,7 @@ function applyBoard(board, keepSelected) {
   state.participants = board.participants;
   state.records = board.records;
   state.settings = board.settings;
+  state.demoSeedDay = board.seedDay || null;
   if (board.serverDate) state.today = board.serverDate;
   if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
 }
@@ -241,6 +246,7 @@ function saveDemoData(data) {
   try {
     localStorage.setItem(DEMO_KEY, JSON.stringify(data || {
       demo: true,
+      seedDay: state.demoSeedDay || undefined,
       participants: state.participants,
       records: state.records,
       settings: state.settings,
@@ -332,6 +338,9 @@ function recordDates() {
 }
 function knownStart() {
   const dates = recordDates();
+  // مرساة التجريبي ثابتة حتى لو اتمسح يوم البذرة كله: الفجوة تفضل ؟
+  // والأساس ما يبقاش كاملًا بلا يومه (مراجعة 08:26).
+  if (state.mode !== 'api' && state.demoSeedDay) return state.demoSeedDay;
   if (!dates.length) return null;
   // مسح أول يوم كله كان يحرّك بداية الجدول وبحث الناقص ومرساة baseStreak
   // لليوم اللي بعده صامتًا (مراجعة 19:26): بداية المبادرة ثابتة في وضع API،
@@ -1059,7 +1068,11 @@ async function init() {
       }
       clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
       clean.hash = '';
-      history.replaceState(null, '', clean.pathname + clean.search);
+      // رفض replaceState (iframe مقيد) كان يبتلع التوكن كله صامتًا
+      // ويتركه في العنوان (مراجعة 08:26): التنظيف أفضل جهد، والحفظ
+      // والتنبيه يكملان رغم فشله.
+      try { history.replaceState(null, '', clean.pathname + clean.search); }
+      catch (e) { adminLinkError = 'ما قدرناش نمسح توكن المشرف من عنوان الصفحة — امسح جزء #admin= من الرابط يدويًا وما تشاركش الرابط ده.'; }
       if (/^[\x21-\x7E]+$/.test(token)) {
         try { localStorage.setItem(ADMIN_KEY, token); }
         catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
@@ -1077,7 +1090,8 @@ async function init() {
       // #foo=view=TOKEN كان يفلت لأن view بعد = (مراجعة 22:56)
       clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*view=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
         .replace(/^#&+/, '#').replace(/^#$/, '');
-      history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
+      try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
+      catch (e) { adminLinkError = 'ما قدرناش نمسح رابط المشاهدة من عنوان الصفحة — امسحه من الرابط يدويًا وما تشاركش الرابط ده.'; }
     }
   } catch (e) { /* تجاهل */ }
   wireEvents();

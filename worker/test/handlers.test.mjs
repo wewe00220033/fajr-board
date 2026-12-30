@@ -2528,3 +2528,67 @@ test('حارس الخطة: سباق الكل حاضر ولقطة مكررة وخ
   assert.ok(!sent4.some((m) => String(m.text ?? '').includes('جرّب تاني')),
     'فشل الشاشة بعد نجاح دعا لإعادة الضغط');
 });
+
+test('حارس الخطة: نجاح adduser الكاذب وأمر شبه أمر وBOARD_URL مرفوض وترميز الجسم', async () => {
+  // فحص 08:26: success:false أعلن «اتضاف ✅»، وأمر منسوخ وقع في القائمة
+  // العامة، وBOARD_URL مرفوض أسقط الأزرار صامتًا، وUTF-16 رُفض برسالة
+  // مضللة، وخطأ D1 في رسالة معدّلة عومل كغريب.
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } });
+
+  const fake = fakeDb();
+  const failingDb = { prepare: (sql) => {
+    const stmt = fake.DB.prepare(sql);
+    const origRun = stmt.run.bind(stmt);
+    stmt.run = async () => sql.startsWith('INSERT INTO telegram_users')
+      ? { success: false, meta: { changes: 0 } } : origRun();
+    return stmt;
+  } };
+  await handleUpdate(msg('/adduser 123456789 أحمد admin'),
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: failingDb }, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتكتبتش')),
+    'adduser بـsuccess:false ما أعلنش فشل الكتابة');
+  assert.ok(!sent.some((m) => String(m.text ?? '').includes('اتضاف')),
+    'adduser بـsuccess:false أعلن نجاحًا كاذبًا');
+
+  sent.length = 0;
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  for (const bad of ['／adduser 123456789 أحمد admin', '/today.', 'لإضافة مستخدم ابعت: /adduser 123456789 أحمد admin']) {
+    await handleUpdate(msg(bad), envBot, fetchFn);
+  }
+  assert.equal(sent.filter((m) => String(m.text ?? '').includes('شكله أمر لكنه ما اتنفذش')).length, 3,
+    'أمر شبه أمر ما اتشرحش عدم تنفيذه');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('INSERT INTO telegram_users') && w.args?.[0] === 123456789 && w.args?.[2] === 'admin' && sent.length === 0),
+    'أمر مضمّن اتنفذ');
+
+  sent.length = 0;
+  await handleUpdate(msg('/start'), { ...envBot, BOARD_URL: 'https://wewe00220033.github.io/fajr-board-v2/',
+    ALLOWED_ORIGIN: 'https://wewe00220033.github.io' }, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('BOARD_URL مضبوط لكنه مرفوض')),
+    'BOARD_URL المرفوض أسقط الأزرار صامتًا');
+
+  sent.length = 0;
+  const brokenDb = { prepare: () => ({ bind() { return this; },
+    first: async () => { throw new Error('D1 down'); },
+    run: async () => ({ success: true }), all: async () => ({ results: [] }) }) };
+  const edited = await handleUpdate({ edited_message: { from: { id: 555 },
+    chat: { id: 555, type: 'private' }, text: '/today' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: brokenDb }, fetchFn);
+  assert.equal(edited.reason, 'edited-lookup-error', 'خطأ D1 في معدّلة عومل كغريب صامت');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتنفذش')),
+    'خطأ D1 في معدّلة بلا رد صريح');
+
+  const utf16 = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json; charset=utf-16', authorization: 'Bearer a-test' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB });
+  assert.equal(utf16.status, 415, 'ترميز غير UTF-8 ما اترفضش 415');
+  assert.match((await utf16.json()).error, /غير مدعوم/, 'رفض الترميز لا يسمي السبب');
+});
