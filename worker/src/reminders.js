@@ -134,13 +134,17 @@ export async function reminderRecipients(env) {
   const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const results = assertD1Read(await env.DB.prepare(
-    `SELECT telegram_id FROM telegram_users
+    `SELECT telegram_id, role, can_edit FROM telegram_users
       WHERE active = 1 AND (lower(trim(role)) = 'owner' OR (lower(trim(role)) = 'admin' AND can_edit = 1))`,
   ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {
     const id = Number(row.telegram_id);
-    if (id > 0 && id !== botId) ids.add(id); // صف بوت قديم/معرّف فاسد ما يدخلش (تدريب 16:56)
+    // مالك قاعدة قديم بعد نقل env لا يبقى مستلمًا بصلاحية مالك
+    // (تدريب 19:56): يدخل فقط لو admin فعليًا بـcan_edit.
+    const staleOwner = String(row.role ?? '').trim().toLowerCase() === 'owner'
+      && Number.isSafeInteger(ownerId) && ownerId > 0 && id !== ownerId;
+    if (id > 0 && id !== botId && !staleOwner) ids.add(id);
   }
   return [...ids];
 }
@@ -312,7 +316,8 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
       await sendMessage(env, chatId, text, markup, fetchFn);
       delivered += 1;
     } catch (err) {
-      failures.push({ chatId, error: String(err?.message ?? err), ...(err?.retryAfter !== undefined ? { retryAfter: err.retryAfter } : {}) });
+      const permanent = err?.errorCode === 403 || /chat not found/i.test(String(err?.message ?? ''));
+      failures.push({ chatId, error: String(err?.message ?? err), ...(permanent ? { permanent: true } : {}), ...(err?.ambiguous ? { ambiguous: true } : {}), ...(err?.retryAfter !== undefined ? { retryAfter: err.retryAfter } : {}) });
       // 429 حظر على البوت كله لا مستلم واحد: الوقوف فورًا بدل تفاقمه
       // بباقي المحاولات (تدريب 17:14 منفذ)، والمهلة تظهر في النتيجة.
       if (err?.errorCode === 429) {
@@ -333,10 +338,31 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   }
 
   if (delivered === 0) {
+    // نتيجة غامضة (200 بجسم فاسد) قد تكون وصلت: فك الحجز كرّر التذكير
+    // في نفس الخانة (تدريب 19:56 منفذ) فالحجز يبقى والسبب معلن.
+    if (failures.some((f) => f.ambiguous)) {
+      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false };
+    }
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(retryAfter !== null ? { retryAfter } : {}) };
   }
+  // مشرف حظر البوت/لم يبدأه كان يفقد التذكير صامتًا كل يوم والمالك لا
+  // يعرف (تدريب 19:56 منفذ): إشعار مرة في الخانة باسم المعرّف والعلاج.
+  const permanent = failures.filter((f) => f.permanent);
+  let ownerNotified = false;
+  if (permanent.length) {
+    const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
+    const ownerId2 = /^[1-9]\d{0,14}$/.test(ownerRaw2) ? Number(ownerRaw2) : NaN;
+    if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {
+      try {
+        await sendMessage(env, ownerId2,
+          `⚠️ التذكير ما وصلش لـ${permanent.map((f) => f.chatId).join('، ')}: غالبًا حظر البوت أو لسه ما بعتش /start. خليه يفك الحظر ويبعت /start.`,
+          undefined, fetchFn);
+        ownerNotified = true;
+      } catch { /* الإشعار أفضل جهد؛ الفشل نفسه في failures ويُرمى في scheduled */ }
+    }
+  }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(missedMorningFlag ? { missedMorning: true } : {}), ...(retryAfter !== null ? { retryAfter } : {}) };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...(retryAfter !== null ? { retryAfter } : {}) };
 }

@@ -183,9 +183,9 @@ test('الاتفاق: أزرار التسجيل والمسح موجودة للم
   assert.match(appJs, /status: null/);
   assert.match(appJs, /document\.querySelectorAll\('\[data-admin-only\]'\)/);
 
-  assert.match(botJs, /حاضر ✓`, `set:\$\{date\}:\$\{p\.id\}:present`/);
-  assert.match(botJs, /غائب #', `set:\$\{date\}:\$\{p\.id\}:absent`/);
-  assert.match(botJs, /مسح ؟', `set:\$\{date\}:\$\{p\.id\}:none`/);
+  assert.match(botJs, /حاضر ✓`, `set:\$\{date\}:\$\{p\.id\}:present:\$\{cur\}`/);
+  assert.match(botJs, /غائب #', `set:\$\{date\}:\$\{p\.id\}:absent:\$\{cur\}`/);
+  assert.match(botJs, /مسح ؟', `set:\$\{date\}:\$\{p\.id\}:none:\$\{cur\}`/);
   assert.match(botJs, /DELETE FROM records WHERE date = \? AND participant_id = \?/);
   assert.ok((botJs.match(/if \(!canEdit\(user\)\)/g) ?? []).length >= 3, 'bot edit actions must stay permission-gated');
 });
@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 315, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 318, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -2301,7 +2301,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 627, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 628, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2924,4 +2924,20 @@ test('حارس الخطة: وجهة الرد هوية وتصفيح أزرار و
   assert.match(swJs, /generation !== precacheGeneration/, 'كتابة كاش متأخرة بعد مهلة التثبيت');
   assert.match(botJs, /WHERE EXISTS \(SELECT 1 FROM participants WHERE id = \? AND active = 1\)/, 'شرط نشاط المشارك بره SQL الكتابة');
   assert.match(appJs, /u\.protocol === 'http:' && \(u\.hostname === 'localhost'/, 'مخطط apiBase غير مقيد على localhost');
+});
+
+test('حارس الخطة: shell/repository في CI ومفاتيح vars وعدّ اختبارات بلا تعليقات (19:56)', () => {
+  // مراجعة 19:56 منفذة: shell: "true {0}" يلغي خطوة الاختبار،
+  // وrepository: يختبر كودًا غير كود التشغيلة، وسر في [vars] يعدّي،
+  // واختبار معلّق كتليًا يفضل محسوبًا في الحد الأدنى النصي.
+  assert.doesNotMatch(pagesWorkflow, /^\s+shell:/m, 'shell مخصص في CI يلغي بوابة الاختبارات');
+  assert.doesNotMatch(pagesWorkflow, /^\s+(repository|sparse-checkout):|^\s+path:\s+(?!_site\s*$)/m,
+    'checkout من مصدر غير كود التشغيلة');
+  const wrangler = read('worker/wrangler.toml');
+  const varsSection = wrangler.split('[vars]')[1]?.split(/\n\[/)[0] ?? '';
+  const varKeys = [...varsSection.matchAll(/^([A-Z_]+)\s*=/gm)].map((m) => m[1]).sort();
+  assert.deepEqual(varKeys, ['ALLOWED_ORIGIN', 'BOARD_URL'],
+    `مفاتيح [vars] غير مغلقة: ${varKeys} — سر مكتوب في الريبو؟`);
+  assert.doesNotMatch(allTestSources, /\/\*\s*\n?test\(['"]/,
+    'اختبار معلّق كتليًا محسوب في الحد الأدنى النصي');
 });

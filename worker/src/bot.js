@@ -236,7 +236,14 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     else if (outcome === 'skipped-absent') skipped.push(p);
     else failed.push({ ...p, reason: outcome }); // معطّل أثناء الحلقة شُخّص فشل كتابة (مراجعة 12:56)
   }
-  return { recorded, skipped, failed, total: results.length };
+  // مشارك أُضيف أثناء الحلقة لم يُسجَّل ومع ذلك أُعلن «الكل حاضر»
+  // (مراجعة 19:56 منفذة): إعادة قراءة بعد الحلقة تسمّي المتأخرين.
+  const after = assertD1Read(await env.DB.prepare(
+    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
+  ).all(), 'participants-after');
+  const seen = new Set(results.map((x) => x.id));
+  const late = after.filter((x) => !seen.has(x.id));
+  return { recorded, skipped, failed, total: results.length, late };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -257,6 +264,9 @@ export async function tg(env, method, payload, fetchFn = fetch) {
     // 429 إشارة إيقاف عالمية بمهلة retry_after صريحة؛ رمي الوصف بس
     // ضيّعها وكملت الحلقة تفاقم الحظر (تدريب 17:14 منفذ).
     err.errorCode = data?.error_code ?? res.status;
+    // 200 بجسم غير مقروء: الرسالة قد تكون وصلت فعلًا، فالنتيجة غامضة
+    // لا فشل مؤكد (تدريب 19:56 منفذ: فك الحجز كرّر التذكير).
+    if (res.ok && !data) err.ambiguous = true;
     const retryAfter = Number(data?.parameters?.retry_after);
     if (Number.isFinite(retryAfter) && retryAfter >= 0) err.retryAfter = retryAfter;
     // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
@@ -382,7 +392,12 @@ export async function getBotUser(env, telegramId) {
   if (!row || row.active !== 1) return null;
   // دور Admin بمسافة/حروف كبيرة أسقط الصلاحية وعرض undefined (مراجعة
   // 17:14 منفذة): تطبيع الدور عند حد القراءة لكل مستهلك.
-  return { ...row, role: String(row.role ?? '').trim().toLowerCase(),
+  const dbRole = String(row.role ?? '').trim().toLowerCase();
+  // نقل الملكية في env لم يُسقط مالكًا قديمًا في القاعدة فبقيت له إدارة
+  // المستخدمين وزر توكن المشرف (تدريب 19:56 منفذ): env هو مصدر السلطة،
+  // وصف owner مختلف عنه يُعامل admin لحد ما يُراجع يدويًا.
+  const staleOwner = dbRole === 'owner' && Number.isSafeInteger(ownerId) && ownerId > 0;
+  return { ...row, role: staleOwner ? 'admin' : dbRole, staleOwnerRow: staleOwner,
     can_view: row.can_view === 1 ? 1 : 0, can_edit: row.can_edit === 1 ? 1 : 0,
     active: 1, isEnvOwner: false };
 }
@@ -607,9 +622,9 @@ async function recordScreen(env, date, page = 0) {
       status === 'present' ? STATUS_AR.present : status === 'absent' ? STATUS_AR.absent : '؟';
     itemLines.push(`• ${names.get(String(p.id))}: ${label}`);
     rows.push([
-      btn(`${names.get(String(p.id))}: حاضر ✓`, `set:${date}:${p.id}:present`),
-      btn('غائب #', `set:${date}:${p.id}:absent`),
-      btn('مسح ؟', `set:${date}:${p.id}:none`),
+      btn(`${names.get(String(p.id))}: حاضر ✓`, `set:${date}:${p.id}:present:${cur}`),
+      btn('غائب #', `set:${date}:${p.id}:absent:${cur}`),
+      btn('مسح ؟', `set:${date}:${p.id}:none:${cur}`),
     ]);
   }
   const { complete, missingIds } = dayCompleteness(participants, records[date]);
@@ -1204,11 +1219,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // كتابة وصلت ثم رمى الرد (timeout بعد الالتزام) عوملت كأنها لم
         // تحدث ففُك الحجز وأعادت إعادة التسليم منح admin بعد تخفيضه
         // (تدريب 17:14 منفذ): رمي كتابة = أثر غامض ملتزم، لا فك حجز.
-        if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) committedEffect = true;
+        if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates') && !sql.includes('tg_retry_until')) committedEffect = true;
         throw err;
       }
       if (result?.success !== false && (!result?.meta || result.meta.changes > 0)
-        && /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
+        && /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates') && !sql.includes('tg_retry_until')) {
         committedEffect = true;
       }
       return result;
@@ -1310,12 +1325,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await answerCallback('مش مسموح لك تسجّل.');
           return { handled: true, reason: 'no-edit' };
         }
-        const [date, pid, rawStatus] = args;
+        const [date, pid, rawStatus, pageArg] = args;
         // قائمة بيضاء صريحة: normalizeStatus يعرف missing/future كمان، ودول
         // حالات عرض مش تسجيل؛ تمريرهم كان بيصطدم بقيد CHECK في قاعدة البيانات.
         const status = rawStatus === 'none' ? null : rawStatus;
         if (
-          args.length !== 3 || // قطعة زائدة من زر نسخة مستقبلية كانت تُبتلع وتنفذ (تدريب 06:26)
+          (args.length !== 3 && args.length !== 4) || (pageArg !== undefined && !/^\d{1,6}$/.test(pageArg)) || // قطعة زائدة تُبتلع (تدريب 06:26)؛ الرابعة صفحة التسجيل (مراجعة 19:56)
           !isValidDateString(date) ||
           date > cairoNowParts().date ||
           (date < INITIATIVE_START && rawStatus !== 'none') || // مسح تصحيحي قبل البداية فقط (مراجعة 15:26)
@@ -1333,7 +1348,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           ).bind(date, Number(pid)).first();
           if (!existing) {
             await answerCallback('هو أصلًا ناقص ؟ — مفيش حاجة تتمسح.');
-            const screen0 = await recordScreen(env, date);
+            const screen0 = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, action };
           }
@@ -1345,7 +1360,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           updatedBy: `telegram:${fromId}`,
         });
         await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.');
-        const screen = await recordScreen(env, date);
+        const screen = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (action === 'all') {
         if (!canEdit(user)) {
@@ -1398,7 +1413,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'confirm-all' };
           }
         }
-        const { recorded: count, skipped, failed } = await recordAllPresent(
+        const { recorded: count, skipped, failed, late = [] } = await recordAllPresent(
           env, date, `telegram:${fromId}`, snapshot ?? confirmedIds);
         // فشل كتابة واحد كان يُعلن «الكل حاضر (2)» لثلاثة (مراجعة 09:56)
         // نص إجابة callback فوق حد Telegram (200) رُفض فأُرسل مكررًا رسالةً
@@ -1410,7 +1425,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           ? `⚠️ اتسجل حاضر (${count})` + (writeFailed ? ` وفشلت كتابة ${writeFailed} — جرّب تاني` : '') + (notFound ? ` و${notFound} مش موجود/معطّل فما اتسجلش` : '') + '.'
           : skipped.length
           ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد (${skipped.length}).`
-          : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
+          : late.length ? `اتسجل حاضر (${count}) ✅ — بس اتضاف ${late.length} أثناء التسجيل ولسه ناقص.` : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'vis'].includes(action)) {
@@ -1729,7 +1744,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n\n${screen.text}`,
+          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n⚠️ لازم يبعت /start للبوت الأول، وإلا التذكيرات مش هتوصله.\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,

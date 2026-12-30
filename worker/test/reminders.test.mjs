@@ -870,3 +870,27 @@ test('حارس الخطة: tg_retry_until أبعد من السقف فساد لا
   assert.notEqual(result.reason, 'rate-limited', 'قيمة مهلة فاسدة قفلت التذكير');
   assert.ok(sends > 0, 'التذكير ما حاولش رغم فساد المهلة المحفوظة');
 });
+
+test('حارس الخطة: رد 200 فاسد الجسم غامض لا يكرر ومحظور يُبلَّغ للمالك (19:56)', async () => {
+  // تدريب 19:56 منفذان: جسم رد غير مقروء فكّ الحجز فتكرر التذكير،
+  // ومشرف حظر البوت فقد التذكير صامتًا كل يوم.
+  const { DB, writes } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB };
+  let calls = 0;
+  const garbled = async () => { calls += 1; return new Response('<html>proxy</html>', { status: 200 }); };
+  const first = await runReminders(env, new Date('2026-12-29T09:00:00Z'), garbled);
+  assert.equal(first.reason, 'ambiguous-delivery', `غامض اتصنف ${first.reason}`);
+  assert.ok(!writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
+    'حجز خانة غامضة اتفك فيتكرر التذكير');
+  const { DB: DB2 } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, active: 1 }]);
+  const texts = [];
+  const blocked = async (url, init) => {
+    const body = JSON.parse(init.body); texts.push(body);
+    if (body.chat_id === 111) return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const second = await runReminders({ ...env, DB: DB2 }, new Date('2026-12-29T09:00:00Z'), blocked);
+  assert.equal(second.ownerNotified, true, 'المالك ما اتبلّغش بالمشرف المحظور');
+  assert.ok(texts.some((m) => m.chat_id === 999 && String(m.text).includes('111') && String(m.text).includes('/start')),
+    'إشعار الحظر بلا معرّف أو علاج');
+});

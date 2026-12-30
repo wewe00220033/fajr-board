@@ -3787,7 +3787,7 @@ test('حارس الخطة: تسميات مكررة نقطة ثابتة و429 ب�
     message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB }, fetchFn);
   const presentBtns = (sent.at(-1).reply_markup.inline_keyboard.flat())
-    .filter((b) => String(b.callback_data).endsWith(':present')).map((b) => b.text);
+    .filter((b) => String(b.callback_data).includes(':present:')).map((b) => b.text);
   assert.equal(new Set(presentBtns).size, 3, `أزرار حاضر متطابقة النص: ${presentBtns}`);
 
   const fake = fakeDb();
@@ -3938,4 +3938,40 @@ test('حارس الخطة: مهلة 429 مسمومة تُستبدل ومسح ب�
   const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /WHERE NOT EXISTS \(SELECT 1 FROM participants\)/,
     'بذرة المشاركين تُحيي محذوفًا عند إعادة تشغيل المخطط');
+});
+
+test('حارس الخطة: مالك قاعدة قديم وصفحة تسجيل وافتراضي updated_at (19:56)', async () => {
+  // تدريب 19:56: نقل OWNER_TELEGRAM_ID لم يُسقط صف owner قديمًا.
+  // مراجعة 19:56: التسجيل من صفحة 2 يرجع لصفحة 1. طفرة 19:56:
+  // افتراضي updated_at بـdate('now') تسرب بلا اختبار.
+  const { getBotUser, handleUpdate } = await import('../src/bot.js');
+  const { readFileSync } = await import('node:fs');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  assert.match(schema, /updated_at\s+TEXT\s+NOT NULL DEFAULT \(datetime\('now'\)\)/,
+    'افتراضي updated_at فقد الوقت');
+  const sent = [];
+  const DB = { prepare: (sql) => { let args = []; return {
+    bind(...a) { args = a; return this; },
+    async first() {
+      if (sql.includes('FROM telegram_users')) return { telegram_id: 111, display_name: 'قديم', role: 'owner', can_view: 1, can_edit: 1, active: 1 };
+      return null;
+    },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: Array.from({ length: 21 }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, base_streak: 0, sort: i + 1 })) };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }; } };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB };
+  const stale = await getBotUser(env, 111);
+  assert.equal(stale.role, 'admin', 'مالك قاعدة قديم بقي مالكًا بعد نقل env');
+  assert.equal(stale.staleOwnerRow, true);
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const today = new Date().toISOString().slice(0, 10);
+  await handleUpdate({ update_id: 777001, callback_query: { id: 'cb', from: { id: 999 },
+    data: `set:${today}:21:present:1`, message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    env, fetchFn);
+  const screen = sent.find((m) => String(m.text ?? '').includes('صفحة'));
+  assert.ok(screen && screen.text.includes('صفحة 2 من 2'),
+    `سياق صفحة التسجيل ضاع: ${screen?.text?.slice(0, 80)}`);
 });
