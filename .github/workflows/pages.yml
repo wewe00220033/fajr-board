@@ -64,6 +64,7 @@ jobs:
               "$(printf '%s' "$FAJR_API_BASE" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
               "$(printf '%s' "$FAJR_VIEW_TOKEN" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
               > _site/config.js
+          elif [ -n "$FAJR_API_BASE" ] || [ -n "$FAJR_VIEW_TOKEN" ]; then echo "::error::one of FAJR_API_BASE/FAJR_VIEW_TOKEN secrets is missing — refusing to fall back to a tracked config.js"; exit 1;
           elif [ -f config.js ]; then cp config.js _site/;
           else echo "::error::FAJR_API_BASE/FAJR_VIEW_TOKEN secrets missing — refusing to deploy demo mode over the live board"; exit 1; fi
           test -f _site/config.js
@@ -76,13 +77,18 @@ jobs:
           # (تدريب/مراجعة 04:56 منفذان)، والاقتباس المفرد صيغة المثال.
           node - <<'JSEOF'
           const fs = require('fs');
+          const vm = require('vm');
           const text = fs.readFileSync('_site/config.js', 'utf8');
-          const field = (name) => {
-            const m = text.match(new RegExp(name + ":\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)')"));
-            if (!m) return null;
-            try { return JSON.parse('"' + (m[1] ?? m[2].replace(/"/g, '\\"')) + '"'); } catch { return null; }
-          };
-          const apiBase = field('apiBase'), viewToken = field('viewToken');
+          // تنفيذ كالمستهلك لا أول مطابقة regex: مفاتيح مكررة/تعليق مضلل
+          // كان CI يرى القيمة السليمة والمتصفح المكسورة (مراجعة 05:26).
+          let apiBase = null, viewToken = null;
+          try {
+            const sandbox = { window: {} };
+            vm.createContext(sandbox);
+            vm.runInContext(text, sandbox, { timeout: 1000 });
+            const cfg = sandbox.window.FAJR_CONFIG || {};
+            apiBase = cfg.apiBase; viewToken = cfg.viewToken;
+          } catch { apiBase = null; viewToken = null; }
           let ok = false;
           try {
             const u = new URL(apiBase);

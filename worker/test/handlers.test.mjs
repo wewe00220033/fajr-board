@@ -2142,3 +2142,39 @@ test('حارس الخطة: ويبهوك سام بعد المصادقة يُسق�
     () => worker.scheduled({ cron: '0 */1 * * *' }, envHook, { waitUntil() {} }),
     /unknown cron/, 'cron مكافئ مجهول عدّى صامتًا');
 });
+
+test('حارس الخطة: رقم مجمّع بفواصل ودور بإيموجي/هاء لا يمنحان خطأ', async () => {
+  // مراجعة 05:26 منفذة: 678,901 منح صاحب 12345 admin، وadmin✅/مشرفه
+  // اتبلعا في الاسم ومنحا viewer. وطفرة أصل http عدّت خضراء.
+  const { handleUpdate, allowedOrigin } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text } });
+  const userWrites = () => fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length;
+  for (const text of [
+    '/adduser 12345 678,901 أحمد admin',
+    '/adduser 12345 678-901 أحمد admin',
+    '/adduser 12345 678/901 أحمد admin',
+    '/adduser 12345 678.901 أحمد admin',
+    '/adduser 12345 678_901 أحمد admin',
+    '/adduser 123456789 أحمد admin✅',
+    '/adduser 123456789 أحمد admin👍',
+    '/adduser 123456789 أحمد مشرف…',
+    '/adduser 123456789 أحمد مشرفه',
+  ]) {
+    const before = userWrites();
+    await handleUpdate(msg(text), envBot, fetchFn);
+    assert.equal(userWrites(), before, `أمر ملتبس كتب مستخدمًا: ${text}`);
+  }
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://example.test' }), null,
+    'أصل http غير TLS بقى موثوقًا في CORS');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://localhost:8080' }), 'http://localhost:8080',
+    'استثناء localhost المقصود اتكسر');
+});

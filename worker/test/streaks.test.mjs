@@ -161,3 +161,10 @@ test('حارس الخطة: مفاتيح سجلات معكوسة الترتيب �
   const result = computeStreaks(participants, records);
   assert.equal(result['1'].streak, 0, 'ترتيب إدخال معكوس غيّر السلسلة');
 });
+
+test('حارس الخطة: أساس سلسلة غير منتهٍ يسقط لصفر لا سلسلة لانهائية', () => {
+  // طفرة 05:26: Math.trunc(Infinity)||0 عدّت خضراء ورجعت streak Infinity.
+  assert.equal(computeStreak(Infinity, ['present']).streak, 1);
+  assert.equal(computeStreak(-Infinity, ['present']).streak, 1);
+  assert.equal(computeStreak(NaN, ['present']).streak, 1);
+});

@@ -309,7 +309,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   assert.doesNotMatch(allTestSources, onlyOption, 'only بخيارات الاختبار ممنوع زي test.only');
   const count = (allTestSources.match(/(^|\n)test\(['"`]/g) ?? []).length;
   assert.deepEqual(strayTestFiles, [], `ملفات اختبار بره نمط التنفيذ: ${strayTestFiles}`);
-  assert.ok(count >= 222, `عدد الاختبارات نقص: ${count} < 222`);
+  assert.ok(count >= 225, `عدد الاختبارات نقص: ${count} < 225`);
 });
 
 test('حارس الخطة: عناصر الواجهة موجودة وعقد API بين الطرفين متطابق', () => {
@@ -578,13 +578,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 530, `عدد المهام نقص: ${tasks.tasks.length} < 530`);
-  assert.ok(Math.max(...ids) >= 530, 'أعلى رقم مهمة نقص عن 530: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 539, `عدد المهام نقص: ${tasks.tasks.length} < 539`);
+  assert.ok(Math.max(...ids) >= 539, 'أعلى رقم مهمة نقص عن 539: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 296, `قواعد مرآة الحارس نقصت: ${rules.length} < 296`);
+  assert.ok(rules.length >= 302, `قواعد مرآة الحارس نقصت: ${rules.length} < 302`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -2196,4 +2196,24 @@ test('حارس الخطة: فشل تذكير جزئي يرمي في scheduled ل
   const sched = workerIndex.slice(workerIndex.indexOf('async scheduled'));
   assert.match(sched, /result\.failures\?\.length/, 'شرط فشل التذكير الجزئي غائب من scheduled');
   assert.match(sched, /unknown cron/, 'cron مجهول لا يرمي بصوت');
+});
+
+test('حارس الخطة: مرجع خطوة النشر وحقل التوكن وفحص config كالمستهلك', () => {
+  // طفرة 05:26: id خطوة النشر اتغير ومرجع environment.url فضل قديمًا
+  // أخضر؛ وحذف dir=ltr من حقل التوكن عدّى.
+  const ref = pagesWorkflow.match(/steps\.([A-Za-z0-9_-]+)\.outputs\.page_url/);
+  assert.ok(ref, 'مرجع page_url اختفى من pages.yml');
+  assert.match(pagesWorkflow, new RegExp(`id: ${ref[1]}\\s*\\n\\s*uses: actions/deploy-pages@`),
+    'معرّف خطوة deploy-pages لا يطابق مرجع environment.url');
+  const tokenInput = indexHtml.match(/<input[^>]*id="adminTokenInput"[^>]*>/);
+  assert.ok(tokenInput && /dir="ltr"/.test(tokenInput[0]),
+    'حقل توكن المشرف بلا dir=ltr فيتعرض ملخبطًا في صفحة عربية');
+  // مراجعة 05:26: فحص config بأول مطابقة regex عكس دلالة المتصفح
+  // (آخر قيمة تكسب)، وسر واحد موجود كان يتجاهل صامتًا لصالح config قديم.
+  assert.match(pagesWorkflow, /vm\.runInContext\(text, sandbox/,
+    'فحص config رجع لقراءة نصية لا تنفيذ كالمستهلك');
+  assert.doesNotMatch(pagesWorkflow, /const field = \(name\)/,
+    'قارئ أول مطابقة regex رجع لفحص config');
+  assert.match(pagesWorkflow, /one of FAJR_API_BASE\/FAJR_VIEW_TOKEN secrets is missing/,
+    'غياب سر واحد من سرّي النشر لا يقف صراحة');
 });
