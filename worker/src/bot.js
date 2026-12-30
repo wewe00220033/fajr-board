@@ -156,17 +156,26 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
 }
 
 /** يسجّل الكل حاضر في يوم. يرجع عدد المشاركين اللي اتسجلوا. */
-export async function recordAllPresent(env, date, updatedBy) {
+export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const { results } = await env.DB.prepare(
-    'SELECT id FROM participants WHERE active = 1 ORDER BY sort, id',
+    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all();
+  const flip = new Set(flipIds);
   let recorded = 0;
+  const skipped = [];
   for (const p of results) {
+    // سباق «الكل حاضر» (تدريب 07:56 منفذ): غياب يُكتب أثناء الحلقة كان
+    // يُقلب حاضرًا رغم إنه لم يُسمَّ في أي تأكيد. إعادة فحص الحالة قبل
+    // كتابة كل مشارك: غائب غير موجود في لقطة التأكيد يُتخطى ويُسمّى.
+    const existing = await env.DB.prepare(
+      'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+    ).bind(date, p.id).first();
+    if (existing?.status === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; }
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
     if (await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy })) recorded += 1;
   }
-  return recorded;
+  return { recorded, skipped };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -707,7 +716,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // (مراجعة 04:26 منفذة): نفس حجز باقي التحديثات قبل الرد.
         let editedClaimed;
         try { editedClaimed = await claimUpdate(env, update.update_id); }
-        catch { return { handled: true, reason: 'edited-claim-error' }; } // فشل مغلق: رد بلا حجز يتكرر عند إعادة التسليم (مراجعة 07:26)
+        catch {
+          // صمت هنا كان يخفي أن التعديل لم يُنفذ أصلًا (مراجعة 07:56):
+          // رسالة خطأ صريحة كالمسار الرئيسي، وبلا تنفيذ أي أمر.
+          await sendMessage(env, em.chat.id, 'حصل خطأ، جرّب تاني.', undefined, fetchFn,
+            Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
+          return { handled: true, reason: 'edited-claim-error' };
+        }
         if (!editedClaimed) {
           return { handled: true, reason: 'duplicate-update' };
         }
@@ -918,6 +933,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // زر «الكل حاضر» في تذكير قديم كان يدهس غيابًا مسجلًا صامتًا
         // (تدريب 02:26 منفذ): ملء الناقص غير قلب المسجل، والتأكيد
         // يسمّي مَن سيُقلب قبل أي كتابة.
+        let snapshot = null;
         {
           const { results: absentRows } = await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
@@ -926,9 +942,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
           // عن الغائبين الحاليين يعيد التأكيد بالأسماء الجديدة.
-          const snapshot = args[2] ? args[2].split('-').map(Number) : null;
+          snapshot = args[2] ? args[2].split('-').map(Number) : null;
           const currentIds = absentRows.map((r) => r.id);
+          // لقطة مكررة [2,2] كانت تطابق غائبين [2,3] فيُقلب غير المسمّى
+          // (مراجعة 07:56 بتنفيذ): مساواة مجموعات بتفرد صريح.
           const snapshotMatches = snapshot && snapshot.length === currentIds.length
+            && new Set(snapshot).size === snapshot.length
             && snapshot.every((id) => currentIds.includes(id));
           if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
             await answerCallback('فيه غياب مسجل — أكّد الأول.');
@@ -941,8 +960,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'confirm-all' };
           }
         }
-        const count = await recordAllPresent(env, date, `telegram:${fromId}`);
-        await answerCallback(count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
+        const { recorded: count, skipped } = await recordAllPresent(
+          env, date, `telegram:${fromId}`, snapshot ?? []);
+        await answerCallback(skipped.length
+          ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد: ${skipped.map((p) => p.name).join('، ')}`
+          : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'vis'].includes(action)) {
@@ -1144,7 +1166,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     }
     console.error('bot handleUpdate error:', err);
     if (callback && callbackAnswered) {
-      await sendMessage(env, chatId, 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
+      // نجاح ملتزم ثم فشل رسم الشاشة كان يبعت «جرّب تاني» فيدعو لإعادة
+      // كتابة فوق نجاح (مراجعة 07:56): الرسالة تفرّق بين الأثر والعرض.
+      await sendMessage(env, chatId, committedEffect
+        ? 'العملية اتنفذت ✅ بس الشاشة ما اتحدثتش — افتح القائمة من جديد، وما تعيدش الضغط.'
+        : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
     } else {
       await answerCallback('حصل خطأ، جرّب تاني.');
     }

@@ -535,9 +535,13 @@ function renderRecord() {
     const status = statusOn(date, p.id);
     const row = el('div', 'record-row');
     row.appendChild(el('bdi', 'record-name', p.name));
-    if (status === 'present') row.appendChild(badge('present', 'حاضر ✓'));
+    // سجل مستقبلي شاذ كان يظهر حاضرًا/غائبًا لا «لسه جاي» (مراجعة 07:56)
+    if (future) {
+      row.appendChild(badge('upcoming', 'لسه جاي'));
+      if (status) row.appendChild(badge('missing', '⚠ سجل مستقبلي'));
+    }
+    else if (status === 'present') row.appendChild(badge('present', 'حاضر ✓'));
     else if (status === 'absent') row.appendChild(badge('absent', 'غائب #'));
-    else if (future) row.appendChild(badge('upcoming', 'لسه جاي'));
     else if (isBeforeStart(date)) row.appendChild(badge('before', 'قبل أول سجل معروف'));
     else row.appendChild(badge('missing', '⚠ ناقص ؟'));
 
@@ -675,9 +679,9 @@ function renderTable() {
     for (const p of state.participants) {
       const status = statusOn(date, p.id);
       let cell;
-      if (status === 'present') { const n = streakAt(date, p); cell = el('td', 'cell cell-present', n === null ? '✓' : String(n)); cell.title = 'حاضر'; }
+      if (date > state.today) { cell = el('td', 'cell cell-upcoming', status ? 'لسه جاي ⚠' : 'لسه جاي'); if (status) cell.title = 'سجل مستقبلي شاذ'; }
+      else if (status === 'present') { const n = streakAt(date, p); cell = el('td', 'cell cell-present', n === null ? '✓' : String(n)); cell.title = 'حاضر'; }
       else if (status === 'absent') cell = el('td', 'cell cell-absent', 'غائب #');
-      else if (date > state.today) cell = el('td', 'cell cell-upcoming', 'لسه جاي');
       else if (isBeforeStart(date)) cell = el('td', 'cell cell-before', '—');
       else cell = el('td', 'cell cell-missing', 'ناقص ؟');
       tr.appendChild(cell);

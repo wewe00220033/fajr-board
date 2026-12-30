@@ -598,7 +598,7 @@ test('حارس الخطة: فشل Telegram بـok:false وعدد الكل حاض
   await assert.rejects(() => tg({ BOT_TOKEN: 'x' }, 'sendMessage', {}, failFetch),
     /chat not found/, 'ok:false مع HTTP 200 اتحسب نجاحًا');
   const fake = fakeDb();
-  const count = await recordAllPresent({ DB: fake.DB }, '2026-12-28', 'test');
+  const { recorded: count } = await recordAllPresent({ DB: fake.DB }, '2026-12-28', 'test');
   // الـfake فيه مشارك واحد بس بيعدّي فحص النشط في recordStatus، فالعدد
   // المعلن لازم يساوي المكتوب فعلًا لا عدد الصفوف المجلوبة (مهمة 252).
   assert.equal(count, 1, 'عدد الكل حاضر مش عدد المكتوب فعلًا');
@@ -2464,4 +2464,67 @@ test('حارس الخطة: تأكيد الكل حاضر بلقطة قديمة ي
   assert.notEqual(fresh.reason, 'confirm-all', 'لقطة مطابقة ما نفّذتش');
   assert.ok(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length > before,
     'لقطة مطابقة ما كتبتش');
+});
+
+test('حارس الخطة: سباق الكل حاضر ولقطة مكررة وخطأ حجز معدّل وفشل شاشة بعد نجاح', async () => {
+  const { handleUpdate, recordAllPresent } = await import('../src/bot.js');
+  // تدريب 07:56: غائب لم يُسمَّ في التأكيد لا يُقلب، والمسمّى يُقلب.
+  const fake = fakeDb();
+  fake.records['2026-12-28'] = { 1: 'absent' };
+  const skippedRun = await recordAllPresent({ DB: fake.DB }, '2026-12-28', 'test', []);
+  assert.equal(skippedRun.skipped.length, 1, 'غائب غير مسمّى اتقلب في الكل حاضر');
+  assert.equal(fake.records['2026-12-28'][1], 'absent');
+  const flipRun = await recordAllPresent({ DB: fake.DB }, '2026-12-28', 'test', [1]);
+  assert.equal(flipRun.recorded, 1, 'غائب مسمّى في اللقطة ما اتقلبش');
+  assert.equal(fake.records['2026-12-28'][1], 'present');
+  const okFetch = (sent) => async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  // مراجعة 07:56: لقطة مكررة [2,2] لا تطابق غائبين [2,3].
+  const fake2 = fakeDb();
+  fake2.records['2026-12-28'] = { 2: 'absent', 3: 'absent' };
+  const sent2 = [];
+  const dup = await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 },
+    data: 'all:2026-12-28:force:2-2',
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake2.DB }, okFetch(sent2));
+  assert.equal(dup.reason, 'confirm-all', 'لقطة مكررة نفّذت وقلبت غير المسمّى');
+  // مراجعة 07:56: فشل حجز رسالة معدّلة يرد صراحة لا صمتًا.
+  const fake3 = fakeDb();
+  const sent3 = [];
+  const brokenDb = { prepare: (sql) => sql.includes('processed_updates')
+    ? { bind() { return this; }, async run() { throw new Error('d1 down'); } }
+    : fake3.DB.prepare(sql) };
+  const edited = await handleUpdate({ update_id: 12345, edited_message: {
+    from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: brokenDb }, okFetch(sent3));
+  assert.equal(edited.reason, 'edited-claim-error');
+  assert.ok(sent3.some((m) => String(m.text ?? '').includes('حصل خطأ')),
+    'خطأ حجز المعدّلة صامت');
+  // مراجعة 07:56: نجاح تسجيل ثم فشل رسم الشاشة لا يدعو لإعادة الضغط.
+  const fake4 = fakeDb();
+  const sent4 = [];
+  let editFailed = false;
+  const flakyFetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if ((String(url).includes('editMessageText') || String(url).includes('sendMessage')) && !editFailed) {
+      if (String(url).includes('sendMessage')) editFailed = true;
+      return new Response(JSON.stringify({ ok: false, description: 'edit failed' }),
+        { headers: { 'content-type': 'application/json' } });
+    }
+    sent4.push(body);
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 },
+    data: 'set:2026-12-28:1:present',
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake4.DB }, flakyFetch);
+  assert.equal(fake4.records['2026-12-28'][1], 'present', 'التسجيل نفسه ما تمش');
+  assert.ok(sent4.some((m) => String(m.text ?? '').includes('اتنفذت')),
+    'فشل الشاشة بعد نجاح ما اتعلنش كنجاح ملتزم');
+  assert.ok(!sent4.some((m) => String(m.text ?? '').includes('جرّب تاني')),
+    'فشل الشاشة بعد نجاح دعا لإعادة الضغط');
 });

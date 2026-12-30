@@ -157,7 +157,7 @@ test('الاتفاق: ألوان الحالات ثابتة ومتباينة وم
   assert.match(appJs, /badge\('missing', '⚠ ناقص ؟'\)/);
   assert.match(appJs, /'cell cell-present', n === null \? '✓' : String\(n\)/);
   assert.match(appJs, /'cell cell-absent', 'غائب #'/);
-  assert.match(appJs, /'cell cell-upcoming', 'لسه جاي'/);
+  assert.match(appJs, /'cell cell-upcoming', status \? 'لسه جاي ⚠' : 'لسه جاي'/);
 });
 
 test('الاتفاق: الجدول يبدأ من أول يوم مسجل', () => {
@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 240, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 242, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=42', 'app.js?v=42',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=43', 'app.js?v=43',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=42']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=43']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2258,7 +2258,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 556, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 561, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2279,9 +2279,14 @@ test('حارس الخطة: جسم اختبار فارغ وملف حالة إعا
   // طفرة 07:26 تسربت: تفريغ جسم اختبار عدّى 237/237 لأن الحد بيعدّ
   // إعلانات test بس. كل مقطع اختبار لازم فيه assert فعلي.
   const segments = allTestSources.split(/^test\(/m).slice(1);
-  assert.ok(segments.length >= 240, 'عدد مقاطع الاختبارات تحت الحد');
+  assert.ok(segments.length >= 242, 'عدد مقاطع الاختبارات تحت الحد');
   for (const seg of segments) {
-    assert.ok(seg.includes('assert.'), `اختبار بلا assert: ${seg.slice(0, 60)}`);
+    // assert لاحق في helper بعد الاختبار كان يقنّع جسمًا فارغًا لأن
+    // المقطع يمتد للاختبار التالي (مراجعة 07:56 بمحاكاة): الفحص يقف
+    // عند أول تعريف علوي لاحق (function/const/let بلا إزاحة).
+    const cut = seg.search(/\n(?:async function|function|const|let|var) /);
+    const body = cut >= 0 ? seg.slice(0, cut) : seg;
+    assert.ok(body.includes('assert.'), `اختبار بلا assert: ${seg.slice(0, 60)}`);
   }
   assert.doesNotMatch(allTestSources, /test\('[^']+',\s*(async\s*)?\(\)\s*=>\s*\{\s*\}\)/,
     'جسم اختبار فارغ صريح');
@@ -2304,4 +2309,23 @@ test('حارس الخطة: جسم اختبار فارغ وملف حالة إعا
   assert.match(workerIndex, /result\.releaseFailed/, 'فشل فك حجز التذكير لا يُحمر cron');
   assert.match(pagesWorkflow, /c === 'f' \? '\\f'/, 'محلّل config لا يفك هروب formfeed كالمتصفح');
   assert.match(pagesWorkflow, /c === 'x'/, 'محلّل config لا يفك هروب hex كالمتصفح');
+});
+
+test('حارس الخطة: هروب config غير المتصفح وسجل مستقبلي وقناع assert لاحق', () => {
+  // مراجعة 07:56 بتنفيذ: \u{20} والهروب الثماني يقرأهما المتصفح غير
+  // محلّل CI فتوكن ببياض عدّى أخضر — الرفض صريح في المحلّل نفسه.
+  assert.match(pagesWorkflow, /if \(\(c === 'u' && text\[i \+ 1\] === '\{'\) \|\|/,
+    'محلّل config يقبل هروب codepoint لا يفكه كالمتصفح');
+  assert.match(pagesWorkflow, /c === '0' && text\[i \+ 1\] >= '0'/,
+    'محلّل config يقبل هروبًا ثمانيًا لا يفكه كالمتصفح');
+  // مراجعة 07:56: سجل مستقبلي شاذ يُعلن «لسه جاي» مع تحذير لا حاضرًا.
+  assert.match(appJs, /badge\('missing', '⚠ سجل مستقبلي'\)/,
+    'بطاقة اليوم تعرض سجلًا مستقبليًا كحاضر/غائب');
+  assert.match(appJs, /cell\.title = 'سجل مستقبلي شاذ'/,
+    'خلية الجدول تعرض سجلًا مستقبليًا برقم سلسلة');
+  // مراجعة 07:56 بمحاكاة: حارس الاختبار الفارغ يقف عند أول تعريف
+  // علوي لاحق فلا يقنّعه assert في helper بعد الاختبار.
+  const selfSource = read('test/agreement.test.mjs');
+  assert.match(selfSource, /const cut = seg\.search/,
+    'حارس الاختبار الفارغ يمتد لما بعد جسم الاختبار');
 });
