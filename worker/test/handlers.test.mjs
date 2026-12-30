@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { isValidDateString } from '../src/bot.js';
+import { handleUpdate, isValidDateString, recordAllPresent, recordStatus } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -47,7 +47,7 @@ test('حارس الخطة: غياب status خطأ مش مسح، وردود API �
 function fakeDb({ settingsRows = [] } = {}) {
   const writes = [];
   const records = {};
-  const processed = new Set();
+  const processed = new Map(); // id -> done (جارٍ 0 / تم 1)
   const prepare = (sql) => ({
     bind(...args) {
       this.args = args;
@@ -92,6 +92,10 @@ function fakeDb({ settingsRows = [] } = {}) {
       return { results: [] };
     },
     async first() {
+      if (sql.includes('FROM processed_updates')) {
+        const done = processed.get(this.args?.[0]);
+        return done === undefined ? null : { done };
+      }
       if (sql.includes('FROM records')) {
         const [date, pid] = this.args ?? [];
         const status = records[date]?.[pid];
@@ -143,7 +147,11 @@ function fakeDb({ settingsRows = [] } = {}) {
       if (sql.includes('INSERT OR IGNORE INTO processed_updates')) {
         const id = this.args[0];
         if (processed.has(id)) return { success: true, meta: { changes: 0 } };
-        processed.add(id);
+        processed.set(id, 0);
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.startsWith('UPDATE processed_updates SET')) {
+        if (processed.has(this.args[0])) processed.set(this.args[0], 1);
         return { success: true, meta: { changes: 1 } };
       }
       if (sql.includes('AND seen_at')) {
@@ -172,7 +180,7 @@ function fakeDb({ settingsRows = [] } = {}) {
         const [date, pid] = this.args;
         if (records[date]) delete records[date][pid];
       }
-      return { success: true };
+      return { success: true, meta: { changes: 1 } };
     },
   });
   return { DB: { prepare }, writes, records };
@@ -2138,7 +2146,7 @@ test('حارس الخطة: اسم فرانكو برقم وحفظ can_edit وحج
   const claimed = await handleUpdate(
     { update_id: 313131, ...msg('/adduser 555003 أحمد admin') },
     { ...envBot, DB: noMetaDb }, fetchFn);
-  assert.equal(claimed.reason, 'duplicate-update', 'حجز بلا meta.changes اتصدّق ونفّذ');
+  assert.equal(claimed.reason, 'claim-failed', 'حجز بلا meta.changes اتصدّق ونفّذ أو سُمّي مكررًا');
   // طفرة M4: ALLOWED_ORIGIN باستعلام/هاش يُرفض لا يُطبَّع صامتًا
   assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://x.test/?a=1' }), null);
   assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://x.test/#h' }), null);
@@ -2586,7 +2594,7 @@ test('حارس الخطة: نجاح adduser الكاذب وأمر شبه أمر 
   sent.length = 0;
   const brokenDb = { prepare: () => ({ bind() { return this; },
     first: async () => { throw new Error('D1 down'); },
-    run: async () => ({ success: true }), all: async () => ({ results: [] }) }) };
+    run: async () => ({ success: true, meta: { changes: 1 } }), all: async () => ({ results: [] }) }) };
   const edited = await handleUpdate({ edited_message: { from: { id: 555 },
     chat: { id: 555, type: 'private' }, text: '/today' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: brokenDb }, fetchFn);
@@ -3509,15 +3517,25 @@ test('حارس الخطة: كتابة ملتزمة غامضة لا تفك الح
   // تدريب 17:14 منفذ: upsert وصل ثم رمى ففُك الحجز وأعادت إعادة التسليم
   // منح admin بعد تخفيضه، وخطأ الأمر النصي ابتُلع بلا رد.
   const { handleUpdate } = await import('../src/bot.js');
-  const processed = new Set();
+  const processed = new Map(); // id -> done: ختم الالتزام الغامض يفرّق تم عن جارٍ (22:26)
   const store = { role: null };
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
     async all() { return { results: [] }; },
-    async first() { return null; },
+    async first() {
+      if (sql.includes('FROM processed_updates')) {
+        const done = processed.get(this.args?.[0]);
+        return done === undefined ? null : { done };
+      }
+      return null;
+    },
     async run() {
       if (sql.includes('INSERT OR IGNORE INTO processed_updates')) {
         if (processed.has(this.args[0])) return { success: true, meta: { changes: 0 } };
-        processed.add(this.args[0]);
+        processed.set(this.args[0], 0);
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.startsWith('UPDATE processed_updates SET')) {
+        if (processed.has(this.args[0])) processed.set(this.args[0], 1);
         return { success: true, meta: { changes: 1 } };
       }
       if (sql === 'DELETE FROM processed_updates WHERE update_id = ?') {
@@ -4201,4 +4219,150 @@ test('حارس الخطة: 429 فرع المالك وإجابة منتهية و�
   const expired = await handleUpdate({ callback_query: { id: 'cb-old', from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, expiredFetch);
   assert.notEqual(expired.reason, 'rate-limited', 'إجابة منتهية سُمّيت rate-limited');
   assert.ok(expiredCalls.some((u) => u.endsWith('/editMessageText') || u.endsWith('/sendMessage')), 'إجابة منتهية أوقفت الشاشة');
+});
+
+
+test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر جارٍ ومالك قديم يُخفَّض وتسميات فريدة (22:26)', async () => {
+  const { handleUpdate, displayLabels, cairoNowParts } = await import('../src/bot.js');
+  const { computeStreaks } = await import('../../shared/streaks.js');
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  // دور ملزوق بـZWNJ/ZWJ كان يُمنح viewer ويتلوث الاسم (تدريب منفذ)
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const say = (text) => handleUpdate({ message: { message_id: 9, from: { id: 999 },
+    chat: { id: 999, type: 'private' }, text } }, envBot, okFetch);
+  await say('/adduser 123456789 أحمد\u200Cadmin');
+  await say('/adduser 123456789 أحمد\u200Dadmin');
+  assert.ok(!fake.writes.some((w) => w.sql.includes('INSERT INTO telegram_users')),
+    'دور ملزوق بمحرف تركيب منح viewer صامتًا');
+  // سلسلة أسماء مصنوعة كسرت سقف 4 جولات التمييز (مراجعة منفذة)
+  const Z = '\u200B';
+  const chain = ['أحمد', 'أحمد', `أحمد (#1)${Z}`, `أحمد (#1) (#3)${Z}`,
+    `أحمد (#1) (#3) (#4)${Z}`, `أحمد (#1) (#3) (#4) (#5)${Z}`]
+    .map((name, i) => ({ id: i + 1, name }));
+  // سلسلة المراجعة نفسها: كل اسم مفتاحه يساوي تسمية سابقه بعد جولة تمييز،
+  // وZWSP أخير يخفي المميّز المزوّر عن regex فاحتاجت أكثر من 4 جولات
+  const labels = displayLabels(chain);
+  const keys = [...labels.values()].map((v) => v.replace(/[\u200B-\u200D]/g, ''));
+  assert.equal(new Set(keys).size, keys.length, `تسميات متطابقة بصريًا: ${keys.join(' | ')}`);
+  // مكرر متزامن: حجز جارٍ لا يُدّعى تنفيذه، والمتمم يُدّعى (تدريب منفذ)
+  const dupEnv = (done) => ({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: { prepare: (sql) => ({
+    bind(...a) { this.args = a; return this; },
+    async first() { return sql.includes('FROM processed_updates') ? { done } : null; },
+    async all() { return { results: [] }; },
+    async run() {
+      if (sql.includes('INSERT OR IGNORE INTO processed_updates')) return { success: true, meta: { changes: 0 } };
+      return { success: true, meta: { changes: 1 } };
+    },
+  }) } });
+  const answers = [];
+  const capFetch = async (url, init) => { answers.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const pressDup = (done) => handleUpdate({ update_id: 7, callback_query: { id: 'cb-dup',
+    from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    dupEnv(done), capFetch);
+  assert.equal((await pressDup(0)).reason, 'duplicate-in-progress', 'حجز جارٍ صُنّف متممًا');
+  assert.ok(String(answers.at(-1).text).includes('لسه بيتنفذ'), 'رد الجارٍ يدّعي التنفيذ');
+  assert.equal((await pressDup(1)).reason, 'duplicate-update');
+  assert.ok(String(answers.at(-1).text).includes('اتنفذ قبل كده'), 'المتمم بلا تأكيد');
+  // مالك قديم: تحذير في الشاشة وزر تخفيض يعمل فعليًا (تدريب منفذ)
+  const staleRow = { telegram_id: 555, display_name: 'قديم', role: 'owner', can_view: 1, can_edit: 1, active: 1 };
+  const staleDb = { prepare: (sql) => ({
+    bind(...a) { this.args = a; return this; },
+    async first() {
+      if (sql.includes('FROM telegram_users')) return { ...staleRow };
+      return null;
+    },
+    async all() {
+      if (sql.includes('FROM telegram_users')) return { results: [{ ...staleRow }] };
+      return { results: [] };
+    },
+    async run() {
+      if (sql.startsWith("UPDATE telegram_users SET role = 'admin'")) staleRow.role = 'admin';
+      return { success: true, meta: { changes: 1 } };
+    },
+  }) };
+  const staleEnv = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: staleDb };
+  const sentStale = [];
+  const staleFetch = async (url, init) => { sentStale.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const pressStale = (data) => handleUpdate({ callback_query: { id: 'cb-stale', from: { id: 999 },
+    data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, staleEnv, staleFetch);
+  await pressStale('user:555');
+  assert.ok(String(sentStale.at(-1).text).includes('مالك قديم'), 'شاشة مالك قديم بلا تحذير');
+  assert.ok(JSON.stringify(sentStale.at(-1).reply_markup).includes('ustale:555:0'), 'لا زر تخفيض للمالك القديم');
+  await pressStale('ustale:555:0');
+  assert.equal(staleRow.role, 'admin', 'زر تخفيض المالك القديم لم يكتب');
+  // مرساة البوت عند غياب start_date هي البداية الثابتة كالموقع (مراجعة منفذة)
+  const boardDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return null; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] };
+      if (sql.includes('FROM records')) return { results: [{ date: '2026-12-27', participant_id: 1, status: 'present' }] };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const sentBoard = [];
+  await handleUpdate({ message: { message_id: 3, from: { id: 999 },
+    chat: { id: 999, type: 'private' }, text: '/board' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: boardDb },
+    async (url, init) => { sentBoard.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); });
+  const today = cairoNowParts().date;
+  const dates = [];
+  for (let d = '2026-12-22'; d <= today; d = new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10)) dates.push(d);
+  const expected = computeStreaks([{ id: 1, baseStreak: 17 }],
+    { '2026-12-27': { 1: 'present' } }, dates)['1'].streak;
+  assert.ok(sentBoard.some((m) => String(m.text).includes(`السلسلة: ${expected}`)),
+    `سلسلة البوت بمرساة غير البداية الثابتة: ${sentBoard.map((m) => m.text).join(' / ')}`);
+});
+
+
+test('حارس الخطة: ustale SQL صالح وغياب meta فشل وصلاحية الكل حاضر داخل SQL (22:56)', async () => {
+  // مراجعة+تدريب 22:56: SQL التخفيض حمل ${SQL_WS} حرفية فمات في SQLite،
+  // وغياب meta صدّق كتابة، وإلغاء مشرف أثناء الكل حاضر لم يوقف كتابة.
+  const sqls = [];
+  const row = { telegram_id: 555, display_name: 'قديم', role: 'owner', can_view: 0, can_edit: 0, active: 1 };
+  const DB = { prepare: (sql) => { sqls.push(sql); return {
+    bind() { return this; },
+    async first() { return sql.includes('FROM telegram_users') ? { ...row } : null; },
+    async all() { return { results: sql.includes('FROM telegram_users') ? [{ ...row }] : [] }; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }; } };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-2256', from: { id: 999 },
+    data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB }, fetchFn);
+  await press('user:555');
+  assert.ok(String(sent.at(-1).text).includes('يقدر يسجّل: لأ'),
+    `شاشة مالك قديم can_edit=0 تدّعي التسجيل: ${sent.at(-1).text}`);
+  await press('ustale:555:0');
+  const ustaleSql = sqls.find((s) => s.startsWith("UPDATE telegram_users SET role = 'admin'"));
+  assert.ok(ustaleSql && !ustaleSql.includes('${') && ustaleSql.includes('char(9,'),
+    `SQL تخفيض مالك قديم فيه placeholder حرفي: ${ustaleSql}`);
+  // غياب meta في كتابة تسجيل = فشل صريح لا «اتسجل»
+  const noMetaDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return { id: 1 }; },
+    async run() { return { success: true }; },
+  }) };
+  assert.equal(await recordStatus({ DB: noMetaDb },
+    { date: '2026-12-30', participantId: 1, status: 'present', updatedBy: 'telegram:777' }),
+    'write-failed', 'كتابة بلا meta اتصدقت نجاحًا');
+  // كتابات الكل حاضر لمشرف غير مالك البيئة مشروطة بصلاحيته في SQL نفسه
+  const allSqls = [];
+  const allDb = { prepare: (sql) => { allSqls.push(sql); return {
+    bind() { return this; },
+    async first() { return { id: 1 }; },
+    async all() { return { results: [{ id: 1, name: 'سليم' }] }; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }; } };
+  await recordAllPresent({ OWNER_TELEGRAM_ID: '999', DB: allDb }, '2026-12-30', 'telegram:777');
+  assert.ok(allSqls.some((s) => s.includes('INSERT INTO records') && s.includes('FROM telegram_users')
+    && s.includes('can_edit = 1')), 'كتابة الكل حاضر بلا شرط صلاحية حي في SQL');
 });

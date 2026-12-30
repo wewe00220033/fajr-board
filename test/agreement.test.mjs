@@ -168,7 +168,7 @@ test('الاتفاق: الجدول يبدأ من أول يوم مسجل', () => 
 
   const tableRange = section(appJs, 'function tableRange()', 'function renderTable()');
   assert.match(tableRange, /const ks = knownStart\(\);/);
-  assert.match(tableRange, /const start = ks \|\| state\.today;/);
+  assert.match(tableRange, /state\.showAll \|\| ks > windowStart/);
   assert.doesNotMatch(tableRange, /addDays\(start,\s*-/);
 
   const renderTable = section(appJs, 'function renderTable()', 'function streakAt');
@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 328, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 334, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,13 +593,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 634, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
-  assert.ok(Math.max(...ids) >= 634, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 636, `عدد المهام نقص: ${tasks.tasks.length} < 619`);
+  assert.ok(Math.max(...ids) >= 636, 'أعلى رقم مهمة نقص عن 619: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 490, `قواعد مرآة الحارس نقصت: ${rules.length} < 418`);
+  assert.ok(rules.length >= 508, `قواعد مرآة الحارس نقصت: ${rules.length} < 508`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -637,7 +637,7 @@ test('حارس الخطة: تفعيل SW يسيطر على الصفحات الم
   const handlers = {};
   let claimed = 0;
   const sandbox = {
-    URL, console, setTimeout, clearTimeout,
+    URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       open: async () => ({ put: async () => {}, addAll: async () => {} }),
@@ -667,7 +667,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const handlers = {};
   const calls = [];
   const sandbox = {
-    URL, console, setTimeout, clearTimeout,
+    URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => ({ ok: true, clone() { return this; },
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=69') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=71') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -863,7 +863,7 @@ test('حارس الخطة: SW ما يكاشش رد خطأ في فرع الكاش
   const handlers = {};
   const puts = [];
   const sandbox = {
-    URL, console, setTimeout, clearTimeout,
+    URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async () => ({ ok: false, status: 404, clone() { return this; } }),
     caches: {
       open: async () => ({ put: async (...a) => { puts.push(a); }, addAll: async () => {} }),
@@ -1052,7 +1052,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
   const store = new Map();
   const sandbox = {
     URL,
-    console, setTimeout, clearTimeout,
+    console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
@@ -1488,7 +1488,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   const precached = [];
   const optional = [];
   const sandbox = {
-    console, setTimeout, clearTimeout,
+    console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true,
       headers: { get: () => url.includes('.js') ? 'text/javascript'
@@ -1513,7 +1513,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=69', 'index.html', 'styles.css?v=69'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=71', 'index.html', 'styles.css?v=71'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1597,7 +1597,7 @@ test('حارس الخطة: حقول manifest وأكشنز CI ومفتاح كاش
   const handlers = {};
   const puts = [];
   const swSandbox = {
-    console, URL, setTimeout, clearTimeout,
+    console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       match: async () => undefined,
@@ -1786,7 +1786,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=69']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=71']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1976,7 +1976,7 @@ test('حارس الخطة: سمة مكررة ووسم el وكاش SW الأول 
   const handlers = {};
   const cachedResp = { ok: true, body: 'cached-manifest' };
   const sandbox = {
-    console, URL, setTimeout, clearTimeout,
+    console, URL, setTimeout, clearTimeout, AbortController,
     fetch: () => new Promise(() => {}), // شبكة معلقة لا فاشلة
     caches: {
       match: async () => ({ ok: true, body: 'old-cache' }),
@@ -2122,7 +2122,7 @@ test('حارس الخطة: ربط أسرار CI بأسمائها وSW لا يع�
     'FAJR_VIEW_TOKEN مش مربوط بالسر اللي بنفس اسمه');
   const handlers = {};
   const swSandbox = {
-    console, URL, setTimeout, clearTimeout,
+    console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async () => ({ ok: true, clone() { return this; } }),
     caches: {
       match: async () => undefined,
@@ -2307,7 +2307,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 635, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 636, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2704,7 +2704,7 @@ test('حارس الخطة: تسميات aria للتنقل ومهلة Telegram و
   // اختياري معلّق منع تفعيل SW — مهلتان صريحتان.
   const swJs = read('sw.js');
   assert.match(swJs, /const safeCacheMatch =[\s\S]*?1500, undefined/, 'قراءة الكاش بلا مهلة');
-  assert.match(swJs, /withTimeout\(precacheOne\(cache, a, precacheGeneration\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
+  assert.match(swJs, /withTimeout\(precacheOne\(cache, a, optionalGeneration\), 5000/, 'أصل اختياري بلا مهلة يمنع التفعيل');
 });
 
 test('حارس الخطة: صيغ توكن غير قياسية وPluralRules غائب ومهلات SW وعلم تجريبي', () => {
@@ -2817,7 +2817,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const handlers = {};
   const puts = [];
   const sandbox = {
-    URL, console, setTimeout, clearTimeout,
+    URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => ({ ok: true,
       headers: { get: () => 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
@@ -2997,7 +2997,7 @@ test('حارس الخطة: غامض الزر و?# فارغة ونوع SW في ك
     'صيغة الغامض في مسار الزر غائبة');
   assert.match(appJs, /\/\[\?#\]\/\.test\(rawApiBase\)/, 'apiBase بـ?/# فارغة تعدّي الواجهة');
   assert.match(pagesWorkflow, /!\/\[\?#\]\/\.test\(apiBase\)/, 'apiBase بـ?/# فارغة تعدّي CI');
-  assert.match(serviceWorker, /const cached = rawCached && typeMatches\(request, rawCached\) \? rawCached : undefined;\s*\n\s*const network = fetch\(request\)/,
+  assert.match(serviceWorker, /const cached = rawCached && typeMatches\(request, rawCached\) \? rawCached : undefined;/,
     'فرع cache-first بلا فحص نوع للمخزّن');
   assert.match(serviceWorker, /typeMatches\(htmlRequest, notFound\)/, 'بديل 404 الأوفلاين بلا فحص نوع');
   assert.match(serviceWorker, /typeMatches\(htmlRequest, home\)/, 'بديل اللوحة الأوفلاين بلا فحص نوع');
@@ -3030,4 +3030,64 @@ test('حارس الخطة: سقوط مشرف التجريبي عند رجوع AP
   assert.match(appJs, /وضع المشرف التجريبي انتهى/, 'رسالة سقوط مشرف التجريبي غائبة');
   const v = indexHtml.match(/app\.js\?v=(\d+)/)?.[1];
   assert.ok(v && serviceWorker.includes(`fajr-board-v${v}`), 'نسخة كاش SW لا تطابق ?v=');
+});
+
+
+test('حارس الخطة: جيل اختيارية SW ومهلة cache-first ولوحة فارغة وتسميات قسرية (22:26)', () => {
+  // مراجعة 22:26 منفذة في vm: كتابة اختيارية متأخرة بعد حسم التثبيت،
+  // وفرع cache-first معلّق بلا سقف، ولوحة فارغة تعلن الاكتمال.
+  assert.match(serviceWorker, /const optionalGeneration = precacheGeneration;/,
+    'اختيارية SW بلا جيل خاص');
+  assert.match(serviceWorker, /precacheOne\(cache, a, optionalGeneration\)[\s\S]*?precacheGeneration \+= 1;/,
+    'جيل الاختيارية لا يُقلب بعد حسمها');
+  assert.match(serviceWorker, /const hangGuard = new AbortController\(\);\s*\n\s*const hangTimer = setTimeout\(\(\) => hangGuard\.abort\(\), 12000\);\s*\n\s*const network = fetch\(request, \{ signal: hangGuard\.signal \}\)/,
+    'فرع cache-first بلا مهلة تعليق');
+  assert.match(appJs, /اللوحة فارغة أصلًا — مفيش مشاركين، فالاكتمال مش محسوب/,
+    'لوحة فارغة بلا رسالة اكتمال فراغي');
+  assert.equal((appJs.match(/اللوحة فارغة أصلًا/g) ?? []).length, 2,
+    'رسالة اللوحة الفارغة في زر تنقّل واحد بس');
+  assert.match(botJs, /for \(let extra = 0; extra <= labels\.length \+ 4/,
+    'تسميات البوت بلا إلحاق قسري بعد سقف الجولات');
+  assert.match(appJs, /for \(let extra = 0; extra <= participants\.length \+ 4/,
+    'تسميات الواجهة بلا إلحاق قسري بعد سقف الجولات');
+  assert.match(workerIndex, /result\.missedEvening/, 'scheduled لا يرمي بعلم فوات المساء');
+});
+
+
+test('حارس الخطة: SQL بلا placeholder حرفي وفترة الجدول حية وسلسلة مؤقتة أحادية الفجوة (22:56)', () => {
+  // مراجعة+تدريب 22:56 منفذان: زر ustale أرسل ${SQL_WS} حرفية لـSQLite
+  // فمات، وفترة الجدول تحكّم ميت، وطفرة provisional بـ&& تسربت.
+  for (const path of ['worker/src/bot.js', 'worker/src/index.js', 'worker/src/reminders.js']) {
+    assert.doesNotMatch(read(path), /\$\{'\$\{/, `placeholder حرفي غير مستبدل في ${path}`);
+  }
+  const rangeFn = appJs.match(/function tableRange\(\) \{[\s\S]*?\n\}/)?.[0];
+  const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const range = (before, showAll) => vm.runInNewContext(`${rangeFn}; tableRange()`, {
+    state: { today: '2027-03-01', period: { before, after: 7 }, showAll },
+    knownStart: () => '2026-12-22', addDays, recordDates: () => [],
+  });
+  assert.equal(range(0, false).start, '2027-03-01', 'أيام قبل=0 لم تحرك بداية الجدول');
+  assert.equal(range(14, false).start, '2027-02-15', 'أيام قبل=14 لم تحرك بداية الجدول');
+  assert.equal(range(0, true).start, '2026-12-22', 'عرض الكل لم يرجع لأول يوم');
+  const fn = section(appJs, 'function computeStreak(p)', '/* ================= العرض');
+  const streak = (records, today) => {
+    const sandbox = { result: null }; vm.createContext(sandbox);
+    vm.runInContext(`
+      const state = { today: ${JSON.stringify(today)}, records: ${JSON.stringify(records)} };
+      const statusOn = (d, id) => (state.records[d] && state.records[d][id]) || null;
+      const knownStart = () => '2026-12-22';
+      const dayUnit = () => 'يوم';
+      const addDays = (key, n) => { const d = new Date(key + 'T00:00:00Z');
+        d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+      ${fn}
+      this.result = computeStreak({ id: '1', baseStreak: 0 });
+    `, sandbox);
+    return sandbox.result;
+  };
+  // فجوة قبل فقط: 22 ناقص، 23+24 حاضر، النهاردة 24
+  assert.equal(streak({ '2026-12-23': { 1: 'present' }, '2026-12-24': { 1: 'present' } },
+    '2026-12-24').provisional, true, 'فجوة قبل وحدها لم تجعل السلسلة مؤقتة');
+  // فجوة بعد فقط: حاضر 22، 23 ناقص، النهاردة 24 غير مسجل
+  assert.equal(streak({ '2026-12-22': { 1: 'present' } },
+    '2026-12-24').provisional, true, 'فجوة بعد وحدها لم تجعل السلسلة مؤقتة');
 });

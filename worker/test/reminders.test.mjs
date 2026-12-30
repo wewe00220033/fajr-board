@@ -505,12 +505,14 @@ test('حارس الخطة: اكتمال اليوم موصول في runReminders 
   const mkDb = ({ participants, records, sentSlots }) => ({
     prepare(sql) {
       return {
-        bind() { return this; },
+        bind(...a) { this.args = a; return this; },
         async all() {
           if (sql.includes('FROM participants')) return { results: participants };
           if (sql.includes('FROM records')) return { results: records };
           if (sql.includes('FROM settings')) return { results: [] };
-          if (sql.includes('FROM reminder_log')) return { results: sentSlots.map((slot) => ({ slot })) };
+          // مساء أمس اتبعت فعلًا، فلا علم فوات يلوّث تصنيف اكتمال اليوم (22:26)
+          if (sql.includes('FROM reminder_log')) return { results: this.args?.[0] === '2026-12-28'
+            ? [{ slot: 'evening' }] : sentSlots.map((slot) => ({ slot })) };
           return { results: [] };
         },
         async first() { return null; },
@@ -926,4 +928,83 @@ test('حارس الخطة: مهلة 429 المسمومة فوق السقف تُ�
   const second = await runReminders(env, new Date('2026-12-31T08:00:00Z'), fetchFn);
   assert.notEqual(second.reason, 'rate-limited', 'قيمة مسمومة قديمة حكمت في اليوم التالي');
   assert.ok(sends >= 2, 'تشغيلة من الاتنين ما أرسلتش');
+});
+
+
+test('حارس الخطة: فوات مساء أمس يظهر بعد 9 ومالك قديم في التذكير كـadmin (22:26)', async () => {
+  // مراجعة 22:26 منفذة: فحص missed-evening قبل 9 بس، فإرسال 11:00
+  // أخضر واكتمال اليوم محا الفوات؛ ومالك قديم يسجّل ولا يُذكَّر.
+  const makeDb = (todayComplete) => ({ prepare: (sql) => ({
+    bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      if (sql.includes('FROM records')) return { results: todayComplete
+        ? [{ date: '2026-12-30', participant_id: 1, status: 'present' }] : [] };
+      if (sql.includes('FROM telegram_users')) return { results: [
+        { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1 }] };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }) });
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  // 09:00Z = 11:00 القاهرة: خانة صباح مستحقة وأمس ناقص بلا مسائي
+  const sent = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb(false) },
+    new Date('2026-12-30T09:00:00Z'), okFetch);
+  assert.equal(sent.sent, true, 'الصباحي لم يُرسل');
+  assert.equal(sent.missedEvening, true, 'فوات مساء أمس اختفى داخل إرسال الصباح');
+  // 10:00Z = 12:00 القاهرة واليوم اكتمل: الفوات يفضل أحمر لا complete
+  const done = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb(true) },
+    new Date('2026-12-30T10:00:00Z'), okFetch);
+  assert.equal(done.reason, 'missed-evening', `اكتمال اليوم محا فوات أمس: ${done.reason}`);
+  const recipDb = { prepare: () => ({
+    bind() { return this; },
+    async all() { return { results: [
+      { telegram_id: 555, role: 'owner', can_edit: 1, can_view: 1 },
+      { telegram_id: 556, role: 'owner', can_edit: 0, can_view: 1 },
+      { telegram_id: 557, role: 'owner', can_edit: 1, can_view: 0 },
+    ] }; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const ids = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: recipDb });
+  assert.ok(ids.includes(555), 'مالك قديم بأعلام admin خارج التذكير');
+  assert.ok(!ids.includes(556) && !ids.includes(557), 'مالك قديم بلا أعلام admin دخل التذكير');
+});
+
+
+test('حارس الخطة: فوات مساء أمس يُقرّ مرة واحدة ويُرفق بمسار اكتمال طازج (22:56)', async () => {
+  // مراجعة 22:56 منفذة: العلم ضاع في اكتمال القراءة الطازجة، وتكرر
+  // أحمر كل ساعة بلا إقرار.
+  const acked = new Set();
+  let boardReads = 0;
+  const DB = { prepare: (sql) => ({
+    bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      if (sql.includes('FROM records')) {
+        boardReads += 1;
+        // أول لقطة ناقصة، والقراءة الطازجة بعد الحجز مكتملة
+        return { results: boardReads > 1 ? [{ date: '2026-12-30', participant_id: 1, status: 'present' }] : [] };
+      }
+      if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1 }] };
+      return { results: [] };
+    },
+    async run() {
+      if (sql.includes('missed_evening_reported') || this.args?.[0]?.startsWith?.('missed_evening_reported')) {
+        const key = this.args[0];
+        if (acked.has(key)) return { success: true, meta: { changes: 0 } };
+        acked.add(key); return { success: true, meta: { changes: 1 } };
+      }
+      return { success: true, meta: { changes: 1 } };
+    },
+  }) };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB };
+  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const first = await runReminders(env, new Date('2026-12-30T09:00:00Z'), okFetch);
+  assert.equal(first.reason, 'complete', `اكتمال طازج لم يُصنف: ${first.reason}`);
+  assert.equal(first.missedEvening, true, 'فوات مساء أمس ضاع في اكتمال القراءة الطازجة');
+  boardReads = 0;
+  const second = await runReminders(env, new Date('2026-12-30T10:00:00Z'), okFetch);
+  assert.notEqual(second.missedEvening, true, 'فوات مساء أمس تكرر بعد إقراره');
 });

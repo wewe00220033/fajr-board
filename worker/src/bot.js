@@ -167,7 +167,7 @@ export async function getBoardData(env) {
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
  * يرجع false لو المشارك مش موجود/غير نشط.
  */
-export async function recordStatus(env, { date, participantId, status, updatedBy, preserveAbsent = false }) {
+export async function recordStatus(env, { date, participantId, status, updatedBy, preserveAbsent = false, authTelegramId = null }) {
   // «لسه جاي» ما يتسجلش من أي باب: الواجهة بتمنع، والخادم لازم يمنع كمان
   // (ملحوظة طفرات 13:26: API والبوت كانوا بيقبلوا تاريخًا مستقبليًا).
   if (!isValidDateString(date)) return false; // تاريخ بلاحقة كان يتكتب من أي باب مستقبلي (مراجعة 19:54)
@@ -186,23 +186,30 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     .first();
   if (!participant) return false;
 
+  // إلغاء صلاحية مشرف أثناء «الكل حاضر» لم يوقف أي كتابة: لقطة بداية
+  // التحديث حكمت الحلقة كلها (تدريب 22:56 منفذ). الشرط داخل SQL الكتابة
+  // نفسها لا فحص منفصل يفتح سباقًا أصغر.
+  const authGuard = authTelegramId
+    ? ` AND EXISTS (SELECT 1 FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner'))`
+    : '';
+  const authBind = authTelegramId ? [authTelegramId] : [];
   let result;
   if (status === null) {
     result = await env.DB.prepare(`DELETE FROM records WHERE date = ? AND participant_id = ?
-        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)`)
-      .bind(date, participantId, participantId)
+        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}`)
+      .bind(date, participantId, participantId, ...authBind)
       .run();
   } else {
     result = await env.DB.prepare(
       `INSERT INTO records (date, participant_id, status, updated_by, updated_at)
        SELECT ?, ?, ?, ?, datetime('now')
-        WHERE EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)
+        WHERE EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
          updated_at = excluded.updated_at${preserveAbsent ? ` WHERE lower(trim(records.status, ${SQL_WS})) NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
     )
-      .bind(date, participantId, status, updatedBy ?? null, participantId)
+      .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind)
       .run();
   }
   // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
@@ -210,7 +217,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // نتيجة مميزة، والمستهلكون يقارنون === true لا الحقيقة العامة.
   // غياب نتيجة الكتابة أصلًا (undefined) كان يُعلن نجاحًا (مراجعة
   // 14:56 منفذة): النجاح يحتاج دليلًا إيجابيًا لا غياب فشل.
-  if (!result || result.success === false) return 'write-failed';
+  if (!result || result.success === false || !result.meta) return 'write-failed'; // غياب meta نجاح بلا دليل كتابة (مراجعة 22:56)
   // كتابة مشروطة لم تُنفذ لأن غيابًا وصل بعد فحص التأكيد (مراجعة 13:26
   // TOCTOU منفذة): نتيجة مميزة «اتخطى» لا فشل ولا قلب صامت.
   if (preserveAbsent && result?.meta && result.meta.changes === 0) return 'skipped-absent';
@@ -251,7 +258,10 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
     // الشرط داخل SQL نفسه: غياب يصل بين إعادة الفحص والكتابة لا يُقلب
     // إلا لو صاحبه في لقطة التأكيد (مراجعة 13:26 TOCTOU منفذة).
-    const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy, preserveAbsent: !flip.has(p.id) });
+    const authMatch = /^telegram:(\d+)$/.exec(String(updatedBy ?? ''));
+    const authTelegramId = authMatch && authMatch[1] !== String(env.OWNER_TELEGRAM_ID ?? '').trim()
+      ? Number(authMatch[1]) : null; // مالك البيئة بلا صف مستخدم بالضرورة
+    const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy, preserveAbsent: !flip.has(p.id), authTelegramId });
     if (outcome === true) recorded += 1;
     else if (outcome === 'skipped-absent') skipped.push(p);
     else failed.push({ ...p, reason: outcome }); // معطّل أثناء الحلقة شُخّص فشل كتابة (مراجعة 12:56)
@@ -477,13 +487,17 @@ export const safeName = (name) => {
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
-export const nameKeyOf = (name) => safeName(name).normalize('NFKC')
+const normalizeNameKey = (s) => String(s).normalize('NFKC')
   .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\uFE0E\uFE0F\u0640\u064B-\u065F\u0670]/g, '')
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
   .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445]/g, (c) => HOMOGLYPHS[c])
   .toLowerCase();
+export const nameKeyOf = (name) => normalizeNameKey(safeName(name));
+// مفتاح التسمية النهائية بلا قصّ safeName: قصّ 64 حرفًا أخفى مميّز (#id)
+// نفسه فظلّت التسميات «مكررة» وتضخمت بإلحاق متكرر (فحص 22:26).
+const labelKeyOf = (label) => normalizeNameKey(label);
 
 // اسمان متطابقان لا يُميَّزان في شاشة التسجيل (مراجعة 16:26 منفذة):
 // مميّز ثابت بالمعرّف عند التكرار فقط، في النص والأزرار معًا.
@@ -495,15 +509,26 @@ export const displayLabels = (items) => {
   const labels = items.map((it) => ({ id: it.id, label: safeName(it.name) }));
   for (let round = 0; round < 4; round += 1) {
     const counts = new Map();
-    for (const l of labels) counts.set(nameKeyOf(l.label), (counts.get(nameKeyOf(l.label)) ?? 0) + 1);
+    for (const l of labels) counts.set(labelKeyOf(l.label), (counts.get(labelKeyOf(l.label)) ?? 0) + 1);
     let changed = false;
     for (const l of labels) {
       const forged = l.label.match(/\(#(\d+)\)$/);
-      if (counts.get(nameKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
+      if (counts.get(labelKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
         if (!l.label.endsWith(`(#${l.id})`)) { l.label = `${l.label} (#${l.id})`; changed = true; }
       }
     }
     if (!changed) break;
+  }
+  // سقف 4 جولات اختُرق بسلسلة أسماء مصنوعة كلٌّ منها مفتاحه يساوي تسمية
+  // سابقه بعد جولة تمييز، فخرجت تسميتان متطابقتان بصريًا (مراجعة 22:26
+  // منفذة بـ6 أسماء): بعد الجولات، أي تكرار باقٍ يُلحق بمعرّفه قسرًا حتى
+  // التفرّد — على المكررين فقط، وبحد بعدد العناصر.
+  for (let extra = 0; extra <= labels.length + 4; extra += 1) {
+    const counts = new Map();
+    for (const l of labels) counts.set(labelKeyOf(l.label), (counts.get(labelKeyOf(l.label)) ?? 0) + 1);
+    const dup = labels.filter((l) => counts.get(labelKeyOf(l.label)) > 1);
+    if (!dup.length) break;
+    for (const l of dup) l.label = `${l.label} (#${l.id})`;
   }
   return new Map(labels.map((l) => [String(l.id), l.label]));
 };
@@ -594,9 +619,11 @@ async function boardText(env, user) {
   const recordedDates = Object.keys(records).filter((d) => d >= INITIATIVE_START && d <= today).sort(); // سجل قبل البداية كان يضخّم سلسلة البوت فوق الأساس (مراجعة 06:26)
   const rangeStart =
     // تاريخ إعداد فاسد (1026) ضخّم السلسلة لـ365 ألفًا (تدريب 01:56):
-    // نفس عقد تواريخ التسجيل عند القراءة، والفاسد يسقط لأول سجل.
+    // نفس عقد تواريخ التسجيل عند القراءة. والفاسد/الغائب كان يسقط هنا
+    // لأول سجل بينما الموقع يسقط للبداية الثابتة، فبوت 18 وموقع 1 مؤقتة
+    // لنفس البيانات (مراجعة 22:26 منفذة): احتياطي واحد للسطحين.
     isValidDateString(startDate) && startDate >= INITIATIVE_START && startDate <= today
-      ? startDate : recordedDates[0];
+      ? startDate : (recordedDates.length ? INITIATIVE_START : undefined);
   const dates = [];
   if (rangeStart) {
     const cursor = new Date(`${rangeStart}T00:00:00Z`);
@@ -738,7 +765,7 @@ async function claimSettingGen(env, key, expected) {
     ).bind('1', key, '0').run();
     if (!saved || saved.success === false) return null;
   }
-  return !saved.meta || saved.meta.changes === 1;
+  return saved.meta?.changes === 1; // غياب meta كان حجز جيل ناجحًا بلا دليل فدهس زر قديم قرارًا أحدث (مراجعة 22:56)
 }
 async function bumpSettingGen(env, key) {
   const current = await settingGen(env, key);
@@ -774,9 +801,13 @@ async function usersScreen(env, page = 0, focusId = null) {
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
   const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: u.display_name || u.telegram_id })));
   const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? safeName(role);
+  const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
+    ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
-      `• ${userLabels.get(String(u.telegram_id))} — ${roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${u.telegram_id}`,
+      // مالك قاعدة قديم ظهر «مالك» بلا أي إشارة أنه يُعامل admin وبلا
+      // مسار إلغاء (تدريب 22:26 منفذ): التسمية تسمّي حالته الفعلية.
+      `• ${userLabels.get(String(u.telegram_id))} — ${String(u.role ?? '').trim().toLowerCase() === 'owner' && Number(u.telegram_id) !== envOwnerId ? 'مالك قديم ⚠️ (يُعامل admin)' : roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
     rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
   }
@@ -812,12 +843,15 @@ async function userDetailScreen(env, telegramId) {
   // تحمي إعادة التسليم لا قِدَم القصد، والجيل يتبدل مع كل كتابة إدارية.
   const gen = await userGen(env, telegramId);
 
+  const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
+    ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
+  const staleOwner = u.role === 'owner' && Number(u.telegram_id) !== envOwnerId;
   const text = [
     `👤 ${safeName(u.display_name)}`,
     `الرقم: ${u.telegram_id}`,
-    `الدور: ${ROLE_AR[u.role] ?? safeName(u.role)}`,
+    `الدور: ${staleOwner ? 'مالك قديم ⚠️ — يُعامل admin لحد ما تخفّضه من الزرار تحت' : (ROLE_AR[u.role] ?? safeName(u.role))}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
-    `يقدر يسجّل: ${canEdit(u) ? 'أيوه' : 'لأ'}${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
+    `يقدر يسجّل: ${canEdit(staleOwner ? { ...u, role: 'admin' } : u) ? 'أيوه' : 'لأ'} // دور خام owner قال «أيوه» وcan_edit=0 فعليًا لا (مراجعة 22:56)${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
     `الحالة: ${u.active ? 'نشط' : 'معطّل'}`,
   ].join('\n');
 
@@ -837,7 +871,15 @@ async function userDetailScreen(env, telegramId) {
   }
   // صف owner كان يتعطّل ويُحذف من الأزرار رغم حمايته في باقي الأسطح
   // (تدريب 17:26 منفذ): لا أزرار كتابة للمالك أصلًا.
-  if (u.role === 'owner') { rows.push([btn('⬅️ المستخدمين', 'users')]); return { text, replyMarkup: inline(rows) }; }
+  if (u.role === 'owner' && !staleOwner) { rows.push([btn('⬅️ المستخدمين', 'users')]); return { text, replyMarkup: inline(rows) }; }
+  if (staleOwner) {
+    // نقل الملكية في env أبقى للقديم التسجيل ورابط توكن المشرف وبلا أي
+    // مسار إلغاء داخل البوت (تدريب 22:26 منفذ): تخفيض صريح بجيل، وبعده
+    // تشتغل أزرار admin العادية (تعطيل/حذف/أعلام).
+    rows.push([btn('⬇️ تخفيض المالك القديم لـ admin', `ustale:${u.telegram_id}:${gen}`)]);
+    rows.push([btn('⬅️ المستخدمين', 'users')]);
+    return { text, replyMarkup: inline(rows) };
+  }
   const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}:${u.can_view ? '0' : '1'}:${gen}`)];
   // زر تسجيل لمشاهد كان يقلب علمًا كامنًا ويعرض صلاحية وهمية (تدريب 19:54)
   if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}:${u.can_edit ? '0' : '1'}:${gen}`));
@@ -991,7 +1033,11 @@ async function parseAddUser(env, text) {
   // ملزوق بلا فاصل (أحمدadmin/مشرفأحمد) كان يُبتلع viewer (مراجعة 21:56):
   // توضيح ولا كتابة، وفرانكو برقم واحد (3laa) يفضل مقبولًا.
   if (/^\p{Nd}{4,}\p{L}/u.test(firstTok)) return 'grouped-id';
-  if (match[2].trim().split(/\s+/).some((w) => /^(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)\p{L}|\p{L}(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/iu.test(w)
+  // دور ملزوق بـZWNJ/ZWJ (أحمد\u200Cadmin) أفلت من كشف الملزوق فمُنح
+  // viewer وتلوّث الاسم (تدريب 22:26 منفذ): الكشف على هيكل بلا محارف
+  // تركيب، لا على النص الخام.
+  if (match[2].trim().split(/\s+/).map((w) => w.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, ''))
+    .some((w) => /^(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)\p{L}|\p{L}(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/iu.test(w)
     && !/^(?:admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(w))) return 'role-ambiguous';
   const telegramId = Number(match[1]);
   // رقم البوت نفسه (بادئة BOT_TOKEN) لو اتضاف بالغلط يدخل التذكيرات
@@ -1120,8 +1166,15 @@ async function claimUpdate(env, updateId) {
   ).bind(updateId).run();
   // غياب meta.changes كان يفشل مفتوحًا فيتنفذ الأمر وربما مرتين عند
   // إعادة التسليم (مراجعة 04:56): الحجز لا يُصدَّق إلا بـchanges=1.
-  if (claim.success === false || claim.meta?.changes !== 1) return false; // success:false مع changes=1 متناقض لا يُصدَّق (مراجعة 14:56)
-  return true;
+  // غياب meta أو changes شاذة فشل حجز صريح لا «مكرر» ولا تنفيذ (22:26)
+  if (claim.success === false || !claim.meta || ![0, 1].includes(claim.meta.changes)) return false;
+  if (claim.meta?.changes === 1) return true;
+  // مكرر متزامن رد «اتنفذ قبل كده ✅» على تنفيذ لسه جارٍ وسيفشل بلا أي
+  // كتابة (تدريب 22:26 منفذ): «جارٍ» غير «تم»، وعمود done هو الفاصل.
+  const row = await env.DB.prepare(
+    'SELECT done FROM processed_updates WHERE update_id = ?',
+  ).bind(updateId).first().catch(() => null);
+  return row?.done === 1 ? 'done' : 'in-progress';
 }
 
 async function releaseUpdateClaim(env, updateId) {
@@ -1156,7 +1209,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // أحدث (مراجعة 10:56): الملتزم يُختم كالمتمم، وفشل الختم نفسه يُعلن.
   // إعادة تسليم متزامنة كانت تختم حجزًا لسه جارٍ كأنه تم، فلو مات
   // المنفذ الأول ضاع الأمر نهائيًا (مراجعة 11:26 منفذة): المكرر لا يختم.
-  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && Number.isInteger(update?.update_id)) {
+  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && result?.reason !== 'duplicate-in-progress' && Number.isInteger(update?.update_id)) {
     // فشل الختم كان يُبتلع فيُعاد تنفيذ أمر متمم بعد الاسترداد (مراجعة
     // 13:26 منفذة): محاولة ثانية وعلم صريح في النتيجة عند الفشل النهائي.
     let stamped = false;
@@ -1211,8 +1264,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
           return { handled: true, reason: 'edited-claim-error' };
         }
-        if (!editedClaimed) {
-          return { handled: true, reason: 'duplicate-update' };
+        if (editedClaimed !== true) {
+          return { handled: true, reason: editedClaimed === false ? 'edited-claim-error'
+            : editedClaimed === 'in-progress' ? 'duplicate-in-progress' : 'duplicate-update' };
         }
         const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
           .then(() => true).catch(() => false);
@@ -1274,11 +1328,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         Number.isInteger(message.message_thread_id) ? message.message_thread_id : undefined).catch(() => {});
       return { handled: false, reason: 'claim-error' };
     }
-    if (!claimed) {
+    if (claimed !== true) {
       if (callback) {
-        await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
+        await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id,
+          text: claimed === false ? 'حصل خطأ، جرّب تاني.'
+            : claimed === 'in-progress' ? 'الطلب ده لسه بيتنفذ — استنى لحظة وافتح القائمة للتأكد.' : 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
       }
-      return { handled: true, reason: 'duplicate-update' };
+      return { handled: claimed === false ? false : true,
+        reason: claimed === false ? 'claim-failed'
+          : claimed === 'in-progress' ? 'duplicate-in-progress' : 'duplicate-update' };
     }
     claimedUpdateId = update.update_id;
   }
@@ -1540,7 +1598,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         if (!allAnswered) return { handled: true, reason: 'rate-limited' };
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
-      } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'vis'].includes(action)) {
+      } else if (['users', 'user', 'urole', 'uview', 'uedit', 'uactive', 'udel', 'udel2', 'ustale', 'vis'].includes(action)) {
         if (!isOwner(user)) {
           await answerCallback('دي صلاحية المالك بس.');
           return { handled: true, reason: 'owner-only' };
@@ -1601,6 +1659,35 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'bad-request' };
           }
           const targetId = Number(args[0]);
+          if (action === 'ustale') {
+            // تخفيض مالك قديم: بجيل الشاشة، وبشرط ألا يكون مالك env نفسه
+            // في SQL نفسه فلا زر قديم يخفّض المالك الحقيقي (تدريب 22:26).
+            if (args.length !== 2 || !/^\d+$/.test(args[1] ?? '')) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'bad-target' };
+            }
+            const staleClaim = await claimSettingGen(env, `ugen:${targetId}`, Number(args[1]));
+            if (staleClaim !== true) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, staleClaim === null
+                ? `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen0.text}`
+                : `⚠️ المستخدم اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: staleClaim === null ? 'write-failed' : 'stale-user-button' };
+            }
+            const envOwnerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
+            const envOwnerId = /^[1-9]\d{0,14}$/.test(envOwnerRaw) ? Number(envOwnerRaw) : -1;
+            const demote = await env.DB.prepare(
+              `UPDATE telegram_users SET role = 'admin' WHERE telegram_id = ? AND telegram_id != ? AND lower(trim(role, ${SQL_WS})) = 'owner'`,
+            ).bind(targetId, envOwnerId).run();
+            const screen = await userDetailScreen(env, targetId);
+            if (!demote || demote.success === false || demote.meta?.changes !== 1) {
+              await reply(env, ctx, `⚠️ التخفيض ما اتكتبش فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+              return { handled: true, reason: 'write-failed' };
+            }
+            await reply(env, ctx, `اتخفّض لـ admin ✅ — دلوقتي تقدر تعطّله أو تحذفه من شاشته.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+            return { handled: true, action };
+          }
           // قيمة مستهدفة صريحة لكل أزرار القلب لا vis وحدها: إعادة
           // تسليم uactive كانت تعيد تفعيل المعطَّل صامتًا (تدريب 01:56).
           // زر قديم بلا قيمة يترفض وتتعرض الشاشة الحالية.

@@ -134,7 +134,7 @@ export async function reminderRecipients(env) {
   const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const results = assertD1Read(await env.DB.prepare(
-    `SELECT telegram_id, role, can_edit FROM telegram_users
+    `SELECT telegram_id, role, can_edit, can_view FROM telegram_users
       WHERE active = 1 AND (lower(trim(role, ${SQL_WS})) = 'owner' OR (lower(trim(role, ${SQL_WS})) = 'admin' AND can_edit = 1 AND can_view = 1))`,
   ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
@@ -143,7 +143,10 @@ export async function reminderRecipients(env) {
     // مالك قاعدة قديم بعد نقل env لا يبقى مستلمًا بصلاحية مالك
     // (تدريب 19:56): يدخل فقط لو admin فعليًا بـcan_edit.
     const staleOwner = String(row.role ?? '').trim().toLowerCase() === 'owner' && id !== ownerId; // env فاسدة/غائبة لا تُحيي مالك قاعدة في التذكير (تدريب 21:56)
-    if (id > 0 && id !== botId && !staleOwner) ids.add(id);
+    // مالك قديم يسجّل كـadmin في البوت لكنه مستبعد من التذكير كليًا
+    // فسطحا صلاحية متناقضان (مراجعة 22:26 منفذة): التخفيض كامل — يدخل
+    // التذكير كـadmin بأعلامه، لا بصلاحية مالك.
+    if (id > 0 && id !== botId && (!staleOwner || (row.can_edit === 1 && row.can_view === 1))) ids.add(id);
   }
   return [...ids];
 }
@@ -179,6 +182,31 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
 
   const slot = dueReminderSlot({ date, hour, complete, sentSlots });
   const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
+  // فوات مساء أمس كان يُفحص قبل 9 صباحًا بس، فأول تشغيلة 11:00 أرسلت
+  // الصباحي أخضر بلا إشارة واكتمال اليوم محاه (مراجعة 22:26 منفذة):
+  // العلم يُحسب أي ساعة ويُرفق بكل نتيجة، وscheduled يرمي به.
+  let missedEveningFlag = false;
+  {
+    const y = new Date(`${date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
+    const yesterday = y.toISOString().slice(0, 10);
+    if (yesterday >= INITIATIVE_START
+      && !dayCompleteness(participants, records[yesterday]).complete) {
+      const yRows = assertD1Read(await env.DB.prepare(
+        'SELECT slot FROM reminder_log WHERE date = ?',
+      ).bind(yesterday).all(), 'reminder-log-yesterday');
+      missedEveningFlag = !yRows.some((r) => r.slot === 'evening');
+      if (missedEveningFlag) {
+        // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد
+        // (مراجعة 22:56 منفذة): حجز إقرار ذرّي مرة واحدة لكل أمس،
+        // وغياب meta فشل مغلق يبقي البلاغ ظاهرًا.
+        const ack = await env.DB.prepare(
+          'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
+        ).bind(`missed_evening_reported:${yesterday}`, date).run();
+        if (ack?.meta && ack.meta.changes === 0) missedEveningFlag = false;
+      }
+    }
+  }
+  const missedEveningPart = missedEveningFlag ? { missedEvening: true } : {};
   if (!slot) {
     // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر
     // (تدريب 09:56 منفذ): أول ساعة بعد النافذة بلاغ أحمر مرة واحدة.
@@ -190,24 +218,14 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     // 17:26 منفذة): التصنيف لآخر اليوم لا لبداية المساء.
     const missedMorning = !complete && hour > REMINDER_WINDOWS.morning.endHour
       && !sentSlots.includes('morning');
-    let missedEvening = false;
-    if (hour < REMINDER_WINDOWS.morning.startHour) {
-      const y = new Date(`${date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
-      const yesterday = y.toISOString().slice(0, 10);
-      if (yesterday >= INITIATIVE_START
-        && !dayCompleteness(participants, records[yesterday]).complete) {
-        const yRows = assertD1Read(await env.DB.prepare(
-          'SELECT slot FROM reminder_log WHERE date = ?',
-        ).bind(yesterday).all(), 'reminder-log-yesterday');
-        missedEvening = !yRows.some((r) => r.slot === 'evening');
-      }
-    }
+    const missedEvening = missedEveningFlag;
     return {
       sent: false,
       date,
       hour,
       reason: complete && !missedEvening ? 'complete'
         : missedMorning ? 'missed-morning' : missedEvening ? 'missed-evening' : 'not-due',
+      ...missedEveningPart,
       times: reminderTimesForDate(date),
     };
   }
@@ -224,7 +242,7 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // التذكيرات لسنين (مراجعة 18:26).
   if (Number.isFinite(retryUntil) && retryUntil > now.getTime()
     && retryUntil <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
-    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil };
+    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil, ...missedEveningPart };
   }
   // قيمة فوق السقف تُتجاهل لكنها بقيت في settings فدخلت النطاق بعد
   // يوم وحجبت خانة كأنها حظر حقيقي (مراجعة 20:56 منفذة بتشغيلتين):
@@ -245,10 +263,10 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // بلا إشارة (مراجعة 18:26): خسارة السباق changes=0 وحدها already،
   // وsuccess:false/غياب meta فشل صريح يدخل رمي scheduled.
   if (!claim || claim.success === false || !claim.meta) {
-    return { sent: false, date, hour, slot, reason: 'claim-failed' };
+    return { sent: false, date, hour, slot, reason: 'claim-failed', ...missedEveningPart };
   }
   if (!claim.meta.changes) {
-    return { sent: false, date, hour, slot, reason: 'already-sent' };
+    return { sent: false, date, hour, slot, reason: 'already-sent', ...missedEveningPart };
   }
 
   // فك الحجز نفسه قد يرمي فيجمّد الخانة ويخفي سبب الفشل الأصلي
@@ -277,11 +295,11 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // الحجز بهدوء (مراجعة 06:56 منفذة): لا هدف أصلًا تصنيف مستقل أحمر.
   if (!fresh.participants.length) {
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed };
+    return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...missedEveningPart };
   }
   if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'complete', releaseFailed };
+    return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...missedEveningPart };
   }
 
   let delivered = 0;
@@ -306,11 +324,11 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   }
   if (!fresh.participants.length) {
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}) };
+    return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
   if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}) };
+    return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
   // النص من القراءة الطازجة لا لقطة ما قبل الحجز: تسجيل جزئي أثناء
   // التشغيلة كان يخلي التذكير يطالب بشخص اتسجل فعلًا (تدريب ومراجعة
@@ -348,11 +366,11 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     // نتيجة غامضة (200 بجسم فاسد) قد تكون وصلت: فك الحجز كرّر التذكير
     // في نفس الخانة (تدريب 19:56 منفذ) فالحجز يبقى والسبب معلن.
     if (failures.some((f) => f.ambiguous)) {
-      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false };
+      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false, ...missedEveningPart };
     }
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(retryAfter !== null ? { retryAfter } : {}) };
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
   }
   // مشرف حظر البوت/لم يبدأه كان يفقد التذكير صامتًا كل يوم والمالك لا
   // يعرف (تدريب 19:56 منفذ): إشعار مرة في الخانة باسم المعرّف والعلاج.
@@ -371,5 +389,5 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     }
   }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...(retryAfter !== null ? { retryAfter } : {}) };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
 }

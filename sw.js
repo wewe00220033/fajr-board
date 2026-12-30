@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v69';
+const CACHE = 'fajr-board-v71';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=69',
-  'app.js?v=69',
+  'styles.css?v=71',
+  'app.js?v=71',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -93,7 +93,12 @@ self.addEventListener('install', (event) => {
         await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a, generation))), 15000, null).then((r) => { if (r === null) { precacheGeneration += 1; throw new Error('precache timeout'); } });
         // أصل اختياري معلّق كان يمنع skipWaiting فلا تتفعل النسخة
         // الجديدة رغم نجاح الحرجة (مراجعة 14:56): مهلة لكل اختياري.
-        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a, precacheGeneration), 5000, undefined)));
+        // مهلة الاختياري سباق وعد بلا قلب جيل، فجلب بطيء كتب في الكاش
+        // بعد حسم التثبيت وskipWaiting (مراجعة 22:26 منفذة في vm): جيل
+        // خاص بالاختيارية يُقلب بعد حسمها فلا كتابة متأخرة تبدأ بعده.
+        const optionalGeneration = precacheGeneration;
+        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a, optionalGeneration), 5000, undefined)));
+        precacheGeneration += 1;
       })
       .then(() => Promise.resolve(self.skipWaiting()).catch(() => {})) // رفض skipWaiting لا يفشل كاشًا سليمًا (مراجعة 15:26)
   );
@@ -207,7 +212,12 @@ self.addEventListener('fetch', (event) => {
       // فرع cache-first قدّم المخزّن بلا فحص نوع عكس الفرع الرئيسي
       // (مراجعة 20:56): المخالف miss والشبكة تحدّث الكاش.
       const cached = rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
-      const network = fetch(request)
+      // فرع cache-first بلا مهلة تعليق: شبكة معلّقة وبلا كاش حبست
+      // الأيقونة/manifest بلا سقف (مراجعة 22:26 منفذة في vm): سقف مطلق
+      // 12 ثانية كفرع اللوحة، وبعده الكاش أو فشل صريح.
+      const hangGuard = new AbortController();
+      const hangTimer = setTimeout(() => hangGuard.abort(), 12000);
+      const network = fetch(request, { signal: hangGuard.signal })
         .then((response) => {
           if (response.ok && typeMatches(request, response)) {
             const copy = response.clone();
@@ -215,7 +225,8 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => cached)
+        .finally(() => clearTimeout(hangTimer));
       return cached || network;
     })
   );

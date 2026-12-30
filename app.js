@@ -225,6 +225,16 @@ function normalizeBoard(data) {
     }
     if (!changed) break;
   }
+  // سقف 4 جولات اختُرق بسلسلة أسماء مصنوعة فخرجت تسميتان متطابقتان
+  // بصريًا في الواجهة كالبوت (مراجعة 22:26 منفذة): إلحاق قسري بالمعرّف
+  // للمكررين الباقين حتى التفرّد، بحد بعدد المشاركين.
+  for (let extra = 0; extra <= participants.length + 4; extra += 1) {
+    const counts = new Map();
+    for (const p of participants) counts.set(nameKey(p.name), (counts.get(nameKey(p.name)) ?? 0) + 1);
+    const dup = participants.filter((p) => counts.get(nameKey(p.name)) > 1);
+    if (!dup.length) break;
+    for (const p of dup) p.name = `${p.name} (#${p.id})`;
+  }
 
   const records = {};
   if (data.records && typeof data.records === 'object') {
@@ -757,9 +767,12 @@ function renderRecord() {
 }
 
 function tableRange() {
-  // الجدول يبدأ من أول يوم مسجل فعلًا، مفيش صفوف فاضية قبل بداية السجل
+  // «أيام قبل النهاردة» و«عرض الكل» كانا تحكّمين ميتين لا يغيّران المدى
+  // (تدريب 22:56 منفذ بست تركيبات بنفس الناتج): الفترة تحكم البداية
+  // ولا صفوف قبل أول يوم مسجل، و«الكل» من أول يوم.
   const ks = knownStart();
-  const start = ks || state.today;
+  const windowStart = addDays(state.today, -(Number.isFinite(state.period.before) ? state.period.before : 14));
+  const start = ks ? (state.showAll || ks > windowStart ? ks : windowStart) : state.today;
   const defEnd = addDays(state.today, state.period.after);
   const dates = recordDates();
   const rawEnd = dates.length && dates[dates.length - 1] > defEnd ? dates[dates.length - 1] : defEnd;
@@ -794,7 +807,7 @@ function renderTable() {
       ? ' — كل السجل المعروف.'
       : end > addDays(state.today, state.period.after)
         ? ' — النهاية ممتدة لآخر سجل مستقبلي موجود، أبعد من النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + '.'
-        : ' — من أول يوم في السجل لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
+        : ' — النهاردة - ' + state.period.before + ' لحد النهاردة + ' + state.period.after + ' ' + dayUnit(state.period.after) + ' جاية.') +
     (state.settings.showRecordCard ? ' دوس على تاريخ أي صف عشان تختاره فوق.' : '') + truncated;
 
   const head = $('boardHead');
@@ -1039,6 +1052,10 @@ function wireEvents() {
   });
 
   $('nextMissingBtn').addEventListener('click', () => {
+    if (!state.participants.length) {
+      showMessage('اللوحة فارغة أصلًا — مفيش مشاركين، فالاكتمال مش محسوب.', 'error');
+      return;
+    }
     const next = findNextMissingAfter(state.selected);
     if (next) {
       selectDate(next, true);
@@ -1053,6 +1070,12 @@ function wireEvents() {
   });
 
   $('oldestMissingBtn').addEventListener('click', () => {
+    // لوحة فارغة بعد رفض أول رد أعلنت «السجل مكتمل ✓» (مراجعة 22:26
+    // منفذة): صفر مشاركين اكتمال فراغي لا نجاح، في كل زر تنقّل.
+    if (!state.participants.length) {
+      showMessage('اللوحة فارغة أصلًا — مفيش مشاركين، فالاكتمال مش محسوب.', 'error');
+      return;
+    }
     const oldest = findOldestMissing();
     if (oldest) {
       selectDate(oldest, true);

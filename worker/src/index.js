@@ -318,7 +318,7 @@ export default {
           console.log('reminders:', JSON.stringify(result));
           // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
           // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
-          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.reason === 'missed-evening' || result.reason === 'claim-failed' || result.reason === 'rate-limited' || result.reason === 'ambiguous-delivery' || result.failures?.length || result.releaseFailed || result.missedMorning) {
+          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.reason === 'missed-evening' || result.reason === 'claim-failed' || result.reason === 'rate-limited' || result.reason === 'ambiguous-delivery' || result.failures?.length || result.releaseFailed || result.missedMorning || result.missedEvening) {
             throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
           }
         })
