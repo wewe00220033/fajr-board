@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 313, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 315, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -2301,7 +2301,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 625, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 627, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2645,8 +2645,10 @@ test('حارس الخطة: جرد مغلق لعبارات schema وحد قصّ �
     'INDEX:idx_records_date', 'TABLE:participants', 'TABLE:processed_updates',
     'TABLE:records', 'TABLE:reminder_log', 'TABLE:settings', 'TABLE:telegram_users',
   ], 'كائن schema غير مجرود دخل صامتًا');
-  const seeds = [...schema.matchAll(/INSERT OR IGNORE INTO\s+(\w+)/gi)].map((m) => m[1]).sort();
+  const seeds = [...schema.matchAll(/INSERT(?: OR IGNORE)? INTO\s+(\w+)/gi)].map((m) => m[1]).sort();
   assert.deepEqual(seeds, ['participants', 'settings']);
+  // بذرة participants عند فراغ الجدول فقط فلا تُحيي محذوفًا (تدريب 19:26)
+  assert.match(schema, /INSERT INTO participants[\s\S]*?WHERE NOT EXISTS \(SELECT 1 FROM participants\)/);
   assert.ok(!/\b(ALTER|DROP|DELETE|UPDATE)\b/i.test(schema), 'عبارة تعديل/حذف في schema');
   // طفرة 13:56: رفع حد قصّ الجدول 2000 لعشرة أضعاف عدّى أخضر
   assert.match(appJs, /totalDays > 2000/);
@@ -2665,7 +2667,7 @@ test('حارس الخطة: جرد عبارات schema مغلق واسترداد 
   const schema = read('worker/schema.sql').replace(/--.*$/gm, '');
   const statements = schema.split(';').map((s) => s.trim()).filter(Boolean);
   for (const stmt of statements) {
-    assert.match(stmt, /^(PRAGMA foreign_keys = ON|CREATE (TABLE|INDEX) IF NOT EXISTS \w+|INSERT OR IGNORE INTO (participants|settings)\b)/,
+    assert.match(stmt, /^(PRAGMA foreign_keys = ON|CREATE (TABLE|INDEX) IF NOT EXISTS \w+|INSERT OR IGNORE INTO settings\b|INSERT INTO participants[\s\S]*WHERE NOT EXISTS \(SELECT 1 FROM participants\)$)/,
       `عبارة schema خارج الجرد المغلق: ${stmt.slice(0, 60)}`);
   }
   // مراجعة 14:26: مقارنة الاسترداد ضد التفاؤلي بعد رفض لوحة أقدم صنعت

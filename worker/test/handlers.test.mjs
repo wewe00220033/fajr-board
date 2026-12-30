@@ -706,7 +706,7 @@ test('حارس الخطة: تبديل إظهار المالك يكتب عكس ا
   for (const [stored, expected] of [['1', '0'], ['0', '1']]) {
     const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: stored }] });
     await handleUpdate(
-      { callback_query: { id: 'cb-vis', from: { id: 999 }, data: `vis:showStreaks:${expected}`,
+      { callback_query: { id: 'cb-vis', from: { id: 999 }, data: `vis:showStreaks:${expected}:0`,
         message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
     const write = fake.writes.find((w) => w.sql.startsWith('INSERT INTO settings'));
@@ -1329,8 +1329,8 @@ test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis م�
   const pairs = edit.body.reply_markup.inline_keyboard.flat()
     .map((b) => [b.text.split(':')[0], b.callback_data]);
   assert.deepEqual(pairs.slice(0, 3),
-    [['السلاسل', 'vis:showStreaks:0'], ['الجدول', 'vis:showTable:0'],
-      ['بطاقة التسجيل', 'vis:showRecordCard:0']],
+    [['السلاسل', 'vis:showStreaks:0:0'], ['الجدول', 'vis:showTable:0:0'],
+      ['بطاقة التسجيل', 'vis:showRecordCard:0:0']],
     'تسمية زر إظهار/إخفاء مش مربوطة بمفتاحها');
 });
 
@@ -1752,7 +1752,7 @@ test('حارس الخطة: تعديل رسالة يرد صراحة وتكرار 
   assert.equal(edited.reason, 'edited-message');
   assert.ok(sent.some((m) => /ما بيتنفذش/.test(m.text ?? '')), 'تعديل الرسالة بلا رد صريح');
   assert.equal(fake.writes.length, 0, 'تعديل الرسالة نفّذ كتابة');
-  const dup = { update_id: 2002, callback_query: { id: 'cb1', from: { id: 999 }, data: 'vis:showTable:0', message: { message_id: 7, chat: { id: 999, type: 'private' } } } };
+  const dup = { update_id: 2002, callback_query: { id: 'cb1', from: { id: 999 }, data: 'vis:showTable:0:0', message: { message_id: 7, chat: { id: 999, type: 'private' } } } };
   await handleUpdate(dup, envBot, fetchFn);
   await handleUpdate(dup, envBot, fetchFn);
   const visWrites = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO settings'));
@@ -2642,7 +2642,7 @@ test('حارس الخطة: أمر caption وزر vis قديم وفشل كتاب�
   } };
   sent.length = 0;
   await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 },
-    data: 'vis:showTable:0', message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    data: 'vis:showTable:0:0', message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
     { ...envBot, DB: failDb }, fetchFn);
   assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتكتبش')),
     'فشل كتابة vis ما ظهرش كخطأ');
@@ -2946,14 +2946,14 @@ test('حارس الخطة: كتابة success:false لا تعلّم أثرًا �
   } };
   const fetchFn = async () => { throw new Error('telegram down'); };
   const res = await handleUpdate(
-    { update_id: 8200, callback_query: { id: 'cb-sf', from: { id: 999 }, data: 'vis:showTable:0',
+    { update_id: 8200, callback_query: { id: 'cb-sf', from: { id: 999 }, data: 'vis:showTable:0:0',
       message: { message_id: 9, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: db }, fetchFn);
   assert.equal(res.handled, false, 'فشل الكتابة والإرسال اتعلن نجاحًا');
-  assert.ok(sqls.some((q) => q.startsWith('DELETE FROM processed_updates WHERE update_id')),
-    'حجز تحديث بلا أي أثر ما اتفكش لإعادة المحاولة');
-  assert.ok(!sqls.some((q) => q.includes("UPDATE processed_updates SET seen_at")),
-    'تحديث بلا أثر اتختم «تم»');
+  // حجز جيل vis قبل الكتابة أثر ملتزم فعلًا (19:26): إعادة تسليم نفس
+  // الزر سترفض كقديمة، فالختم صحيح ولا فك حجز يعيد المحاولة عبثًا.
+  assert.ok(!sqls.some((q) => q === 'DELETE FROM processed_updates WHERE update_id = ?'),
+    'حجز تحديث بأثر جيل ملتزم اتفك لإعادة محاولة مستحيلة');
 });
 
 
@@ -3714,7 +3714,13 @@ test('حارس الخطة: زر ترقية قديم بعد حذف وإعادة �
       return null;
     },
     async run() {
-      if (sql.includes('INSERT INTO settings')) settings.set(this.args[0], this.args[1]);
+      if (sql.includes('INSERT OR IGNORE INTO settings')) {
+        if (settings.has(this.args[0])) return { success: true, meta: { changes: 0 } };
+        settings.set(this.args[0], this.args[1]);
+      } else if (sql.includes('UPDATE settings SET value')) {
+        if (settings.get(this.args[1]) !== this.args[2]) return { success: true, meta: { changes: 0 } };
+        settings.set(this.args[1], this.args[0]);
+      } else if (sql.includes('INSERT INTO settings')) settings.set(this.args[0], this.args[1]);
       else if (sql.includes('INSERT INTO telegram_users')) {
         const [id, name, role, canEdit] = this.args;
         const prev = users.get(id);
@@ -3847,4 +3853,89 @@ test('حارس الخطة: محادثة خاصة غريبة وupdate_id مشوّ
   assert.deepEqual(
     missingNames([{ id: 1, name: 'أحمد' }, { id: 3, name: 'أحمد (#1)' }], { 1: 'present' }),
     ['أحمد (#1) (#3)'], 'تسمية مزوّرة عدّت بلا مميّز حقيقي');
+});
+
+test('حارس الخطة: جيل vis وأزرار المستخدم يُحجز ذرّيًا والفاسد لا يُصفَّر (19:26)', async () => {
+  // مراجعة وتدريب 19:26 منفذان: vis بلا جيل دهس قرارًا أحدث بعد دورة
+  // كاملة، وضغطتا إدارة متزامنتان بنفس الجيل نفّذتا معًا، وbump لجيل
+  // فاسد صفّره إلى 1 فأحيا أقدم زر.
+  const { handleUpdate } = await import('../src/bot.js');
+  const settings = new Map([['showTable', '1'], ['ugen:55555', 'corrupt']]);
+  const user = { telegram_id: 55555, display_name: 'أحمد', role: 'viewer', can_view: 1, can_edit: 0, active: 1 };
+  const DB = { prepare: (sql) => { let args = []; return {
+    bind(...a) { args = a; return this; },
+    async first() {
+      if (sql.includes('FROM settings WHERE key')) return settings.has(args[0]) ? { value: settings.get(args[0]) } : null;
+      if (sql.includes('FROM telegram_users')) return { ...user };
+      return null;
+    },
+    async all() { return { results: [...settings].map(([key, value]) => ({ key, value })) }; },
+    async run() {
+      if (sql.startsWith('INSERT OR IGNORE INTO settings')) {
+        if (settings.has(args[0])) return { success: true, meta: { changes: 0 } };
+        settings.set(args[0], args[1]); return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.startsWith('UPDATE settings SET value')) {
+        if (settings.get(args[1]) !== args[2]) return { success: true, meta: { changes: 0 } };
+        settings.set(args[1], args[0]); return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.startsWith('INSERT INTO settings')) { settings.set(args[0], args[1]); return { success: true, meta: { changes: 1 } }; }
+      if (sql.startsWith('UPDATE telegram_users SET role')) { user.role = args[0]; user.can_edit = args[1]; }
+      if (sql.startsWith('UPDATE telegram_users SET active')) { user.active = args[0]; }
+      return { success: true, meta: { changes: 1 } };
+    },
+  }; } };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  // دورة vis كاملة ثم زر قديم بنفس القيمة المستهدفة: الجيل يرفضه
+  assert.equal((await press('vis:showTable:0:0')).handled, true);
+  assert.equal(settings.get('showTable'), '0');
+  assert.equal((await press('vis:showTable:1:1')).handled, true);
+  assert.equal((await press('vis:showTable:0:0')).reason, 'stale-vis-button');
+  assert.equal(settings.get('showTable'), '1', 'زر vis قديم دهس قرار الإظهار الأحدث');
+  // جيل مستخدم فاسد: adduser لا يصفّره وزر قديم يبقى مرفوضًا
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 55555 أحمد admin' } }, envBot, fetchFn);
+  assert.equal(settings.get('ugen:55555'), 'corrupt', 'bump صفّر جيلًا فاسدًا إلى 1');
+  assert.equal((await press('urole:55555:viewer:1')).reason, 'stale-user-button');
+  // ضغطتان متزامنتان بنفس الجيل السليم: واحدة بس تنفّذ
+  settings.set('ugen:55555', '5'); user.role = 'viewer'; user.active = 1;
+  const both = await Promise.all([press('urole:55555:admin:5'), press('uactive:55555:0:5')]);
+  assert.equal(both.filter((r) => r.reason === 'stale-user-button').length, 1,
+    'ضغطتان بنفس الجيل نفّذتا معًا رغم الحجز الذري');
+  assert.equal(settings.get('ugen:55555'), '6');
+});
+
+test('حارس الخطة: مهلة 429 مسمومة تُستبدل ومسح بلا حذف لا ينجح وبذرة لا تُحيي (19:26)', async () => {
+  // مراجعة 19:26: قيمة tg_retry_until فوق السقف منعت أي حفظ جديد للأبد،
+  // ومسح changes=0 والسجل باقٍ أُعلن نجاحًا. تدريب 19:26: بذرة schema
+  // أحيت مشاركًا محذوفًا عند إعادة التشغيل.
+  const { recordStatus, tg } = await import('../src/bot.js');
+  const { readFileSync } = await import('node:fs');
+  const writes = [];
+  const DB = { prepare: (sql) => { let args = []; return {
+    bind(...a) { args = a; return this; },
+    async first() {
+      if (sql.includes('FROM participants')) return { id: 1 };
+      if (sql.includes('FROM records')) return { status: 'present' };
+      return null;
+    },
+    async run() { writes.push({ sql, args }); return { success: true, meta: { changes: 0 } }; },
+  }; } };
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: null, updatedBy: 'test' }),
+    false, 'مسح لم يحذف والسجل باقٍ أُعلن نجاحًا');
+  const flood = async () => new Response(JSON.stringify({ ok: false, error_code: 429,
+    description: 'Too Many Requests', parameters: { retry_after: 3600 } }),
+    { status: 429, headers: { 'content-type': 'application/json' } });
+  await assert.rejects(tg({ BOT_TOKEN: 'x', DB }, 'sendMessage', {}, flood));
+  const saved = writes.find((w) => w.sql.includes('tg_retry_until'));
+  assert.match(saved.sql, /OR CAST\(settings\.value AS INTEGER\) > \?/,
+    'حفظ مهلة 429 لا يستبدل قيمة مخزنة فوق السقف');
+  assert.ok(Number(saved.args[1]) > Date.now(), 'حد استبدال الفاسد ليس سقفًا مستقبليًا');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  assert.match(schema, /WHERE NOT EXISTS \(SELECT 1 FROM participants\)/,
+    'بذرة المشاركين تُحيي محذوفًا عند إعادة تشغيل المخطط');
 });

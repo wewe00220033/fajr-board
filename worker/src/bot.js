@@ -198,6 +198,15 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // صفر تغييرات بلا preserveAbsent: تعطيل بين الفحص والكتابة (مراجعة
   // 18:56) — الشرط داخل SQL فالكتابة لم تحدث، والتصنيف «مش موجود/معطّل».
   if (result?.meta && result.meta.changes === 0 && status !== null) return false;
+  // مسح بـchanges=0 والسجل باقٍ (تعطيل بين الفحص والمسح) كان نجاحًا
+  // كاذبًا والسجل يرجع عند إعادة التفعيل (مراجعة 19:26 منفذة): إعادة
+  // قراءة الوجود تميّز «مفيش سجل» الآمن من مسح لم يحدث.
+  if (status === null && result?.meta && result.meta.changes === 0) {
+    const remaining = await env.DB.prepare(
+      'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+    ).bind(date, participantId).first();
+    if (remaining) return false;
+  }
   return true;
 }
 
@@ -258,8 +267,10 @@ export async function tg(env, method, payload, fetchFn = fetch) {
       const capped = Math.min(retryAfter, TG_RETRY_CAP_SECONDS);
       try {
         const saved = await env.DB.prepare(
-          "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER)",
-        ).bind(String(Date.now() + capped * 1000)).run();
+          // قيمة مخزنة فوق السقف فساد كان يمنع أي حفظ مسقوف جديد للأبد
+          // لأن «الأكبر يكسب» يقارن به (مراجعة 19:26): الفاسد يُستبدل.
+          "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER) OR CAST(settings.value AS INTEGER) > ?",
+        ).bind(String(Date.now() + capped * 1000), String(Date.now() + TG_RETRY_CAP_SECONDS * 1000)).run();
         if (saved?.success === false) console.error('tg retry_until save success:false');
       } catch (e) { console.error('tg retry_until save failed:', e); }
     }
@@ -620,23 +631,38 @@ async function recordScreen(env, date, page = 0) {
 
 // جيل كتابات إدارة المستخدم في settings (لا عمود جديد يحتاج ترحيل):
 // يزيد مع adduser وكل زر كتابة وحذف، فزر من شاشة أقدم يترفض بصوت.
-async function userGen(env, telegramId) {
+async function settingGen(env, key) {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?')
-    .bind(`ugen:${telegramId}`).first();
+    .bind(key).first();
   if (!row) return 0;
   // قيمة فاسدة كانت ترجع صفرًا فتُحيي أقدم الأزرار (مراجعة 18:56):
   // الفاسد «غير معروف» يُرفض، لا صفر.
   return /^\d+$/.test(String(row.value)) && Number.isSafeInteger(Number(row.value))
     ? Number(row.value) : null;
 }
-async function bumpUserGen(env, telegramId) {
-  const current = await userGen(env, telegramId);
-  const next = (current ?? 0) + 1;
-  const saved = await env.DB.prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
-  ).bind(`ugen:${telegramId}`, String(next)).run();
-  return Boolean(saved && saved.success !== false);
+// حجز الجيل ذرّيًا قبل الكتابة (تدريب 19:26 منفذ بحاجز): فحص ثم كتابة
+// عبر await سمح لضغطتين بنفس الجيل أن تنفّذا معًا. CAS في SQL نفسه:
+// الخاسر changes=0 فيُرفض كقديم، والجيل الفاسد/القريب من حد الأمان لا
+// يُصفَّر إلى 1 فيُحيي أقدم زر (مراجعة 19:26 منفذة).
+async function claimSettingGen(env, key, expected) {
+  if (expected === null || expected >= Number.MAX_SAFE_INTEGER - 1) return false;
+  const saved = expected === 0
+    ? await env.DB.prepare(
+      'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
+    ).bind(key, '1').run()
+    : await env.DB.prepare(
+      'UPDATE settings SET value = ? WHERE key = ? AND value = ?',
+    ).bind(String(expected + 1), key, String(expected)).run();
+  if (!saved || saved.success === false) return null; // فشل قاعدة لا قِدَم زر
+  return !saved.meta || saved.meta.changes === 1;
 }
+async function bumpSettingGen(env, key) {
+  const current = await settingGen(env, key);
+  if (current === null) return false;
+  return claimSettingGen(env, key, current);
+}
+const userGen = (env, telegramId) => settingGen(env, `ugen:${telegramId}`);
+const bumpUserGen = (env, telegramId) => bumpSettingGen(env, `ugen:${telegramId}`);
 
 async function usersScreen(env, page = 0, focusId = null) {
   const results = assertD1Read(await env.DB.prepare(
@@ -748,8 +774,17 @@ const VISIBILITY_ITEMS = [
 
 async function visibilityScreen(env) {
   const settings = await getSettings(env);
+  // أزرار vis كانت بلا جيل فزر قديم بعد دورة إخفاء/إظهار دهس القرار
+  // الأحدث (مراجعة وتدريب 19:26 منفذان): جيل واحد لكل الشاشة.
+  const gen = await settingGen(env, 'visgen');
+  if (gen === null) {
+    return {
+      text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\n⚠️ جيل أزرار الإظهار فاسد في الإعدادات، فأزرار التغيير مقفولة لحد ما يتصلح يدويًا.',
+      replyMarkup: inline([[btn('⬅️ القائمة الرئيسية', 'menu')]]),
+    };
+  }
   const rows = VISIBILITY_ITEMS.map(([key, label]) => [
-    btn(`${label}: ${settings[key] ? 'ظاهرة 👁️' : 'مخفية 🙈'}`, `vis:${key}:${settings[key] ? '0' : '1'}`),
+    btn(`${label}: ${settings[key] ? 'ظاهرة 👁️' : 'مخفية 🙈'}`, `vis:${key}:${settings[key] ? '0' : '1'}:${gen}`),
   ]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return {
@@ -1172,7 +1207,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) committedEffect = true;
         throw err;
       }
-      if (result?.success !== false && /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
+      if (result?.success !== false && (!result?.meta || result.meta.changes > 0)
+        && /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
         committedEffect = true;
       }
       return result;
@@ -1405,10 +1441,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // قيمة مستهدفة صريحة لا قلب أعمى: إعادة تسليم نفس التحديث
           // كانت تقلب مرتين فتلغي ضغطة المالك (تدريب 23:56). زر قديم
           // بلا قيمة مستهدفة يترفض ويتعرض له الشاشة الحالية من جديد.
-          if (!['0', '1'].includes(args[1]) || args.length !== 2) {
+          if (!['0', '1'].includes(args[1]) || args.length !== 3 || !/^\d+$/.test(args[2] ?? '')) {
             const screen0 = await visibilityScreen(env);
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-setting' };
+          }
+          const visClaim = await claimSettingGen(env, 'visgen', Number(args[2]));
+          if (visClaim !== true) {
+            const screen0 = await visibilityScreen(env);
+            await reply(env, ctx, visClaim === null
+              ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen0.text}`
+              : `⚠️ الإظهار اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+            return { handled: true, reason: visClaim === null ? 'write-failed' : 'stale-vis-button' };
           }
           const visWrite = await env.DB.prepare(
             `INSERT INTO settings (key, value) VALUES (?, ?)
@@ -1442,10 +1486,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           if (['urole', 'uview', 'uedit', 'uactive'].includes(action)) {
             // زر من شاشة أقدم من آخر قرار إداري (حذف/إعادة إضافة/تغيير)
             // كان يدهس القرار الأحدث صامتًا (تدريب 18:26 منفذ).
-            if (Number(args[2]) !== await userGen(env, targetId)) {
+            const userClaim = await claimSettingGen(env, `ugen:${targetId}`, Number(args[2]));
+            if (userClaim !== true) {
               const screen0 = await userDetailScreen(env, targetId);
-              await reply(env, ctx, `⚠️ المستخدم اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
-              return { handled: true, reason: 'stale-user-button' };
+              await reply(env, ctx, userClaim === null
+                ? `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen0.text}`
+                : `⚠️ المستخدم اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: userClaim === null ? 'write-failed' : 'stale-user-button' };
             }
             // كتابات إدارة المستخدمين كانت تتجاهل success:false فيُعلن
             // النجاح والشاشة كما هي (تدريب+مراجعة 17:26 منفذان)، وحراس
@@ -1461,7 +1508,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               ? [args[1], args[1] === 'admin' ? 1 : 0, targetId]
               : [Number(args[1]), targetId];
             const write = await env.DB.prepare(sql).bind(...binds).run();
-            const genOk = write && write.success !== false ? await bumpUserGen(env, targetId) : true;
+            const genOk = true; // الجيل اتحجز ذرّيًا قبل الكتابة فالأزرار القديمة بطلت فعلًا
             const screen = await userDetailScreen(env, targetId);
             if (!write || write.success === false) {
               await reply(env, ctx, `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);

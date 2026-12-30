@@ -322,8 +322,8 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
           // (مراجعة 18:26). tg() بيحفظ مركزيًا كمان؛ ده تأكيد بوقت التشغيلة.
           const capped = Math.min(Math.max(0, Number(retryAfter)), TG_RETRY_CAP_SECONDS);
           const saved = await env.DB.prepare(
-            "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER)",
-          ).bind(String(now.getTime() + capped * 1000)).run() // الأكبر يكسب في SQL فحفظ tg() المركزي بلحظة الـ429 لا يُقصَّر (مراجعة 18:56)
+            "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER) OR CAST(settings.value AS INTEGER) > ?",
+          ).bind(String(now.getTime() + capped * 1000), String(now.getTime() + TG_RETRY_CAP_SECONDS * 1000)).run() // الأكبر يكسب في SQL فحفظ tg() المركزي بلحظة الـ429 لا يُقصَّر (مراجعة 18:56)
             .catch((e) => { console.error('reminder retry_until save failed:', e); return null; });
           if (saved?.success === false) console.error('reminder retry_until save success:false');
         }

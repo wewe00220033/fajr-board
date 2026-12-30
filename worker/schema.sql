@@ -1,7 +1,7 @@
 -- مبادرة رجال الفجر — مخطط D1 (مصدر بيانات واحد للموقع وبوت Telegram)
 -- التطبيق: wrangler d1 execute fajr-board --file=schema.sql  (أو --remote للإنتاج)
--- الملف آمن لإعادة التشغيل: CREATE ... IF NOT EXISTS و INSERT OR IGNORE للبذرة،
--- فإعادة تنفيذه لا تمسح سجلات ولا ترجع تعديلات المالك على الإعدادات.
+-- إعادة التشغيل لا تمسح سجلات ولا تُحيي محذوفًا، لكنها ليست ترحيلًا:
+-- قيد/عمود أُضيف لاحقًا لا يصل لجدول قائم بـIF NOT EXISTS (تدريب 19:26).
 
 PRAGMA foreign_keys = ON;
 
@@ -66,10 +66,14 @@ CREATE TABLE IF NOT EXISTS processed_updates (
 -- 18 / 16 / 16 على الترتيب (وهي الأرقام المعروفة من الورقة).
 -- تاريخ بداية التسجيل على اللوحة إعداد يضبطه المالك بنفسه (settings.start_date)
 -- ولم يُخترع له تاريخ هنا؛ قيمته الابتدائية فارغة وتعني «كل السجلات الموجودة».
-INSERT OR IGNORE INTO participants (id, name, base_streak, sort, active) VALUES
+-- البذرة عند فراغ الجدول فقط: INSERT OR IGNORE بالمعرّفات كان يُحيي
+-- مشاركًا حذفه المالك عند إعادة تشغيل المخطط (تدريب 19:26 منفذ).
+INSERT INTO participants (id, name, base_streak, sort, active)
+SELECT * FROM (VALUES
   (1, 'سليم',  17, 1, 1),
   (2, 'أحمد',  15, 2, 1),
-  (3, 'كارما', 15, 3, 1);
+  (3, 'كارما', 15, 3, 1))
+WHERE NOT EXISTS (SELECT 1 FROM participants);
 
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('title',          'مبادرة رجال الفجر'),
