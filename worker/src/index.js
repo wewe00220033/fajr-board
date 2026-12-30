@@ -29,6 +29,11 @@ import {
 import { runReminders } from './reminders.js';
 
 // مقارنة ثابتة الزمن تقريبًا عشان التوكنات ما تتسربش من توقيت الرد.
+// بياض طرفي من لصق السر (سطر جديد أخير) كان يقتل البوت والـAPI صامتًا
+// بلا قناة إبلاغ (مراجعة 12:26 منفذة): تطبيع عند الاستهلاك، والعقود
+// أصلًا ترفض البياض داخل التوكنات.
+const envSecret = (v) => (typeof v === 'string' ? v.trim() : v);
+
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   let diff = a.length ^ b.length;
@@ -119,7 +124,7 @@ async function handleBoard(request, env, url) {
   }
   const viewToken = url.searchParams.get('view');
   const authorized =
-    safeEqual(viewToken, env.VIEW_TOKEN) || safeEqual(bearerToken(request), env.ADMIN_TOKEN);
+    safeEqual(viewToken, envSecret(env.VIEW_TOKEN)) || safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
@@ -135,14 +140,14 @@ async function handleBoard(request, env, url) {
 async function handleRecord(request, env) {
   // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
   // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
-  if (env.ADMIN_TOKEN && env.VIEW_TOKEN && safeEqual(env.ADMIN_TOKEN, env.VIEW_TOKEN)) {
+  if (envSecret(env.ADMIN_TOKEN) && envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))) {
     // الرد الخارجي لازم يطابق رفض أي توكن غلط حرفيًا: رسالة 503 صريحة
     // قبل المصادقة كانت عرّافًا يؤكد لأي غريب أن التوكن المنشور هو
     // توكن التسجيل (تدريب 22:56). التشخيص في السجل الداخلي فقط.
     console.error('token config error: VIEW_TOKEN equals ADMIN_TOKEN; record blocked');
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
   }
-  if (!safeEqual(bearerToken(request), env.ADMIN_TOKEN)) {
+  if (!safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN))) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
   }
   // ترميز معلن غير UTF-8 (UTF-16) كان يُقرأ UTF-8 فيُرفض JSON سليم
@@ -195,7 +200,8 @@ async function handleRecord(request, env) {
   if (date < INITIATIVE_START) {
     return json(request, env, { error: 'التاريخ قبل بداية المبادرة (22/12).' }, 400);
   }
-  if (!Number.isInteger(participantId) || participantId <= 0) {
+  // فوق 2^53 يُقرَّب المعرّف عند JSON.parse فيكتب مشاركًا آخر (تدريب 12:26)
+  if (!Number.isSafeInteger(participantId) || participantId <= 0) {
     return json(request, env, { error: 'participantId لازم يكون رقمًا صحيحًا.' }, 400);
   }
   // status: 'present' | 'absent' | null فقط (null = مسح/رجوع لـ ؟).
@@ -233,7 +239,7 @@ async function handleWebhook(request, env) {
   // من غير WEBHOOK_SECRET مضبوط في env نرفض: webhook مفتوح يعني أي حد يقدر
   // يزوّر تحديثات باسم المالك.
   const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-  if (!env.WEBHOOK_SECRET || !safeEqual(secret, env.WEBHOOK_SECRET)) {
+  if (!envSecret(env.WEBHOOK_SECRET) || !safeEqual(secret, envSecret(env.WEBHOOK_SECRET))) {
     return new Response('forbidden', { status: 403 });
   }
   let update;

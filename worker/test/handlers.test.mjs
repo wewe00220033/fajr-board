@@ -444,7 +444,7 @@ test('حارس الخطة: إدارة مستخدمين البوت للمالك �
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB },
       fetchFn,
     );
-  for (const data of ['udel2:555', 'vis:showStreaks', 'urole:555', 'uactive:555']) {
+  for (const data of ['udel2:555:viewer:1:1:1', 'vis:showStreaks', 'urole:555', 'uactive:555']) {
     assert.equal((await press(data)).reason, 'owner-only',
       `admin غير مالك نفّذ ${data}`);
   }
@@ -555,7 +555,7 @@ test('حارس الخطة: حذف مستخدم البوت يربط المسته�
   const edit = calls.find((c) => c.url.endsWith('/editMessageText'));
   assert.equal(edit?.body.chat_id, 999);
   assert.equal(edit?.body.message_id, 42, 'editMessageText بيعدّل رسالة غير المضغوطة');
-  await handleUpdate({ callback_query: { id: 'cb-del', from: { id: 999 }, data: 'udel2:555',
+  await handleUpdate({ callback_query: { id: 'cb-del', from: { id: 999 }, data: 'udel2:555:viewer:1:1:1',
     message: { message_id: 43, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   const del = fake.writes.find((w) => w.sql.startsWith('DELETE FROM telegram_users'));
   assert.deepEqual(del?.args, [555], 'حذف مستخدم البوت ربط رقمًا غير المستهدف');
@@ -2916,4 +2916,77 @@ test('حارس الخطة: المكرر لا يختم حجزًا جارٍ ومع
   assert.equal(bad.reason, 'bad-request', 'معرّف إدارة بصيغة 1e9 لم يُرفض');
   assert.ok(!sqls.some((q) => q.includes('DELETE FROM telegram_users')),
     'صيغة معرّف غير قانونية حذفت مستخدمًا');
+});
+
+test('حارس الخطة: كتابة success:false لا تعلّم أثرًا ملتزمًا فيفك الحجز', async () => {
+  // مراجعة 11:56 بمحاكاة: كتابة إعداد رجعت success:false ثم فشل
+  // Telegram فخُتم الحجز «تم» وضاعت إعادة المحاولة رغم صفر أثر.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const sqls = [];
+  const db = { prepare: (sql) => {
+    sqls.push(sql);
+    const stmt = fake.DB.prepare(sql);
+    if (sql.startsWith('INSERT INTO settings')) {
+      return { bind(...a) { stmt.bind(...a); return this; },
+        run: async () => ({ success: false, meta: { changes: 0 } }),
+        all: () => stmt.all(), first: () => stmt.first() };
+    }
+    return stmt;
+  } };
+  const fetchFn = async () => { throw new Error('telegram down'); };
+  const res = await handleUpdate(
+    { update_id: 8200, callback_query: { id: 'cb-sf', from: { id: 999 }, data: 'vis:showTable:0',
+      message: { message_id: 9, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: db }, fetchFn);
+  assert.equal(res.handled, false, 'فشل الكتابة والإرسال اتعلن نجاحًا');
+  assert.ok(sqls.some((q) => q.startsWith('DELETE FROM processed_updates WHERE update_id')),
+    'حجز تحديث بلا أي أثر ما اتفكش لإعادة المحاولة');
+  assert.ok(!sqls.some((q) => q.includes("UPDATE processed_updates SET seen_at")),
+    'تحديث بلا أثر اتختم «تم»');
+});
+
+
+test('حارس الخطة: معرّف فوق حد الأمان وتأكيد حذف ببصمة حالة', async () => {
+  // تدريب 12:26 منفذ: participantId=9007199254740993 اتقرّب وكتب
+  // مشاركًا آخر بنجاح معلن؛ وتأكيد حذف مجهول حذف تجسيدًا جديدًا.
+  const fake = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + 'a' + '-test' },
+    body: '{"date":"2026-12-28","participantId":9007199254740993,"status":"present"}',
+  }), { VIEW_TOKEN: 'v'+'-test', ADMIN_TOKEN: 'a'+'-test', DB: fake.DB });  assert.equal(res.status, 400, 'معرّف فوق 2^53 ما اترفضش قبل الكتابة');
+  assert.equal(fake.writes.length, 0, 'معرّف مقرَّب كتب رغم الرفض');
+  const { handleUpdate } = await import('../src/bot.js');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
+    message: { message_id: 9, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  await press('udel:555');
+  const confirm = sent.at(-1);
+  assert.match(confirm.text, /مشاهد.*555/, 'تأكيد الحذف ما سمّاش المستخدم ورقمه');
+  assert.match(JSON.stringify(confirm.reply_markup), /udel2:555:viewer:1:1:1/, 'زر الحذف بلا بصمة حالة');
+  const stale = await press('udel2:555:admin:1:1:1');
+  assert.equal(stale.reason, 'stale-delete', 'بصمة مختلفة حذفت رغم تغيّر الحالة');
+  assert.ok(!fake.writes.some((w) => w.sql.startsWith('DELETE FROM telegram_users')),
+    'حذف ببصمة قديمة نفّذ DELETE');
+});
+
+
+test('حارس الخطة: بياض طرفي في أسرار env لا يقتل اللوحة والتسجيل والويبهوك', async () => {
+  // مراجعة 12:26 منفذة: سر ملصوق بسطر جديد أخير رد 401/403 على كل
+  // شيء والبوت ميت بلا قناة إبلاغ.
+  const fake = fakeDb();
+  const envW = { VIEW_TOKEN: 'v'+'-test\n', ADMIN_TOKEN: ' a'+'-test ', WEBHOOK_SECRET: 'hook\n', DB: fake.DB };
+  const board = await worker.fetch(new Request('https://x.test/api/board?view=' + 'v' + '-test'), envW);
+  assert.equal(board.status, 200, 'VIEW_TOKEN بسطر جديد رفض رابطًا صحيحًا');
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook' },
+    body: '{}',
+  }), envW);
+  assert.notEqual(hook.status, 403, 'WEBHOOK_SECRET بسطر جديد قتل الويبهوك');
 });

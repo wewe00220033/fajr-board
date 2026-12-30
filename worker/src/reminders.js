@@ -121,7 +121,7 @@ export async function reminderRecipients(env) {
   if (Number.isFinite(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const { results } = await env.DB.prepare(
     `SELECT telegram_id FROM telegram_users
-      WHERE active = 1 AND can_edit = 1 AND role IN ('owner', 'admin')`,
+      WHERE active = 1 AND (role = 'owner' OR (role = 'admin' AND can_edit = 1))`,
   ).all();
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {

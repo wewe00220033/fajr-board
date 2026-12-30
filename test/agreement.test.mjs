@@ -257,8 +257,8 @@ test('حارس الخطة: توصيل التذكير والمصادقة مربو
   assert.match(wranglerToml, /crons = \["0 \* \* \* \*"\]/, 'cron التذكير لازم يفضل كل ساعة');
   assert.match(workerIndex, /async scheduled\(event, env, ctx\)/);
   assert.match(workerIndex, /runReminders\(env\)/, 'scheduled مش بينادي runReminders');
-  assert.match(workerIndex, /safeEqual\(viewToken, env\.VIEW_TOKEN\)/);
-  assert.match(workerIndex, /safeEqual\(bearerToken\(request\), env\.ADMIN_TOKEN\)/);
+  assert.match(workerIndex, /safeEqual\(viewToken, envSecret\(env\.VIEW_TOKEN\)\)/);
+  assert.match(workerIndex, /safeEqual\(bearerToken\(request\), envSecret\(env\.ADMIN_TOKEN\)\)/);
   // خطأ مضيف في ALLOWED_ORIGIN يكسر CORS فالواجهة تقع في التجريبي بصمت (طفرة M4)
   assert.match(wranglerToml, /ALLOWED_ORIGIN = "https:\/\/wewe00220033\.github\.io"/);
   assert.match(wranglerToml, /BOARD_URL = "https:\/\/wewe00220033\.github\.io\/fajr-board\/"/);
@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 260, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 266, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -527,7 +527,7 @@ test('حارس الخطة: مسار رفع Pages وقيم slot وترميز تو
   assert.match(schemaSql, /CHECK \(slot IN \('morning', 'evening'\)\)/,
     'قيم slot في المخطط مش morning/evening بالحرف');
   // توكن base64 فيه +/= كان بيتقطع في رابط البوت ويتخزن ناقصًا (تدريب 04:56)
-  assert.match(botJs, /'#admin=' \+ encodeURIComponent\(env\.ADMIN_TOKEN\)/,
+  assert.match(botJs, /'#admin=' \+ encodeURIComponent\(String\(env\.ADMIN_TOKEN\)\.trim\(\)\)/,
     'البوت بيلصق توكن المشرف خامًا في الرابط');
   assert.match(appJs, /decodeURIComponent\(token\)/, 'الواجهة ما بتفكش ترميز توكن الرابط');
   assert.doesNotMatch(appJs, /admin=\(\[A-Za-z0-9_-\]\+\)/,
@@ -556,9 +556,15 @@ test('حارس الخطة: تعادل الترتيب بالمعرّف وصفر �
       { id: 2, name: 'سليم', sort: 0 },
     ], records: {}, settings: {} }).participants.map((p) => p.id);
     this.bound = searchLowerBound();
+    this.byName = normalizeBoard({ participants: [
+      { id: 'b', name: 'كارما', sort: 0 }, { id: 'a', name: 'أحمد', sort: 0 },
+    ], records: {}, settings: {} }).participants.map((p) => p.name);
   `, sandbox);
   assert.deepEqual([...sandbox.result], ['1', '2', '3'], 'تعادل sort ما اتكسرش بالمعرّف زي البوت');
   assert.equal(sandbox.bound, '2026-12-29', 'صفر سجلات اخترع بداية قبل النهاردة');
+  // معرّفات نصية (تجريبي): كاسر التعادل بالاسم ما كانش بيتنفذ في أي
+  // اختبار فعكسه تسرب أخضر (طفرة 11:56)
+  assert.deepEqual([...sandbox.byName], ['أحمد', 'كارما'], 'تعادل sort بمعرّفات نصية ما اتكسرش بالاسم أبجديًا');
   assert.match(appJs, /gapAfter\) parts\.push\('فيه يوم ناقص \؟ بعد آخر حضور/,
     'نص فجوة ما بعد الحضور مش مفرّق عن قبلها');
   assert.match(appJs, /\['prevDayBtn', 'nextDayBtn', 'todayBtn', 'dateInput'\][\s\S]{0,120}disabled = state\.busy/,
@@ -583,7 +589,7 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
   assert.ok(tasks.tasks.length >= 585, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
-  assert.ok(Math.max(...ids) >= 592, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
+  assert.ok(Math.max(...ids) >= 598, 'أعلى رقم مهمة نقص عن 578: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -1479,7 +1485,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=50', 'app.js?v=50'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=52', 'app.js?v=52'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1746,7 +1752,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=50']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=52']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2267,7 +2273,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 585, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 598, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2489,4 +2495,76 @@ test('حارس الخطة: أصل غير حرج لا يجمّد SW وتنقّل 
   assert.match(sw, /Promise\.allSettled\(OPTIONAL_ASSETS\.map/, 'الأصول غير الحرجة رجعت ذرّية مع الحرجة');
   assert.match(sw, /safeCacheMatch\('404\.html'\)/, 'بديل التنقّل المجهول أوفلاين غائب');
   assert.match(appJs, /وضع المشرف مش مفعّل هنا/, 'ضغطة تسجيل بلا توكن مشرف صامتة');
+});
+
+test('حارس الخطة: تباين معروف وبيئة CI وTOML منقط وif نشر وmeta وCSS عام وmanifest مغلق ورجوع نايم', () => {
+  // طفرة 11:56 على الحارس نفسه: ثابت التباين +0.005 تسرب لأن لا قيم
+  // معروفة تثبت contrastRatio؛ ومراجعة 11:56: NODE_OPTIONS يسكت
+  // الاختبارات، وbuild.command منقط يتجاوز حارس [build]، وif تعبيري
+  // يعطّل خطوة النشر، وmeta refresh يحوّل الصفحة، ومحددات CSS عامة
+  // تدهس الحالات، وحقول manifest خارج الجرد؛ وتدريب 11:56: رجوع
+  // تبويب نايم عبر منتصف الليل يكتب على امبارح.
+  assert.equal(contrastRatio('#000000', '#ffffff'), 21, 'تباين أسود/أبيض مش 21');
+  assert.ok(Math.abs(contrastRatio('#767676', '#ffffff') - 4.54) < 0.01, 'تباين مرجعي معروف اتغير');
+  assert.doesNotMatch(pagesWorkflow, /NODE_OPTIONS/, 'NODE_OPTIONS في CI يقدر يسكت الاختبارات');
+  const envKeys = [];
+  const wfLines = pagesWorkflow.split('\n');
+  wfLines.forEach((line, i) => {
+    const envIndent = line.match(/^(\s*)env:\s*$/)?.[1].length;
+    if (envIndent === undefined) return;
+    for (let j = i + 1; j < wfLines.length; j++) {
+      const m = wfLines[j].match(/^(\s*)([A-Za-z_]\w*):/);
+      if (!m || m[1].length <= envIndent) break;
+      envKeys.push(m[2]);
+    }
+  });
+  assert.deepEqual(envKeys.sort(), ['FAJR_API_BASE', 'FAJR_MIN_TASKS', 'FAJR_MIN_TESTS', 'FAJR_VIEW_TOKEN'],
+    'مفاتيح env في CI خارج الجرد المغلق');
+  assert.match(pagesWorkflow, /viewToken\.isWellFormed\(\)/, 'بوابة config تقبل surrogate وحيد في viewToken');
+  const topToml = wranglerToml.split(/^\[/m)[0];
+  assert.doesNotMatch(topToml, /^[A-Za-z_][\w-]*(\.[\w-]+)+\s*=/m, 'مفتاح TOML منقط علوي يتجاوز الجرد');
+  assert.doesNotMatch(wranglerToml, /^build\s*[.=]/m, 'أمر بناء wrangler بأي صيغة');
+  const deployJob = pagesWorkflow.split(/^  deploy:/m)[1] ?? '';
+  const ifs = [...deployJob.matchAll(/^\s+if:\s*(.+)$/gm)].map((m) => m[1].trim());
+  assert.deepEqual(ifs, ["github.ref == 'refs/heads/main'"], 'if إضافي في وظيفة/خطوات النشر يعطّل خطوة صامتًا');
+  const metas = [...indexHtml.matchAll(/<meta\s+([^>]+)>/g)].map((m) => m[1]);
+  assert.ok(metas.every((m) => !/http-equiv/i.test(m)), 'meta http-equiv (refresh) في الصفحة');
+  assert.deepEqual(metas.map((m) => (m.match(/^(?:charset|name="([^"]+)")/)?.[1] ?? 'charset')).sort(),
+    ['charset', 'description', 'theme-color', 'viewport'], 'عناصر meta خارج الجرد المغلق');
+  const rules = [...stylesCss.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const generic = rules.filter(([, sel, body]) =>
+    /(^|,)\s*(\.badge|\[hidden\]|#boardBody\s+td)\s*$/.test(sel.trim().split(',').map((s) => s.trim()).join(','))
+    || sel.split(',').some((s) => ['.badge', '[hidden]', '#boardBody td'].includes(s.trim()))
+    ? /(?:^|;)\s*(background|background-color|color|display)\s*:/.test(body) : false);
+  assert.equal(generic.length, 1, `قواعد CSS عامة تدهس الحالات/الإخفاء: ${generic.map((g) => g[1].trim())}`);
+  assert.equal(generic[0][1].trim(), '.badge', 'القاعدة العامة الوحيدة المعتمدة هي أساس .badge');
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.deepEqual(Object.keys(manifest).sort(),
+    ['background_color', 'description', 'dir', 'display', 'icons', 'id', 'lang', 'name', 'orientation', 'scope', 'short_name', 'start_url', 'theme_color'],
+    'حقول manifest خارج الجرد المغلق');
+  assert.deepEqual(manifest.icons, [{ purpose: 'any', sizes: 'any', src: 'icons/icon.svg', type: 'image/svg+xml' }],
+    'أيقونات manifest خارج الجرد المغلق');
+  assert.match(appJs, /addEventListener\('visibilitychange'[\s\S]{0,160}refresh\(false\)/, 'رجوع التبويب النايم بلا تحديث');
+  assert.match(appJs, /addEventListener\('focus', \(\) => refresh\(false\)\)/, 'رجوع التركيز بلا تحديث');
+  assert.match(appJs, /addEventListener\('online', \(\) => refresh\(false\)\)/, 'رجوع الشبكة بلا تحديث');
+});
+
+
+test('حارس الخطة: theme-color يتبع الثيم ولا Sessions API قبل قرار', () => {
+  // طفرة 12:26 تسربت: تبديل لوني theme-color بين الغامق والفاتح عدّى
+  // أخضر؛ وبحث 12:26: withSession العارية تقرأ نسخة D1 قديمة صامتًا.
+  assert.match(appJs, /dark \? '#14161a' : '#f6f1e7'/, 'theme-color مش مربوط بالثيم الصح');
+  for (const [name, src] of [['bot', botJs], ['index', workerIndex]]) {
+    assert.doesNotMatch(src, /withSession|first-unconstrained/,
+      `Sessions API دخلت ${name} قبل قرار تفعيل مقاس`);
+  }
+});
+
+test('حارس الخطة: رابط مشرف مثبّت البداية ومستلمو تذكير يطابقون canEdit', () => {
+  // مراجعة 12:26: #xadmin= زرعت توكنًا، ومالك can_edit=0 يقدر يسجّل
+  // ولا يصله تذكير.
+  assert.match(appJs, /\(\?:\^#\|\[#&;\]\)admin=/, 'regex رابط المشرف غير مثبّتة');
+  const reminders = read('worker/src/reminders.js');
+  assert.match(reminders, /role = 'owner' OR \(role = 'admin' AND can_edit = 1\)/,
+    'مستلمو التذكير لا يطابقون canEdit');
 });

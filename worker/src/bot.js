@@ -124,6 +124,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   if (date < INITIATIVE_START) return false;
   // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
+  if (!Number.isSafeInteger(participantId) || participantId <= 0) return false; // معرّف مقرَّب فوق 2^53 (تدريب 12:26)
   if (status !== null && status !== 'present' && status !== 'absent') return false;
   const participant = await env.DB.prepare(
     'SELECT id FROM participants WHERE id = ? AND active = 1',
@@ -186,7 +187,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 
 /** نداء Telegram Bot API. fetchFn قابل للحقن عشان الاختبارات. */
 export async function tg(env, method, payload, fetchFn = fetch) {
-  const res = await fetchFn(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+  const res = await fetchFn(`https://api.telegram.org/bot${String(env.BOT_TOKEN ?? '').trim()}/${method}`, {
     // بلا مهلة تعليق أول مستقبِل يجمّد الحلقة والحجز يمنع التعويض
     // (تدريب 09:56 منفذ): التعليق فشل محسوب لا انتظار أبدي.
     signal: AbortSignal.timeout(10000),
@@ -316,7 +317,7 @@ function mainMenu(env, user) {
   if (urlRow && canView(user)) rows.push(urlRow);
   const adminBoardUrl = safeBoardUrl(env);
   if (adminBoardUrl && env.ADMIN_TOKEN && canEdit(user)) {
-    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(env.ADMIN_TOKEN) }]);
+    rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(String(env.ADMIN_TOKEN).trim()) }]);
   }
   // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
   // المستخدم (مراجعة 21:56): زر تحديث يعيد قراءة الصلاحيات من نفس الشاشة
@@ -845,7 +846,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     bind: (...args) => wrapStatement(stmt.bind(...args), sql),
     run: async (...args) => {
       const result = await stmt.run(...args);
-      if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
+      if (result?.success !== false && /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !sql.includes('processed_updates')) {
         committedEffect = true;
       }
       return result;
@@ -902,7 +903,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
 
       // قطع زائدة في أفعال قرائية/إفصاحية كانت تُبتلع وتنفّذ (menu:extra
       // يعرض رابط المشرف) عكس set/vis الصارمة (مراجعة 06:56 منفذة).
-      const arity = { menu: 0, board: 0, users: 0, rec: 1, user: 1, udel: 1, udel2: 1 };
+      const arity = { menu: 0, board: 0, users: 0, rec: 1, user: 1, udel: 1, udel2: 5 };
       if (action in arity && args.length !== arity[action]) {
         await answerCallback('طلب غير صالح.');
         return { handled: true, reason: 'bad-request' };
@@ -1119,18 +1120,38 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               .bind(Number(args[1]), targetId)
               .run();
           } else if (action === 'udel') {
+            // تأكيد مجهول بلا بصمة كان يحذف تجسيدًا جديدًا بنفس الرقم
+            // ودور مختلف بضغطة قديمة (تدريب 12:26): تسمية + بصمة حالة.
+            const target = await env.DB.prepare(
+              'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
+            ).bind(targetId).first();
+            if (!target) {
+              await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتحذفش حاجة.', undefined, fetchFn);
+              return { handled: true, reason: 'no-such-user' };
+            }
             await reply(
               env,
               ctx,
-              'متأكد إنك عاوز تحذف المستخدم ده نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)',
+              `متأكد إنك عاوز تحذف «${target.display_name || '(من غير اسم)'}» (${target.telegram_id}، ${ROLE_AR[target.role] ?? target.role}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
-                [btn('🗑️ أيوه، احذف', `udel2:${targetId}`)],
+                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${target.role}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
               ]),
               fetchFn,
             );
             return { handled: true, action };
           } else if (action === 'udel2') {
+            const target = await env.DB.prepare(
+              'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
+            ).bind(targetId).first();
+            const fingerprint = target
+              ? [target.role, target.can_view ? '1' : '0', target.can_edit ? '1' : '0', target.active ? '1' : '0']
+              : null;
+            if (!target || args.slice(1).join(':') !== fingerprint.join(':')) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, `⚠️ المستخدم اتغيّر من وقت التأكيد فما اتحذفش — راجع وأكّد من جديد.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'stale-delete' };
+            }
             await env.DB.prepare('DELETE FROM telegram_users WHERE telegram_id = ?')
               .bind(targetId)
               .run();

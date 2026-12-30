@@ -1081,7 +1081,7 @@ async function init() {
   let adminLinkError = '';
   /* دخول المشرف من رابط البوت الخاص: #admin=TOKEN يتحفظ في الجلسة ويتمسح من الرابط */
   try {
-    const m = location.hash.match(/admin=([^&\s]+)/);
+    const m = location.hash.match(/(?:^#|[#&;])admin=([^&\s]+)/);
     if (m) {
       // البوت بيرمّز التوكن encodeURIComponent: توكن base64 فيه +/= كان
       // بيتقطع عند أول حرف بره [A-Za-z0-9_-] ويتخزن ناقصًا (تدريب 04:56)
@@ -1190,4 +1190,11 @@ window.addEventListener('pageshow', (e) => {
   renderAll();
   refresh(false);
 });
+// رجوع عادي من تبويب/تطبيق نايم عبر منتصف الليل ما كانش بيحدّث،
+// فتسجيل سريع يكتب على امبارح (تدريب 11:56 منفذ): الرجوع حدث تحديث.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refresh(false);
+});
+window.addEventListener('focus', () => refresh(false));
+window.addEventListener('online', () => refresh(false));
 document.addEventListener('DOMContentLoaded', init);

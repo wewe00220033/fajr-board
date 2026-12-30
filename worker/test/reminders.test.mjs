@@ -155,8 +155,8 @@ function reminderDb(users) {
     },
     async all() {
       if (sql.includes('FROM telegram_users')) {
-        const filtered = sql.includes("active = 1 AND can_edit = 1 AND role IN ('owner', 'admin')")
-          ? users.filter((u) => u.active === 1 && u.can_edit === 1 && ['owner', 'admin'].includes(u.role))
+        const filtered = sql.includes("active = 1 AND (role = 'owner' OR (role = 'admin' AND can_edit = 1))")
+          ? users.filter((u) => u.active === 1 && (u.role === 'owner' || (u.role === 'admin' && u.can_edit === 1)))
           : users;
         return { results: filtered.map((u) => ({ telegram_id: u.telegram_id })) };
       }
@@ -184,9 +184,10 @@ test('حارس الخطة: التذكير للمشرفين النشطين بس �
     { telegram_id: 222, role: 'viewer', can_edit: 1, active: 1 },
     { telegram_id: 333, role: 'admin', can_edit: 0, active: 1 },
     { telegram_id: 444, role: 'admin', can_edit: 1, active: 0 },
+    { telegram_id: 555, role: 'owner', can_edit: 0, active: 1 },
   ]);
   const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', DB });
-  assert.deepEqual(recipients.sort((a, b) => a - b), [111, 999]);
+  assert.deepEqual(recipients.sort((a, b) => a - b), [111, 555, 999]);
 });
 
 test('حارس الخطة: فشل التذكير للجميع يفك الحجز لإعادة المحاولة', async () => {
