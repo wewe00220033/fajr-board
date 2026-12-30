@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 275, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 277, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -1491,7 +1491,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=55', 'app.js?v=55'],
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=56', 'app.js?v=56'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual(optional, ['manifest.webmanifest', 'icons/icon.svg', '404.html'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1758,7 +1758,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=55']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=56']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2631,4 +2631,23 @@ test('حارس الخطة: جرد مغلق لعبارات schema وحد قصّ �
     'فحص قدم اللوحة بعد استبدال البيانات');
   assert.match(appJs, /refreshInFlight > 0\) state\.pendingRefresh = true/,
     'تحديث أبطله تسجيل لا يُعاد جدولته');
+});
+
+test('حارس الخطة: جرد عبارات schema مغلق واسترداد أقدم بلا تأكيد كاذب و?admin= يُنظَّف', () => {
+  // مراجعة 14:26 منفذة: CREATE TRIGGER بلا IF NOT EXISTS وINSERT عادية
+  // وREPLACE INTO مرت 125 خضراء؛ كل عبارة تُصنف بقائمة سماح مغلقة.
+  const schema = read('worker/schema.sql').replace(/--.*$/gm, '');
+  const statements = schema.split(';').map((s) => s.trim()).filter(Boolean);
+  for (const stmt of statements) {
+    assert.match(stmt, /^(PRAGMA foreign_keys = ON|CREATE (TABLE|INDEX) IF NOT EXISTS \w+|INSERT OR IGNORE INTO (participants|settings)\b)/,
+      `عبارة schema خارج الجرد المغلق: ${stmt.slice(0, 60)}`);
+  }
+  // مراجعة 14:26: مقارنة الاسترداد ضد التفاؤلي بعد رفض لوحة أقدم صنعت
+  // تأكيد نجاح كاذبًا؛ applyBoard يعلن التطبيق والمقارنة مشروطة به.
+  assert.match(appJs, /const applied = applyBoard\(recovered\.board, true\)/);
+  assert.match(appJs, /if \(!applied\) \{[\s\S]*?state\.records = snapshot;/);
+  assert.match(appJs, /return false; \/\/ لم تُطبق/);
+  // تدريب 14:26: ?admin= بقي في العنوان بلا تنظيف ولا تحذير
+  assert.match(appJs, /\[\?;&\]admin\(\?:=\|&\|;\|\$\)\/i\.test\(location\.search\)/);
+  assert.match(appJs, /توكن المشرف وصل في رابط \?admin=/);
 });

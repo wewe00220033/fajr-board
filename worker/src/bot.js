@@ -442,9 +442,9 @@ async function recordScreen(env, date) {
   return { text: lines.join('\n'), replyMarkup: inline(rows) };
 }
 
-async function usersScreen(env, page = 0) {
+async function usersScreen(env, page = 0, focusId = null) {
   const { results } = await env.DB.prepare(
-    'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name',
+    'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users ORDER BY role, display_name, telegram_id',
   ).all();
   const lines = ['👥 إدارة المستخدمين', '',
     // مالك البيئة بلا صف كان غائبًا من سطح الإدارة نفسه فلا يُتحقق رقمه
@@ -456,6 +456,12 @@ async function usersScreen(env, page = 0) {
   // تدريب 13:56): 20 في الصفحة وأزرار تنقّل، وآخر مستخدم قابل للوصول.
   const PAGE = 20;
   const pages = Math.max(1, Math.ceil(results.length / PAGE));
+  // المضاف الجديد كان يختفي من شاشة نجاحه لو ترتيبه في صفحة تانية
+  // (مراجعة 14:26 منفذة): صفحة التركيز تُحسب من نفس ترتيب الاستعلام.
+  if (focusId != null) {
+    const idx = results.findIndex((u) => String(u.telegram_id) === String(focusId));
+    if (idx >= 0) page = Math.floor(idx / PAGE);
+  }
   const cur = Math.min(Math.max(0, page), pages - 1);
   if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
@@ -1249,7 +1255,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     // أمر محوّل من غريب نُفّذ كأنه مكتوب بإيد المالك فمنح admin
     // (تدريب 13:56 منفذ): مصدر النص جزء من إثبات القصد، لا المرسل وحده.
     const fwd = update.message;
-    if (fwd?.forward_origin || fwd?.forward_from || fwd?.forward_sender_name || fwd?.forward_date) {
+    if (fwd?.forward_origin || fwd?.forward_from || fwd?.forward_sender_name || fwd?.forward_date
+      // أمر مؤلَّف من Inline Bot (via_bot) منح admin فعليًا رغم حارس
+      // التحويل: المرسل الظاهر المالك والنص من طرف ثالث (تدريب+مراجعة
+      // 14:26 منفذان، مهمة 194). sender_chat/author_signature نفس الفئة.
+      || fwd?.via_bot || fwd?.sender_chat || fwd?.author_signature || fwd?.is_automatic_forward) {
       await sendMessage(env, chatId, 'الرسالة المحوّلة ما بتتنفذش هنا — لو عاوز تنفّذ أمر اكتبه بنفسك كرسالة جديدة.', mainMenu(env, user), fetchFn, threadId);
       return { handled: true, reason: 'forwarded-message' };
     }
@@ -1282,12 +1292,27 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     // نفس رد الكلام غير المفهوم بلا إشارة إنها لم تُفهم ولم تُسجل
     // (تدريب 10:56 منفذ): رد صريح يسمي النوع ولا تنفيذ.
     const nonTextKind = ['voice', 'audio', 'photo', 'document', 'sticker',
-      'location', 'contact', 'video', 'video_note', 'animation']
+      'location', 'contact', 'video', 'video_note', 'animation',
+      // أنواع أحدث (checklist/poll/dice...) كانت ترجع القائمة العامة بلا
+      // «ما اتسجلش» فتُقرأ قبولًا (تدريب 14:26 منفذ، مهمة 271).
+      'checklist', 'poll', 'dice', 'game', 'story', 'paid_media',
+      'users_shared', 'user_shared', 'chat_shared', 'invoice', 'successful_payment']
       .find((kind) => update.message?.[kind]);
     if (!text && nonTextKind) {
       await sendMessage(env, chatId, 'أنا ما بفهمش الصوت والصور والملصقات — ما اتسجلش حاجة. سجّل من الزراير أو ابعت /today كنص.', mainMenu(env, user), fetchFn, threadId);
       return { handled: true, reason: 'non-text-message' };
     }
+    // رسالة خدمة (تثبيت/انضمام/...) كانت تطلق القائمة كاملة بزر رابط
+    // المشرف (مراجعة 14:26، مهمة 271): صمت صريح لا رد.
+    const serviceKind = ['new_chat_members', 'left_chat_member', 'pinned_message',
+      'new_chat_title', 'new_chat_photo', 'delete_chat_photo', 'group_chat_created',
+      'supergroup_chat_created', 'channel_chat_created', 'migrate_to_chat_id',
+      'migrate_from_chat_id', 'message_auto_delete_timer_changed', 'forum_topic_created',
+      'forum_topic_edited', 'forum_topic_closed', 'forum_topic_reopened',
+      'video_chat_started', 'video_chat_ended', 'video_chat_participants_invited',
+      'write_access_allowed', 'proximity_alert_triggered', 'boost_added']
+      .find((kind) => update.message?.[kind]);
+    if (!text && serviceKind) return { handled: true, reason: 'service-message' };
     if (/^\/start(@\w+)?\b/i.test(text) || /^\/menu(@\w+)?\b/i.test(text)) {
       // BOARD_URL مضبوط ومرفوض (إعادة تسمية/دومين مخصص) كان يُسقط زراري
       // اللوحة والمشرف صامتًا والموقع شغال (تدريب+مراجعة 08:26): الفشل
@@ -1358,7 +1383,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           threadId,
         );
       } else {
-        const screen = await usersScreen(env);
+        const screen = await usersScreen(env, 0, added.telegramId);
         await sendMessage(
           env,
           chatId,

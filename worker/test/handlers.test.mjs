@@ -3129,3 +3129,70 @@ test('حارس الخطة: فشل رد رسالة معدّلة لا يُختم �
   assert.equal(res.reason, 'edited-reply-failed');
   assert.ok(!writes.some((s) => s.includes("'+2 days'")), 'فشل الرد اتختم كأنه تم');
 });
+
+test('حارس الخطة: via_bot لا يمنح وأنواع محتوى جديدة صريحة وخدمة صامتة ونسبة ويب مثبتة وصفحة المضاف', async () => {
+  // تدريب+مراجعة 14:26: /adduser عبر via_bot منح admin، وchecklist/poll
+  // رجعا قائمة عامة، ورسالة خدمة أطلقت القائمة؛ طفرة 14:26: تزوير
+  // updated_by من web-admin عدّى أخضر؛ مراجعة 14:26: المضاف يختفي من
+  // شاشة نجاحه لو في صفحة تانية.
+  const { handleUpdate } = await import('../src/bot.js');
+  const writes = [];
+  const sent = [];
+  const users = Array.from({ length: 25 }, (_, i) => ({
+    telegram_id: 1000 + i, display_name: `مستخدم${String(i).padStart(2, '0')}`,
+    role: 'viewer', can_view: 1, can_edit: 0, active: 1,
+  }));
+  const DB = { prepare: (sql) => ({
+    args: [],
+    bind(...a) { this.args = a; return this; },
+    async all() { return { results: sql.includes('ORDER BY role') ? users : [] }; },
+    async first() { return null; },
+    async run() { writes.push({ sql, args: this.args }); return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envF = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '777000:x', DB };
+  const via = await handleUpdate({ update_id: 11, message: {
+    message_id: 1, chat: { id: 999, type: 'private' }, from: { id: 999 },
+    text: '/adduser 555001 غريب admin', via_bot: { id: 777001, is_bot: true },
+  } }, envF, fetchFn);
+  assert.equal(via.reason, 'forwarded-message');
+  assert.ok(!writes.some((w) => w.sql.includes('INSERT INTO telegram_users')), 'via_bot منح صلاحية');
+  for (const kind of ['checklist', 'poll', 'dice']) {
+    sent.length = 0;
+    const r = await handleUpdate({ update_id: 12, message: {
+      message_id: 2, chat: { id: 999, type: 'private' }, from: { id: 999 }, [kind]: {},
+    } }, envF, fetchFn);
+    assert.equal(r.reason, 'non-text-message', kind);
+    assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتسجلش')), kind);
+  }
+  sent.length = 0;
+  const svc = await handleUpdate({ update_id: 13, message: {
+    message_id: 3, chat: { id: 999, type: 'private' }, from: { id: 999 },
+    pinned_message: { message_id: 1 },
+  } }, envF, fetchFn);
+  assert.equal(svc.reason, 'service-message');
+  assert.equal(sent.length, 0, 'رسالة خدمة أطلقت ردًا');
+  // نسبة التسجيل من الويب تُثبت عبر المعالج لا بفحص نصي
+  const fake = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + 'adm' + 'in-secret' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { ...env, DB: fake.DB });
+  assert.equal(res.status, 200);
+  const rec = fake.writes.find((w) => w.sql.startsWith('INSERT INTO records'));
+  assert.ok(rec && rec.args.includes('web-admin'), `updated_by مش web-admin: ${JSON.stringify(rec?.args)}`);
+  // المضاف الأخير ترتيبًا يظهر في شاشة نجاحه (صفحة التركيز)
+  users.push({ telegram_id: 555002, display_name: 'ياسر', role: 'viewer', can_view: 1, can_edit: 0, active: 1 });
+  sent.length = 0;
+  await handleUpdate({ update_id: 14, message: {
+    message_id: 4, chat: { id: 999, type: 'private' }, from: { id: 999 },
+    text: '/adduser 555002 ياسر',
+  } }, envF, fetchFn);
+  const successText = sent.map((m) => m.text ?? '').join('\n');
+  assert.match(successText, /اتضاف ياسر/);
+  assert.match(successText, /• ياسر —/, 'المضاف مش ظاهر في شاشة نجاحه');
+});

@@ -204,7 +204,7 @@ function applyBoard(board, keepSelected) {
     state.staleServerDate = true;
     state.today = state.lastServerDate;
     if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
-    return;
+    return false; // لم تُطبق: مستدعي الاسترداد لا يقارن ضد التفاؤلي (مراجعة 14:26)
   }
   state.participants = board.participants;
   state.records = board.records;
@@ -224,6 +224,7 @@ function applyBoard(board, keepSelected) {
     }
   }
   if (!keepSelected || !isValidKey(state.selected)) state.selected = state.today;
+  return true;
 }
 
 /* ================= الوضع التجريبي المحلي =================
@@ -862,8 +863,15 @@ async function recordMany(entries) {
     try {
       const recovered = await fetchBoardData();
       state.modeReason = recovered.reason;
-      applyBoard(recovered.board, true);
-      if (genericError) {
+      const applied = applyBoard(recovered.board, true);
+      if (!applied) {
+        // لوحة الاسترداد أقدم فرفضها applyBoard وبقي التفاؤلي معروضًا:
+        // المقارنة ضده كانت تصنع تأكيد نجاح كاذبًا (مراجعة 14:26 منفذة).
+        state.records = snapshot;
+        if (genericError) {
+          showMessage('مش متأكد التسجيل وصل الخادم ولا لا (' + genericError.message + ') ونسخة الخادم المستردة أقدم من المعروضة — رجعنا لما قبل المحاولة، حدّث الصفحة قبل ما تعيد التسجيل.', 'error');
+        }
+      } else if (genericError) {
         // رسالة «ما وصلش» كانت تناقض لوحة مستردة فيها التسجيل نفسه أو
         // جزء منه (مراجعة 02:26): قارن المطلوب بالمسترد وسمِّ النتيجة.
         const matched = entries.filter((e) => statusOn(e.date, e.participantId) === e.status).length;
@@ -1142,9 +1150,9 @@ async function init() {
       // نفس تنظيف فرع view وحده: VIEW و;view كانتا تفضلان في العنوان
       // والسجل عند اجتماعهما مع رابط مشرف (مراجعة 02:26).
       for (const key of [...clean.searchParams.keys()]) {
-        if (key.toLowerCase() === 'view') clean.searchParams.delete(key);
+        if (key.toLowerCase() === 'view' || key.toLowerCase() === 'admin') clean.searchParams.delete(key);
       }
-      clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
+      clean.search = clean.search.replace(/;(?:view|admin)(?:=[^&]*)?/gi, '');
       clean.hash = '';
       // رفض replaceState (iframe مقيد) كان يبتلع التوكن كله صامتًا
       // ويتركه في العنوان (مراجعة 08:26): التنظيف أفضل جهد، والحفظ
@@ -1155,6 +1163,18 @@ async function init() {
         try { localStorage.setItem(ADMIN_KEY, token); }
         catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
       } else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
+    } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search)) {
+      // توكن مشرف في ?admin= (تحويل مشاركة/نسخ خاطئ) كان يبقى في العنوان
+      // والسجل بلا استهلاك ولا تحذير، وقد سافر لخادم الاستضافة بخلاف
+      // #admin= (تدريب 14:26 منفذ): نظّف ولا تستهلك وحذّر بالتدوير.
+      const clean = new URL(location.href);
+      for (const key of [...clean.searchParams.keys()]) {
+        if (key.toLowerCase() === 'admin' || key.toLowerCase() === 'view') clean.searchParams.delete(key);
+      }
+      clean.search = clean.search.replace(/;(?:admin|view)(?:=[^&]*)?/gi, '');
+      try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
+      catch (e) { /* التحذير تحت يسمي المطلوب يدويًا */ }
+      adminLinkError = '⚠ توكن المشرف وصل في رابط ?admin= فما اتفعّلش ومسحناه من العنوان — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
     } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|&|;|$)/i.test(location.hash)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
