@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "296"
+          FAJR_MIN_TESTS: "299"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -51,7 +51,7 @@ jobs:
         run: test "$(grep -cE '^- \[[ x]\] ' AGREEMENT.md)" -ge "$FAJR_MIN_AGREEMENT_ITEMS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "621"
+          FAJR_MIN_TASKS: "622"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:
@@ -121,6 +121,10 @@ jobs:
                   // هروب \u{...} والثماني يقرأهما المتصفح غير المحلّل:
                   // توكن فيه \u{20} عدّى CI ونزل المشاهدين للتجريبي
                   // أخضر (مراجعة 07:56 بتنفيذ) — رفض صريح بدل تخمين.
+                  // هروب غير hex كان يعدّي parseInt لـNaN والمتصفح يرمي
+                  // SyntaxError بنشر أخضر (مراجعة 17:26 منفذة).
+                  if ((c === 'u' && !/^[0-9a-fA-F]{4}$/.test(text.slice(i + 1, i + 5)))
+                    || (c === 'x' && !/^[0-9a-fA-F]{2}$/.test(text.slice(i + 1, i + 3)))) throw 0;
                   if ((c === 'u' && text[i + 1] === '{') || (c >= '0' && c <= '9' && c !== '0')
                     || (c === '0' && text[i + 1] >= '0' && text[i + 1] <= '9')) throw 0;
                   out += c === 'n' ? '\n' : c === 't' ? '\t' : c === 'r' ? '\r'

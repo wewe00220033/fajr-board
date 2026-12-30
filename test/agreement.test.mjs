@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 296, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 299, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=61') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=62') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1504,7 +1504,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=61', 'index.html', 'styles.css?v=61'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=62', 'index.html', 'styles.css?v=62'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1771,7 +1771,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=61']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=62']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2292,7 +2292,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 621, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 622, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2844,4 +2844,18 @@ test('حارس الخطة: نوع SW تام لا جزئي ورد محوّل مر
   `, sandbox);
   assert.deepEqual([...sandbox.names], ['أحمد (#1)', 'أحمد\u200B (#2)'],
     'تكرار بصري بـZWSP بلا مميّز في الواجهة');
+});
+
+test('حارس الخطة: هروب config غير hex مرفوض واتجاه الاسم وserverDate الغائب وتأكيد القلب', () => {
+  // مراجعة 17:26 منفذة: \uZZZZ عدّى محلّل CI والمتصفح رمى؛ اسم
+  // بـU+202E أعاد ترتيب العرض؛ رد بلا serverDate قُبل بتاريخ الجهاز؛
+  // وقلب الغائب/مسح اليوم بلا تأكيد عكس البوت.
+  assert.match(pagesWorkflow, /\[0-9a-fA-F\]\{4\}/, 'محلّل config يقبل هروب unicode غير hex');
+  assert.match(pagesWorkflow, /\[0-9a-fA-F\]\{2\}/, 'محلّل config يقبل هروب x غير hex');
+  assert.match(appJs, /\\u202A-\\u202E/, 'تعقيم الاسم/العنوان يبقي محارف الاتجاه');
+  assert.match(botJs, /\\u202A-\\u202E/, 'safeName البوت يبقي محارف الاتجاه');
+  assert.match(appJs, /if \(!board\.serverDate\) \{[\s\S]*?staleReason = 'missing'/,
+    'رد بلا serverDate يُقبل صامتًا');
+  assert.match(appJs, /window\.confirm\('هيتقلب غائب مسجل لحاضر: '/, 'قلب غائب بلا تأكيد مسمّى');
+  assert.match(appJs, /window\.confirm\('هيتمسح تسجيل اليوم كله \(/, 'مسح اليوم بلا تأكيد مسمّى');
 });

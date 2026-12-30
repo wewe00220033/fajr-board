@@ -355,7 +355,7 @@ const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
 export const safeName = (name) => {
   // قصّ UTF-16 كان يقطع إيموجي لنصف surrogate وحيد في رسالة Telegram
   // (مراجعة 15:26): القص بحدود code points وتنظيف الوحيد الوارد.
-  const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ')
+  const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/\s+/g, ' ').trim();
   const points = [...flat];
@@ -627,6 +627,9 @@ async function userDetailScreen(env, telegramId) {
       ),
     ]);
   }
+  // صف owner كان يتعطّل ويُحذف من الأزرار رغم حمايته في باقي الأسطح
+  // (تدريب 17:26 منفذ): لا أزرار كتابة للمالك أصلًا.
+  if (u.role === 'owner') { rows.push([btn('⬅️ المستخدمين', 'users')]); return { text, replyMarkup: inline(rows) }; }
   const permRow = [btn(`👁️ المشاهدة: ${u.can_view ? 'شغالة' : 'مقفولة'}`, `uview:${u.telegram_id}:${u.can_view ? '0' : '1'}`)];
   // زر تسجيل لمشاهد كان يقلب علمًا كامنًا ويعرض صلاحية وهمية (تدريب 19:54)
   if (u.role === 'admin') permRow.push(btn(`✍️ التسجيل: ${u.can_edit ? 'شغال' : 'مقفول'}`, `uedit:${u.telegram_id}:${u.can_edit ? '0' : '1'}`));
@@ -821,17 +824,18 @@ async function parseAddUser(env, text) {
   const existing = await env.DB.prepare(
     'SELECT role, can_edit, active FROM telegram_users WHERE telegram_id = ?',
   ).bind(telegramId).first();
-  if (existing?.role === 'owner') return 'owner-exists';
+  const existingRole = String(existing?.role ?? '').trim().toLowerCase(); // دور شاذ الصيغة (مراجعة 17:26)
+  if (existingRole === 'owner') return 'owner-exists';
   // إعادة /adduser بلا دور بعد فشل تأكيد كانت تخفض مشرفًا لمشاهد صامتًا
   // (مراجعة 02:26): غياب الدور يعني «ما تغيّرش دور قائم»، والتخفيض
   // الصريح بكلمة viewer بس.
-  if (!roleMatch && existing?.role === 'admin') role = 'admin';
+  if (!roleMatch && existingRole === 'admin') role = 'admin';
   // إعادة /adduser بلا دور كانت ترجّع can_edit=1 لمشرف أُوقف تسجيله
   // عمدًا بزر uedit (مراجعة 04:56): غياب الدور يحفظ علم التسجيل كمان.
   // وإعادة إضافة مشرف قائم بدور admin صريح لتغيير الاسم كانت تعيد
   // تفعيل تسجيل موقوف عمدًا بلا إعلان (مراجعة 09:56 منفذة).
   const canEdit = role !== 'admin' ? 0
-    : (existing?.role === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
+    : (existingRole === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
   const upsert = await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -1303,31 +1307,28 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-target' };
           }
-          if (action === 'urole') {
-            await env.DB.prepare(
-              `UPDATE telegram_users SET role = ?, can_edit = ?
-                WHERE telegram_id = ? AND role != 'owner'`,
-            )
-              .bind(args[1], args[1] === 'admin' ? 1 : 0, targetId)
-              .run();
-          } else if (action === 'uview') {
-            await env.DB.prepare(
-              'UPDATE telegram_users SET can_view = ? WHERE telegram_id = ?',
-            )
-              .bind(Number(args[1]), targetId)
-              .run();
-          } else if (action === 'uedit') {
-            await env.DB.prepare(
-              "UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND role = 'admin'",
-            )
-              .bind(Number(args[1]), targetId)
-              .run();
-          } else if (action === 'uactive') {
-            await env.DB.prepare(
-              'UPDATE telegram_users SET active = ? WHERE telegram_id = ?',
-            )
-              .bind(Number(args[1]), targetId)
-              .run();
+          if (['urole', 'uview', 'uedit', 'uactive'].includes(action)) {
+            // كتابات إدارة المستخدمين كانت تتجاهل success:false فيُعلن
+            // النجاح والشاشة كما هي (تدريب+مراجعة 17:26 منفذان)، وحراس
+            // الدور حرفية فمالك «Owner » يُخفَّض وزر «Admin » ميت.
+            const sql = {
+              urole: `UPDATE telegram_users SET role = ?, can_edit = ?
+                WHERE telegram_id = ? AND lower(trim(role)) != 'owner'`,
+              uview: "UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role)) != 'owner'",
+              uedit: "UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role)) = 'admin'",
+              uactive: "UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role)) != 'owner'",
+            }[action];
+            const binds = action === 'urole'
+              ? [args[1], args[1] === 'admin' ? 1 : 0, targetId]
+              : [Number(args[1]), targetId];
+            const write = await env.DB.prepare(sql).bind(...binds).run();
+            const screen = await userDetailScreen(env, targetId);
+            if (!write || write.success === false) {
+              await reply(env, ctx, `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+              return { handled: true, reason: 'write-failed' };
+            }
+            await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+            return { handled: true, action };
           } else if (action === 'udel') {
             // تأكيد مجهول بلا بصمة كان يحذف تجسيدًا جديدًا بنفس الرقم
             // ودور مختلف بضغطة قديمة (تدريب 12:26): تسمية + بصمة حالة.
@@ -1338,12 +1339,17 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتحذفش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'no-such-user' };
             }
+            const targetRole = String(target.role ?? '').trim().toLowerCase();
+            if (targetRole === 'owner') {
+              await reply(env, ctx, '⚠️ ده مالك — ما بيتحذفش من هنا.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
+              return { handled: true, reason: 'owner-protected' };
+            }
             await reply(
               env,
               ctx,
-              `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[target.role] ?? target.role}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
+              `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[targetRole] ?? safeName(targetRole)}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
-                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${target.role}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}:${await nameTag(target.display_name)}`)],
+                [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${targetRole}:${target.can_view ? 1 : 0}:${target.can_edit ? 1 : 0}:${target.active ? 1 : 0}:${await nameTag(target.display_name)}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
               ]),
               fetchFn,
@@ -1353,18 +1359,27 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const target = await env.DB.prepare(
               'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
             ).bind(targetId).first();
+            const targetRole2 = String(target?.role ?? '').trim().toLowerCase();
             const fingerprint = target
-              ? [target.role, target.can_view ? '1' : '0', target.can_edit ? '1' : '0', target.active ? '1' : '0', await nameTag(target.display_name)]
+              ? [targetRole2, target.can_view ? '1' : '0', target.can_edit ? '1' : '0', target.active ? '1' : '0', await nameTag(target.display_name)]
               : null;
             if (!target || args.slice(1).join(':') !== fingerprint.join(':')) {
               const screen0 = await userDetailScreen(env, targetId);
               await reply(env, ctx, `⚠️ المستخدم اتغيّر من وقت التأكيد فما اتحذفش — راجع وأكّد من جديد.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
               return { handled: true, reason: 'stale-delete' };
             }
-            await env.DB.prepare('DELETE FROM telegram_users WHERE telegram_id = ?')
+            if (targetRole2 === 'owner') {
+              await reply(env, ctx, '⚠️ ده مالك — ما بيتحذفش من هنا.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
+              return { handled: true, reason: 'owner-protected' };
+            }
+            const del = await env.DB.prepare("DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role)) != 'owner'")
               .bind(targetId)
               .run();
             const screen = await usersScreen(env);
+            if (!del || del.success === false) {
+              await reply(env, ctx, `⚠️ الحذف ما اتكتبش في قاعدة البيانات فالمستخدم لسه موجود — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+              return { handled: true, reason: 'write-failed' };
+            }
             await reply(env, ctx, `اتحذف ✅\n\n${screen.text}`, screen.replyMarkup, fetchFn);
             return { handled: true, action };
           }

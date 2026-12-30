@@ -165,7 +165,7 @@ function normalizeBoard(data) {
       id: String(p.id),
       // اسم ببياض مزدوج/أخير ينهار بصريًا في HTML فيطابق جاره بلا مميّز
       // (تدريب 16:56 منفذ): التطبيع على الصيغة المعروضة نفسها.
-      name: String(p.name).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim() || 'بدون اسم',
+      name: String(p.name).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim() || 'بدون اسم',
       baseStreak: Number.isFinite(Number(p.baseStreak)) ? Math.max(0, Math.trunc(Number(p.baseStreak))) : 0, // سالب/كسري من مصدر شاذ كان يعرض سلسلة مستحيلة (مراجعة 17:26)
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
     }))
@@ -206,7 +206,7 @@ function normalizeBoard(data) {
   const settings = {
     // عنوان بسطر جديد يزوّر سطور حالة في أي سطح نصي (مراجعة 16:26)
     title: typeof s.title === 'string' && s.title.trim()
-      ? [...s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 64).join('')
+      ? [...s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 64).join('')
       : 'مبادرة رجال الفجر',
     showStreaks: s.showStreaks !== false,
     showTable: s.showTable !== false,
@@ -230,6 +230,13 @@ function applyBoard(board, keepSelected) {
   // serverDate مستقبلي بعيد واحد سمّم الجلسة: كل رد صحيح بعده اترفض
   // كأقدم (مراجعة 16:26 بـvm). سقف معقولية يومين فوق تاريخ الجهاز
   // (فارق منطقة زمنية/منتصف ليل) والرد الشاذ يُرفض كله كالأقدم.
+  // رد بلا serverDate صالح كان يُقبل و«النهاردة» تاريخ الجهاز صامتًا
+  // (مراجعة 17:26 منفذة): الرد يُرفض كله ويُسمّى سببه.
+  if (!board.serverDate) {
+    state.staleServerDate = true;
+    state.staleReason = 'missing';
+    return false;
+  }
   const capDate = new Date(); capDate.setDate(capDate.getDate() + 2);
   const capKey = capDate.getFullYear() + '-' + String(capDate.getMonth() + 1).padStart(2, '0')
     + '-' + String(capDate.getDate()).padStart(2, '0');
@@ -965,6 +972,10 @@ function wireEvents() {
       .filter((p) => statusOn(state.selected, p.id) !== 'present')
       .map((p) => ({ date: state.selected, participantId: p.id, status: 'present' }));
     if (entries.length === 0) { showMessage('الكل حاضر أصلًا في اليوم ده ✓', 'ok'); return; }
+    // قلب غائب مسجل لحاضر بضغطة واحدة بلا تأكيد عكس البوت (مراجعة
+    // 17:26): تأكيد يسمّي مَن سيُقلب قبل الكتابة.
+    const flipping = state.participants.filter((p) => statusOn(state.selected, p.id) === 'absent');
+    if (flipping.length && !window.confirm('هيتقلب غائب مسجل لحاضر: ' + flipping.map((p) => p.name).join('، ') + '. أكمل؟')) return;
     recordMany(entries);
   });
 
@@ -973,6 +984,8 @@ function wireEvents() {
       .filter((p) => statusOn(state.selected, p.id))
       .map((p) => ({ date: state.selected, participantId: p.id, status: null }));
     if (entries.length === 0) { showMessage('اليوم ده فاضي أصلًا، مفيش حاجة تتمسح.', ''); return; }
+    const recorded = state.participants.filter((p) => statusOn(state.selected, p.id));
+    if (!window.confirm('هيتمسح تسجيل اليوم كله (' + recorded.map((p) => p.name).join('، ') + '). أكمل؟')) return;
     recordMany(entries);
   });
 
@@ -1190,7 +1203,9 @@ async function refresh(manual) {
     renderAll();
     if (state.staleServerDate) showMessage(state.staleReason === 'future'
       ? 'وصل رد لوحة بتاريخ مستقبلي بعيد عن تاريخ جهازك — رفضناه كله وفضلنا على آخر نسخة، راجع ساعة الجهاز.'
-      : 'وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — رفضناه كله وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
+      : state.staleReason === 'missing'
+        ? 'وصل رد لوحة من غير تاريخ خادم صالح — رفضناه كله وفضلنا على آخر نسخة، راجع الشبكة/الوسيط.'
+        : 'وصل رد لوحة بتاريخ أقدم من آخر تاريخ شفناه — رفضناه كله وفضلنا على النهاردة الحالي، راجع الشبكة/الوسيط.', 'error');
     else if (manual) showMessage('اتجابت أحدث نسخة من الخادم ✓', 'ok');
   } catch (err) {
     if (seq !== state.refreshSeq) return; // فشل قديم لا يدهس نجاح أحدث (مراجعة 22:56)
@@ -1301,7 +1316,9 @@ async function init() {
       if (!applyBoard(board, false)) {
         state.modeReason = state.staleReason === 'future'
           ? '⚠ رد الخادم اترفض لأن تاريخه مستقبلي بعيد عن تاريخ جهازك (راجع ساعة الجهاز) — اللوحة فاضية لحد ما يتظبط. '
-          : '⚠ رد الخادم اترفض لأنه أقدم من آخر تاريخ معروف — اللوحة فاضية لحد ما يوصل رد أحدث. ';
+          : state.staleReason === 'missing'
+            ? '⚠ رد الخادم اترفض لأنه من غير تاريخ خادم صالح — اللوحة فاضية لحد ما يوصل رد سليم. '
+            : '⚠ رد الخادم اترفض لأنه أقدم من آخر تاريخ معروف — اللوحة فاضية لحد ما يوصل رد أحدث. ';
       }
       renderAll();
       if (state.staleServerDate) showMessage(state.modeReason.trim(), 'error');

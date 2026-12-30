@@ -747,3 +747,44 @@ test('حارس الخطة: نص تذكير بناقصين كتير تحت حد T
   assert.ok(sent[0].text.length <= 4096, `نص التذكير ${sent[0].text.length} فوق حد Telegram`);
   assert.match(sent[0].text, /تانيين/, 'قص أسماء التذكير غير معلن بعدد الباقي');
 });
+
+test('حارس الخطة: اكتمال أثناء جلب المستلمين يوقف التذكير وفوات الصباح يظهر مساءً', async () => {
+  // تدريب 17:26: إعادة الفحص كانت قبل جلب المستلمين فأُرسل تذكير
+  // يتهم مسجَّلين؛ ومراجعة 17:26: فوات الصباح اختفى داخل المساء.
+  const participants = [
+    { id: 1, name: 'سليم', base_streak: 0, sort: 1 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2 },
+  ];
+  let completed = false;
+  const DB = { prepare: (sql) => ({ bind() { return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: participants };
+      if (sql.includes('FROM records')) return { results: completed
+        ? participants.map((p) => ({ date: '2026-12-30', participant_id: p.id, status: 'present' }))
+        : [{ date: '2026-12-30', participant_id: 1, status: 'present' }] };
+      if (sql.includes('FROM telegram_users')) { completed = true; return { results: [{ telegram_id: 111 }] }; }
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-30T09:00:00Z'), fetchFn); // 11:00 القاهرة
+  assert.equal(result.reason, 'complete', `تذكير اتبعت بعد الاكتمال: ${JSON.stringify(result)}`);
+  assert.equal(sent.length, 0, 'رسالة تذكير وصلت رغم الاكتمال أثناء جلب المستلمين');
+  // 21:00 القاهرة وسجل فارغ ويوم ناقص: فوات صباح لا not-due أخضر
+  completed = false;
+  const DB2 = { prepare: (sql) => ({ bind() { return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: participants };
+      if (sql.includes('FROM records')) return { results: [{ date: '2027-01-01', participant_id: 1, status: 'present' }] };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const evening = reminderTimesForDate('2027-01-01').evening.hour;
+  const missed = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: DB2 },
+    new Date(`2027-01-01T${String(21 - 2).padStart(2, '0')}:00:00Z`), fetchFn);
+  if (evening > 21) assert.equal(missed.reason, 'missed-morning', `فوات صباح مساءً اتصنف ${missed.reason}`);
+  else assert.equal(missed.missedMorning, true, 'إرسال مسائي ابتلع فوات الصباح');
+});

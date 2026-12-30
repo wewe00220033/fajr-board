@@ -951,7 +951,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
-  assert.ok(w?.sql.includes("role != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
+  assert.ok(w?.sql.includes("lower(trim(role)) != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
 });
 
 test('حارس الخطة: vis بمفتاح خارج عناصر الإظهار مرفوض بلا كتابة', async () => {
@@ -3542,4 +3542,46 @@ test('حارس الخطة: كتابة ملتزمة غامضة لا تفك الح
   const again = await handleUpdate(update, envBot, fetchFn);
   assert.equal(again.reason, 'duplicate-update', 'إعادة تسليم أعادت تنفيذ أمر غامض');
   assert.equal(store.role, 'viewer', 'إعادة تسليم أعادت منح admin بعد تخفيضه');
+});
+
+test('حارس الخطة: كتابات إدارة المستخدمين تفحص النتيجة والمالك محمي بكل صيغة دور', async () => {
+  // تدريب+مراجعة 17:26 منفذان: حذف success:false أُعلن «اتحذف ✅»،
+  // وصف owner يُعطَّل ويُحذف، و«Owner » يُخفَّض بـ/adduser.
+  const { handleUpdate, safeName } = await import('../src/bot.js');
+  assert.ok(!safeName('أحمد\u202Eadmin').includes('\u202E'), 'محرف اتجاه باقٍ في الاسم المعروض');
+  const users = {
+    555: { telegram_id: 555, display_name: 'مشاهد', role: 'viewer', can_view: 1, can_edit: 0, active: 1 },
+    444444: { telegram_id: 444444, display_name: 'مالك', role: 'Owner ', can_view: 1, can_edit: 1, active: 1 },
+    55555: { telegram_id: 55555, display_name: 'مالك تاني', role: 'Owner ', can_view: 1, can_edit: 1, active: 1 },
+  };
+  const writes = [];
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: sql.includes('telegram_users') ? Object.values(users) : [] }; },
+    async first() { return sql.includes('telegram_users') ? (users[this.args?.[0]] ?? null) : null; },
+    async run() { writes.push(sql);
+      if (sql.includes('processed_updates')) return { success: true, meta: { changes: 1 } };
+      return { success: false, meta: { changes: 0 } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const view = await press('uview:555:0');
+  assert.equal(view.reason, 'write-failed', 'uview فاشل أُعلن نجاحًا');
+  assert.match(sent.at(-1).text, /ما اتكتبش/);
+  await press('udel:555');
+  const delBtn = JSON.stringify(sent.at(-1).reply_markup).match(/udel2:555:[^"]+/)?.[0];
+  assert.ok(delBtn, 'زر تأكيد الحذف غائب');
+  const del = await press(delBtn);
+  assert.equal(del.reason, 'write-failed', 'حذف فاشل أُعلن «اتحذف ✅»');
+  assert.doesNotMatch(sent.at(-1).text, /^اتحذف ✅/);
+  const ownerDel = await press('udel:444444');
+  assert.equal(ownerDel.reason, 'owner-protected', 'مالك بصيغة شاذة وصل لشاشة الحذف');
+  await press('uactive:444444:0');
+  assert.ok(writes.some((s) => s.includes("lower(trim(role)) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
+  const downgrade = await handleUpdate({ message: { message_id: 9, from: { id: 999 },
+    chat: { id: 999, type: 'private' }, text: '/adduser 55555 اسم جديد viewer' } }, envBot, fetchFn);
+  assert.ok(!writes.some((s) => s.includes('INSERT INTO telegram_users')), 'مالك «Owner » اتخفّض بـ/adduser');
+  assert.match(sent.at(-1).text, /مالك/, 'رفض تخفيض المالك بلا سبب معلن');
 });

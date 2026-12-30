@@ -173,6 +173,7 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   const { complete } = dayCompleteness(participants, records[date]);
 
   const slot = dueReminderSlot({ date, hour, complete, sentSlots });
+  const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
   if (!slot) {
     // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر
     // (تدريب 09:56 منفذ): أول ساعة بعد النافذة بلاغ أحمر مرة واحدة.
@@ -180,8 +181,10 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     // (تدريب 10:26 منفذ): عطل 9-13 أو مسائي كامل رجع not-due أخضر.
     // التصنيف حالة ممتدة لحد النافذة التالية، ومساء أمس يُفحص قبل
     // صباح النهاردة ما دام اليوم لسه ناقصًا وخانته ما اتبعتتش.
+    // فوات الصباح كان يختفي داخل نافذة المساء قبل خانته (مراجعة
+    // 17:26 منفذة): التصنيف لآخر اليوم لا لبداية المساء.
     const missedMorning = !complete && hour > REMINDER_WINDOWS.morning.endHour
-      && hour < REMINDER_WINDOWS.evening.startHour && !sentSlots.includes('morning');
+      && !sentSlots.includes('morning');
     let missedEvening = false;
     if (hour < REMINDER_WINDOWS.morning.startHour) {
       const y = new Date(`${date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
@@ -258,6 +261,23 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     await releaseClaim();
     throw err;
   }
+  // اكتمال أثناء جلب المستلمين كان يبعت تذكيرًا يتهم مسجَّلين
+  // (تدريب 17:26 منفذ): إعادة الفحص آخر خطوة قبل الأثر الخارجي،
+  // وأي await بعدها يعيد فتح السباق.
+  try {
+    fresh = await getBoardData(env);
+  } catch (err) {
+    await releaseClaim();
+    throw err;
+  }
+  if (!fresh.participants.length) {
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}) };
+  }
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}) };
+  }
   // النص من القراءة الطازجة لا لقطة ما قبل الحجز: تسجيل جزئي أثناء
   // التشغيلة كان يخلي التذكير يطالب بشخص اتسجل فعلًا (تدريب ومراجعة
   // 06:56 منفذان).
@@ -282,5 +302,5 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(retryAfter !== null ? { retryAfter } : {}) };
   }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(retryAfter !== null ? { retryAfter } : {}) };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(missedMorningFlag ? { missedMorning: true } : {}), ...(retryAfter !== null ? { retryAfter } : {}) };
 }
