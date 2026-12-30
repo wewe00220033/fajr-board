@@ -220,6 +220,9 @@ async function handleRecord(request, env) {
     status,
     updatedBy: 'web-admin',
   });
+  if (ok === 'write-failed') {
+    return json(request, env, { error: 'الكتابة فشلت في قاعدة البيانات — جرّب تاني.' }, 503);
+  }
   if (!ok) {
     return json(request, env, { error: 'المشارك مش موجود أو غير نشط.' }, 404);
   }
@@ -299,7 +302,7 @@ export default {
           console.log('reminders:', JSON.stringify(result));
           // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
           // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
-          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.failures?.length || result.releaseFailed) {
+          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.failures?.length || result.releaseFailed) {
             throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
           }
         })

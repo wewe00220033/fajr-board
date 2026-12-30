@@ -2297,8 +2297,8 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
     async run() { return { success: false, meta: { changes: 0 } }; },
   }) };
   assert.equal(await recordStatus({ DB: failDb },
-    { date: '2026-12-28', participantId: 1, status: 'present' }), false,
-    'غلاف D1 فاشل اتعلن نجاحًا');
+    { date: '2026-12-28', participantId: 1, status: 'present' }), 'write-failed',
+    'غلاف D1 فاشل اتعلن نجاحًا أو اتصنّف غير موجود');
 
   const claimWrites = [];
   const claimDb = { prepare: (sql) => ({
@@ -2391,7 +2391,7 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
   const reclaim = sqls.findIndex((s) => s.includes("seen_at < datetime('now', '-5 minutes')"));
   const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
   assert.ok(reclaim >= 0 && reclaim < claim, 'استرداد الحجز القديم غائب أو بعد الحجز');
-  assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+1 day')")),
+  assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
     'ختم إتمام الحجز غائب فالمكتمل يُسترد كأنه مات');
 });
 
@@ -2751,4 +2751,76 @@ test('حارس الخطة: charset بعد اقتباس مهرب في بارام�
   }), { VIEW_TOKEN: 'view-x', ADMIN_TOKEN: 'admin-x', DB: fake.DB });
   assert.equal(res.status, 200, 'اقتباس مهرب في بارامتر سابق رفض تسجيلًا سليمًا');
   assert.equal(fake.records['2026-12-28']?.[1], 'present', 'التسجيل السليم ما اتكتبش');
+});
+
+test('حارس الخطة: tg يرفض 500 بـok:true وبمهلة وCORS مثبّت ومسار index مرفوض', async () => {
+  // طفرات 09:56 تسربت: حذف !res.ok، وإضافة Allow-Credentials،
+  // وقبول /fajr-board/index.html عدّت كلها خضراء.
+  const { tg, safeBoardUrl, handleUpdate } = await import('../src/bot.js');
+  let seenSignal = null;
+  const errFetch = async (url, init) => {
+    seenSignal = init.signal;
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      status: 500, headers: { 'content-type': 'application/json' },
+    });
+  };
+  await assert.rejects(() => tg({ BOT_TOKEN: 'x' }, 'sendMessage', {}, errFetch),
+    'رد 500 بجسم ok:true اتقبل نجاحًا');
+  assert.ok(seenSignal instanceof AbortSignal, 'tg بلا مهلة إلغاء فيعلّق الحلقة');
+  const good = { BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test' };
+  assert.equal(safeBoardUrl({ ...good, BOARD_URL: 'https://example.test/fajr-board/index.html' }), null,
+    'مسار index.html بره عقد safeBoardUrl اتقبل');
+  const pre = await worker.fetch(new Request('https://x.test/api/board', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://example.test', 'Access-Control-Request-Method': 'GET' },
+  }), { VIEW_TOKEN: 'v', ALLOWED_ORIGIN: 'https://example.test' });
+  assert.deepEqual(Object.fromEntries([...pre.headers].filter(([k]) => k.startsWith('access-control') || k === 'vary')), {
+    'access-control-allow-origin': 'https://example.test',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'Authorization, Content-Type',
+    'access-control-max-age': '86400',
+    vary: 'Origin',
+  }, 'مجموعة هيدرز CORS اتوسعت صامتًا');
+  // إعادة adduser بدور صريح تحفظ can_edit الموقوف، وزر القائمة يحذّر المالك
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB,
+    BOARD_URL: 'https://example.test/other/', ALLOWED_ORIGIN: 'https://example.test' };
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 88888 اسم جديد admin' } }, envBot, fetchFn);
+  assert.deepEqual(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).at(-1)?.args,
+    [88888, 'اسم جديد', 'admin', 0], 'دور admin صريح أعاد تفعيل تسجيل موقوف');
+  sent.length = 0;
+  await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data: 'menu',
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('BOARD_URL مضبوط لكنه مرفوض')
+    && String(m.text ?? '').includes('ADMIN_TOKEN غير مضبوط')),
+  'زر تحديث القائمة أخفى تحذير صحة إعدادات المالك');
+});
+
+test('حارس الخطة: فشل كتابة API يرجع 503 وخانة صباح فائتة بلاغ أحمر', async () => {
+  // مراجعة+تدريب 09:56 منفذان: فشل كتابة اتصنّف 404، وفوات نافذة
+  // الصباح كلها اتصنّف not-due أخضر.
+  const failDb = { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return sql.includes('FROM participants') ? { id: 1 } : null; },
+    async all() { return { results: [] }; },
+    async run() { return { success: false, meta: { changes: 0 } }; },
+  }) };
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', DB: failDb });
+  assert.equal(res.status, 503, 'فشل كتابة D1 اتصنّف غير 503');
+  const { runReminders } = await import('../src/reminders.js');
+  const fake = fakeDb();
+  const missed = await runReminders({ DB: fake.DB }, new Date('2026-12-30T10:00:00Z'));
+  assert.equal(missed.reason, 'missed-morning', `خانة صباح فائتة اتصنّفت ${missed.reason}`);
 });

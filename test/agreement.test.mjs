@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 251, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 254, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -582,13 +582,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 549, `عدد المهام نقص: ${tasks.tasks.length} < 549`);
-  assert.ok(Math.max(...ids) >= 539, 'أعلى رقم مهمة نقص عن 539: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 573, `عدد المهام نقص: ${tasks.tasks.length} < 573`);
+  assert.ok(Math.max(...ids) >= 573, 'أعلى رقم مهمة نقص عن 573: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 320, `قواعد مرآة الحارس نقصت: ${rules.length} < 320`);
+  assert.ok(rules.length >= 360, `قواعد مرآة الحارس نقصت: ${rules.length} < 360`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -823,7 +823,7 @@ test('حارس الخطة: نفي .gitignore بقائمة سماح ضيقة بس
   // مراجعة 08:26: !config.js بعد نمط الاستثناء يعيد إدخال السر واختبار
   // وجود سطر الاستثناء يفضل أخضر.
   const negations = gitignore.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('!'));
-  assert.deepEqual(negations, ['!.env.example'], `نفي غير مراجع في .gitignore: ${negations}`);
+  assert.deepEqual(negations, ['!.env.example', '!.dev.vars.example', '!config.example.js'], `نفي غير مراجع في .gitignore: ${negations}`);
 });
 
 test('حارس الخطة: جرد workflows كله ملف واحد مراجع', () => {
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=46', 'app.js?v=46',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=47', 'app.js?v=47',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=46']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=47']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2263,7 +2263,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 569, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 573, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2420,4 +2420,17 @@ test('حارس الخطة: قائمة وسوم el مثبّتة ومحددات ح
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.equal(manifest.background_color, manifest.theme_color,
     'خلفية بداية PWA لا تطابق الغامق الافتراضي');
+});
+
+test('حارس الخطة: صيغ ملفات الأسرار المحلية مستثناة وترميز viewToken داخل try', () => {
+  // مراجعة 09:56: .dev.vars.local وconfig.local.js و.envrc كانت
+  // غير مستثناة فيرفعها git add .، وبناء رابط اللوحة بره try رمى
+  // URIError على surrogate وحيد قبل بديل المشرف.
+  const ignore = read('.gitignore').split('\n').map((l) => l.trim());
+  for (const pat of ['.dev.vars.*', '!.dev.vars.example', 'config.*.js', '!config.example.js', '.envrc']) {
+    assert.ok(ignore.includes(pat), `نمط استثناء أسرار غائب من .gitignore: ${pat}`);
+  }
+  const fn = appJs.slice(appJs.indexOf('async function fetchBoardData'));
+  assert.ok(fn.indexOf('try {') < fn.indexOf('encodeURIComponent(state.viewToken)'),
+    'ترميز viewToken بره try فيرمي قبل بديل المشرف');
 });

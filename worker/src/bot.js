@@ -150,8 +150,10 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
       .run();
   }
   // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
-  if (result?.success === false) return false;
-  if (status !== null && result?.meta && result.meta.changes === 0) return false;
+  // وفشل الكتابة كان يُصنّف «المشارك مش موجود» (مراجعة 09:56 منفذة):
+  // نتيجة مميزة، والمستهلكون يقارنون === true لا الحقيقة العامة.
+  if (result?.success === false) return 'write-failed';
+  if (status !== null && result?.meta && result.meta.changes === 0) return 'write-failed';
   return true;
 }
 
@@ -163,6 +165,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
+  const failed = [];
   for (const p of results) {
     // سباق «الكل حاضر» (تدريب 07:56 منفذ): غياب يُكتب أثناء الحلقة كان
     // يُقلب حاضرًا رغم إنه لم يُسمَّ في أي تأكيد. إعادة فحص الحالة قبل
@@ -173,9 +176,10 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     if (existing?.status === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; }
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
-    if (await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy })) recorded += 1;
+    const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy });
+    if (outcome === true) recorded += 1; else failed.push(p);
   }
-  return { recorded, skipped };
+  return { recorded, skipped, failed, total: results.length };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -183,6 +187,9 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 /** نداء Telegram Bot API. fetchFn قابل للحقن عشان الاختبارات. */
 export async function tg(env, method, payload, fetchFn = fetch) {
   const res = await fetchFn(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+    // بلا مهلة تعليق أول مستقبِل يجمّد الحلقة والحجز يمنع التعويض
+    // (تدريب 09:56 منفذ): التعليق فشل محسوب لا انتظار أبدي.
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -319,6 +326,17 @@ function mainMenu(env, user) {
 
 // مستخدم نشط بلا أي صلاحية كانت قائمته فارغة والنص يقول «اختار من
 // القائمة» فيظن البوت مكسورًا (مراجعة 04:56): السبب يظهر صريحًا.
+// تحذير صحة إعدادات المالك سطح واحد لكل مداخل القائمة: زر تحديث
+// القائمة كان يخفي تحذير BOARD_URL وغياب ADMIN_TOKEN بلا تحذير أصلًا
+// (مراجعة 09:56 منفذة).
+function ownerHealthWarning(env, user) {
+  if (!isOwner(user)) return '';
+  const parts = [];
+  if (env.BOARD_URL && !safeBoardUrl(env)) parts.push('BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN');
+  if (!env.ADMIN_TOKEN) parts.push('ADMIN_TOKEN غير مضبوط فزرار فتح الموقع كمشرف مخفي');
+  return parts.length ? `\n\n⚠️ تنبيه للمالك: ${parts.join('؛ ')}.` : '';
+}
+
 function menuText(env, user, greeting) {
   return !canView(user) && !canEdit(user) && !isOwner(user)
     ? 'صلاحياتك في البوت موقوفة حاليًا — كلّم المالك لو ده مش مقصود، وبعد ما يفعّلها دوس «تحديث القائمة».'
@@ -651,8 +669,10 @@ async function parseAddUser(env, text) {
   if (!roleMatch && existing?.role === 'admin') role = 'admin';
   // إعادة /adduser بلا دور كانت ترجّع can_edit=1 لمشرف أُوقف تسجيله
   // عمدًا بزر uedit (مراجعة 04:56): غياب الدور يحفظ علم التسجيل كمان.
+  // وإعادة إضافة مشرف قائم بدور admin صريح لتغيير الاسم كانت تعيد
+  // تفعيل تسجيل موقوف عمدًا بلا إعلان (مراجعة 09:56 منفذة).
   const canEdit = role !== 'admin' ? 0
-    : (!roleMatch && existing?.role === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
+    : (existing?.role === 'admin' ? (existing.can_edit ? 1 : 0) : 1);
   const upsert = await env.DB.prepare(
     `INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active)
      VALUES (?, ?, ?, 1, ?, 1)
@@ -712,11 +732,13 @@ async function releaseUpdateClaim(env, updateId) {
  */
 export async function handleUpdate(update, env, fetchFn = fetch) {
   const result = await handleUpdateInner(update, env, fetchFn);
-  // ختم إتمام الحجز: seen_at مستقبلي يفرّق «تم» عن «جارٍ مات في
+  // ختم إتمام الحجز +2 يوم: ختم +1 كان يدخل نافذة الاسترداد بعد
+  // 24 ساعة و5 دقائق فيعيد تنفيذ أمر متمم (مراجعة 09:56 منفذة).
+  // seen_at مستقبلي يفرّق «تم» عن «جارٍ مات في
   // المنتصف» فيسترد الثاني بعد مهلة ولا يُعاد تنفيذ الأول (تدريب 06:56).
   if (result?.handled && Number.isInteger(update?.update_id)) {
     await env.DB.prepare(
-      "UPDATE processed_updates SET seen_at = datetime('now', '+1 day') WHERE update_id = ?",
+      "UPDATE processed_updates SET seen_at = datetime('now', '+2 days') WHERE update_id = ?",
     ).bind(update.update_id).run().catch(() => {});
   }
   return result;
@@ -881,7 +903,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       }
       if (action === 'menu') {
         await answerCallback();
-        await reply(env, ctx, menuText(env, user, '🕌 مبادرة رجال الفجر\nاختار من القائمة:'), mainMenu(env, user), fetchFn);
+        await reply(env, ctx, menuText(env, user, '🕌 مبادرة رجال الفجر\nاختار من القائمة:') + ownerHealthWarning(env, user), mainMenu(env, user), fetchFn);
       } else if (action === 'board') {
         if (!canView(user)) {
           await answerCallback('مش مسموح لك تشوف اللوحة.');
@@ -947,7 +969,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           status,
           updatedBy: `telegram:${fromId}`,
         });
-        await answerCallback(ok ? 'اتسجل ✅' : 'المشارك مش موجود.');
+        await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.');
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (action === 'all') {
@@ -997,9 +1019,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'confirm-all' };
           }
         }
-        const { recorded: count, skipped } = await recordAllPresent(
+        const { recorded: count, skipped, failed } = await recordAllPresent(
           env, date, `telegram:${fromId}`, snapshot ?? confirmedIds);
-        await answerCallback(skipped.length
+        // فشل كتابة واحد كان يُعلن «الكل حاضر (2)» لثلاثة (مراجعة 09:56)
+        await answerCallback(failed.length
+          ? `⚠️ اتسجل حاضر (${count}) وفشلت كتابة: ${failed.map((p) => p.name).join('، ')} — جرّب تاني.`
+          : skipped.length
           ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد: ${skipped.map((p) => p.name).join('، ')}`
           : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         const screen = await recordScreen(env, date);
@@ -1139,9 +1164,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // BOARD_URL مضبوط ومرفوض (إعادة تسمية/دومين مخصص) كان يُسقط زراري
       // اللوحة والمشرف صامتًا والموقع شغال (تدريب+مراجعة 08:26): الفشل
       // المغلق الأمني له إشارة صحة صريحة للمالك.
-      const boardUrlWarning = isOwner(user) && env.BOARD_URL && !safeBoardUrl(env)
-        ? '\n\n⚠️ تنبيه للمالك: BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN.'
-        : '';
+      const boardUrlWarning = ownerHealthWarning(env, user);
       await sendMessage(
         env,
         chatId,

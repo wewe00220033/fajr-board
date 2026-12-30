@@ -164,11 +164,15 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
 
   const slot = dueReminderSlot({ date, hour, complete, sentSlots });
   if (!slot) {
+    // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر
+    // (تدريب 09:56 منفذ): أول ساعة بعد النافذة بلاغ أحمر مرة واحدة.
+    const missedMorning = !complete && hour === REMINDER_WINDOWS.morning.endHour + 1
+      && !sentSlots.includes('morning');
     return {
       sent: false,
       date,
       hour,
-      reason: complete ? 'complete' : 'not-due',
+      reason: complete ? 'complete' : missedMorning ? 'missed-morning' : 'not-due',
       times: reminderTimesForDate(date),
     };
   }

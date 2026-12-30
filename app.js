@@ -264,10 +264,12 @@ function enterDemo(reason) {
 /* ================= الاتصال بالـAPI ================= */
 
 async function fetchBoardData() {
-  const url = state.apiBase + '/api/board?view=' + encodeURIComponent(state.viewToken);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
+    // بناء الرابط بره try كان يرمي URIError على viewToken بـsurrogate
+    // وحيد قبل بديل المشرف فينزّل اللوحة للتجريبي (مراجعة 09:56 منفذة).
+    const url = state.apiBase + '/api/board?view=' + encodeURIComponent(state.viewToken);
     const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
     if (!res.ok) throw Object.assign(new Error('الخادم رد بـ ' + res.status), { status: res.status });
     return { board: normalizeBoard(await res.json()), reason: '' };
