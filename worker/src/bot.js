@@ -111,6 +111,14 @@ export async function getBoardData(env) {
 
   assertD1Read(participantsRes, 'participants');
   assertD1Read(recordsRes, 'records');
+  // مشارك بمعرّف صفر/سالب (استيراد/استعادة) كان يمنع اكتمال اليوم
+  // للأبد ولا يُسجَّل من أي باب (تدريب 20:26 منفذ): عزل عند حد القراءة
+  // وإعلان في اللوج بدل تمريره لكل مستهلك مانعًا صامتًا.
+  const validParticipants = participantsRes.results.filter((p) => {
+    if (Number.isSafeInteger(p.id) && p.id > 0) return true;
+    console.error('board participant with invalid id dropped:', p.id);
+    return false;
+  });
   const records = {};
   for (const row of recordsRes.results) {
     // حالة بصيغة شاذة ('Absent ') كانت حقيقة مزدوجة بين الأسطح وقلب
@@ -126,13 +134,14 @@ export async function getBoardData(env) {
       console.error('board record with invalid date dropped:', row.date, row.participant_id);
       continue;
     }
+    if (!Number.isSafeInteger(row.participant_id) || row.participant_id <= 0) continue;
     const norm = normalizeStatus(row.status);
     if (norm === 'present' || norm === 'absent') (records[row.date] ??= {})[row.participant_id] = norm;
   }
 
   const { startDate, ...publicSettings } = settings;
   return {
-    participants: participantsRes.results.map((p) => ({
+    participants: validParticipants.map((p) => ({
       id: p.id,
       name: safeName(p.name), // سقف/تعقيم عند حد القراءة لكل الأسطح (مراجعة 17:56)
       baseStreak: p.base_streak,
@@ -215,11 +224,12 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const results = assertD1Read(await env.DB.prepare(
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all(), 'participants');
+  const validResults = results.filter((p) => Number.isSafeInteger(p.id) && p.id > 0);
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
   const failed = [];
-  for (const p of results) {
+  for (const p of validResults) {
     // سباق «الكل حاضر» (تدريب 07:56 منفذ): غياب يُكتب أثناء الحلقة كان
     // يُقلب حاضرًا رغم إنه لم يُسمَّ في أي تأكيد. إعادة فحص الحالة قبل
     // كتابة كل مشارك: غائب غير موجود في لقطة التأكيد يُتخطى ويُسمّى.
@@ -241,9 +251,9 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const after = assertD1Read(await env.DB.prepare(
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all(), 'participants-after');
-  const seen = new Set(results.map((x) => x.id));
+  const seen = new Set(validResults.map((x) => x.id));
   const late = after.filter((x) => !seen.has(x.id));
-  return { recorded, skipped, failed, total: results.length, late };
+  return { recorded, skipped, failed, total: validResults.length, late: late.filter((x) => Number.isSafeInteger(x.id) && x.id > 0) };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -289,8 +299,9 @@ export async function tg(env, method, payload, fetchFn = fetch) {
   return data.result;
 }
 
-export function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
-  return tg(
+export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
+  try {
+    return await tg(
     env,
     'sendMessage',
     {
@@ -299,10 +310,21 @@ export function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       // رد بلا message_thread_id يهبط في General والمستخدم في موضوعه
       // (تدريب 05:56 منفذ): عنوان الرد جزء من سياق الطلب.
-      ...(Number.isInteger(threadId) ? { message_thread_id: threadId } : {}),
-    },
-    fetchFn,
-  );
+        ...(Number.isInteger(threadId) ? { message_thread_id: threadId } : {}),
+      },
+      fetchFn,
+    );
+  } catch (e) {
+    // موضوع اتحذف قبل الرد: التأكيد ورسالة الخطأ ماتا معًا في نفس
+    // العنوان الميت فتم منح admin بلا أي إبلاغ (تدريب 20:26 منفذ).
+    // إعادة إرسال واحدة بلا message_thread_id لأخطاء العنوانة فقط.
+    if (!Number.isInteger(threadId) || !/message thread not found/i.test(String(e?.message ?? ''))) throw e;
+    return tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    }, fetchFn);
+  }
 }
 
 const inline = (rows) => ({ inline_keyboard: rows });
@@ -427,7 +449,15 @@ export const safeName = (name) => {
   const units = typeof Intl !== 'undefined' && Intl.Segmenter
     ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((s) => s.segment)
     : [...flat];
-  return units.length > 64 ? units.slice(0, 63).join('') + '…' : flat;
+  // سقف الغرافيم وحده لا يحدّ الطول: اسم «أ» + 5000 علامة تشكيل
+  // غرافيم واحد بـ5001 وحدة كسر حد Telegram (مراجعة 20:26 منفذة).
+  // سقف ثانٍ بوحدات UTF-16 بحدود غرافيم.
+  let out = '';
+  for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
+    if (out.length + unit.length > 255) return out + '…';
+    out += unit;
+  }
+  return units.length > 64 ? out.slice(0, 255) + '…' : out;
 };
 
 // مفتاح مقارنة الأسماء المعروضة: NFC/NFD والتطويل والتشكيل وياء/كاف
@@ -652,7 +682,10 @@ async function settingGen(env, key) {
   if (!row) return 0;
   // قيمة فاسدة كانت ترجع صفرًا فتُحيي أقدم الأزرار (مراجعة 18:56):
   // الفاسد «غير معروف» يُرفض، لا صفر.
+  // «007» غير قانونية كانت تقفل الأزرار للأبد برسالة «اتغيّر» المضللة
+  // لأن CAS يقارن بـ«7» (مراجعة 20:26 منفذة): غير القانونية فاسدة.
   return /^\d+$/.test(String(row.value)) && Number.isSafeInteger(Number(row.value))
+    && String(Number(row.value)) === String(row.value)
     ? Number(row.value) : null;
 }
 // حجز الجيل ذرّيًا قبل الكتابة (تدريب 19:26 منفذ بحاجز): فحص ثم كتابة
@@ -661,7 +694,7 @@ async function settingGen(env, key) {
 // يُصفَّر إلى 1 فيُحيي أقدم زر (مراجعة 19:26 منفذة).
 async function claimSettingGen(env, key, expected) {
   if (expected === null || expected >= Number.MAX_SAFE_INTEGER - 1) return false;
-  const saved = expected === 0
+  let saved = expected === 0
     ? await env.DB.prepare(
       'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
     ).bind(key, '1').run()
@@ -669,6 +702,15 @@ async function claimSettingGen(env, key, expected) {
       'UPDATE settings SET value = ? WHERE key = ? AND value = ?',
     ).bind(String(expected + 1), key, String(expected)).run();
   if (!saved || saved.success === false) return null; // فشل قاعدة لا قِدَم زر
+  if (expected === 0 && saved.meta && saved.meta.changes === 0) {
+    // صف موجود بقيمة «0» (يدوي/استعادة) كان يقفل الأزرار للأبد لأن
+    // INSERT OR IGNORE يفشل دائمًا (مراجعة 20:26 منفذة): CAS ثانٍ على
+    // «0» نفسها — والجيل الأعلى من صفر لا يطابق فيبقى الزر القديم مرفوضًا.
+    saved = await env.DB.prepare(
+      'UPDATE settings SET value = ? WHERE key = ? AND value = ?',
+    ).bind('1', key, '0').run();
+    if (!saved || saved.success === false) return null;
+  }
   return !saved.meta || saved.meta.changes === 1;
 }
 async function bumpSettingGen(env, key) {

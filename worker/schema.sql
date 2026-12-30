@@ -7,7 +7,7 @@ PRAGMA foreign_keys = ON;
 
 -- المشاركون في اللوحة. base_streak = السلسلة قبل أول يوم مسجل في records.
 CREATE TABLE IF NOT EXISTS participants (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  id          INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0), -- صفر مستورد كان مانع اكتمال أبدي (تدريب 20:26)
   name        TEXT    NOT NULL,
   base_streak INTEGER NOT NULL DEFAULT 0 CHECK (base_streak >= 0),
   sort        INTEGER NOT NULL DEFAULT 0,

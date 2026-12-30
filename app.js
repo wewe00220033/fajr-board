@@ -160,7 +160,7 @@ function normalizeBoard(data) {
     throw new Error('الرد مش فيه مشاركين');
   }
   const participants = data.participants
-    .filter((p) => p && p.id !== undefined && p.name)
+    .filter((p) => p && p.id !== undefined && !(Number.isFinite(Number(p.id)) && Number(p.id) <= 0) && p.name) // معرّف صفر زومبي لا يُسجَّل، ونصي التجريبي يبقى (تدريب 20:26)
     .map((p, i) => ({
       id: String(p.id),
       // اسم ببياض مزدوج/أخير ينهار بصريًا في HTML فيطابق جاره بلا مميّز
@@ -173,7 +173,14 @@ function normalizeBoard(data) {
         const units = typeof Intl !== 'undefined' && Intl.Segmenter
           ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((x) => x.segment)
           : [...flat];
-        return units.length > 64 ? units.slice(0, 63).join('') + '…' : flat;
+        // سقف غرافيم بلا سقف وحدات: عنقود تشكيل 5000 وحدة عدّى
+        // (مراجعة 20:26 منفذة) — سقف ثانٍ بوحدات UTF-16.
+        let out = '';
+        for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
+          if (out.length + unit.length > 255) return out + '…';
+          out += unit;
+        }
+        return units.length > 64 ? out.slice(0, 255) + '…' : out;
       })(),
       baseStreak: Number.isFinite(Number(p.baseStreak)) ? Math.max(0, Math.trunc(Number(p.baseStreak))) : 0, // سالب/كسري من مصدر شاذ كان يعرض سلسلة مستحيلة (مراجعة 17:26)
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
@@ -1266,8 +1273,16 @@ async function init() {
       try { history.replaceState(null, '', clean.pathname + clean.search); }
       catch (e) { adminLinkError = 'ما قدرناش نمسح توكن المشرف من عنوان الصفحة — امسح جزء #admin= من الرابط يدويًا وما تشاركش الرابط ده.'; }
       if (/^[\x21-\x7E]+$/.test(token)) {
-        try { localStorage.setItem(ADMIN_KEY, token); }
-        catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
+        // رابط قديم بتوكن ملغي دهس توكنًا مدوَّرًا صالحًا مخزّنًا بلا
+        // تحقق فقفل المشرف برّه (تدريب 20:26 منفذ): اعتماد وارد لا
+        // يستبدل قائمًا مختلفًا صامتًا — الخروج الصريح أولًا.
+        const stored = apiAdminToken();
+        if (stored && stored !== token) {
+          adminLinkError = '⚠ رابط المشرف ده فيه توكن مختلف عن المحفوظ في المتصفح فما استبدلناش المحفوظ — لو قصدك تدوير التوكن اخرج من وضع المشرف الأول وبعدين افتح الرابط تاني.';
+        } else {
+          try { localStorage.setItem(ADMIN_KEY, token); }
+          catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
+        }
       } else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
     } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])admin(?:=|&|;|$)/i.test(location.hash)) {
       // توكن مشرف في ?admin= (تحويل مشاركة/نسخ خاطئ) كان يبقى في العنوان
@@ -1322,9 +1337,14 @@ async function init() {
     if (apiBaseError) apiBase = '';
   }
   const viewToken = config && typeof config.viewToken === 'string' ? config.viewToken : '';
+  // viewToken ببياض/surrogate في config محلي كان يبان عطل API عام
+  // (مراجعة 20:26 منفذة): نفس تسمية إعداد apiBase قبل أي جلب.
+  const viewTokenError = viewToken && (/\s/.test(viewToken)
+    || (typeof viewToken.isWellFormed === 'function' && !viewToken.isWellFormed()))
+    ? 'إعداد viewToken غلط: فيه مسافة أو حرف تالف — صحّحه في config.js.' : '';
 
-  if (!apiBase || !viewToken) {
-    enterDemo(apiBaseError || (config
+  if (!apiBase || !viewToken || viewTokenError) {
+    enterDemo(apiBaseError || viewTokenError || (config
       ? 'ملف config.js موجود بس ناقص apiBase أو viewToken، فشغالين تجريبي.'
       : 'ملف config.js مش موجود، فشغالين تجريبي.'));
     renderAll();

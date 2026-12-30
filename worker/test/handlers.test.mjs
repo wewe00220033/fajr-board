@@ -3975,3 +3975,106 @@ test('حارس الخطة: مالك قاعدة قديم وصفحة تسجيل و
   assert.ok(screen && screen.text.includes('صفحة 2 من 2'),
     `سياق صفحة التسجيل ضاع: ${screen?.text?.slice(0, 80)}`);
 });
+
+test('حارس الخطة: موضوع ميت ومشارك صفر وجيل 0/007 وسقف وحدات الاسم (20:26)', async () => {
+  const { sendMessage, safeName, getBoardData, handleUpdate } = await import('../src/bot.js');
+  // تدريب: موضوع اتحذف قبل الرد فمات التأكيد والخطأ معًا بعد منح admin.
+  const payloads = [];
+  const threadFetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    payloads.push(body);
+    if (body.message_thread_id) {
+      return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: message thread not found' }),
+        { status: 400, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  await sendMessage({ BOT_TOKEN: 'x' }, 999, 'تم', undefined, threadFetch, 42);
+  assert.equal(payloads.length, 2, 'لا إعادة إرسال بعد موت الموضوع');
+  assert.ok(!('message_thread_id' in payloads[1]), 'إعادة الإرسال لسه موجّهة للموضوع الميت');
+  // مراجعة: سقف الغرافيم وحده مرّر 5001 وحدة.
+  assert.ok(safeName('أ' + 'ً'.repeat(5000)).length <= 256, 'اسم عنقود تشكيل تجاوز سقف الوحدات');
+  // تدريب: مشارك id=0 مانع اكتمال أبدي لا يُسجَّل من أي باب.
+  const boardEnv = { DB: { prepare: (sql) => ({
+    bind() { return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [
+        { id: 0, name: 'زومبي', base_streak: 0, sort: 0 },
+        { id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      if (sql.includes('FROM records')) return { results: [
+        { date: '2026-12-30', participant_id: 0, status: 'present' }] };
+      return { results: [] };
+    },
+  }) } };
+  const board = await getBoardData(boardEnv);
+  assert.deepEqual(board.participants.map((p) => p.id), [1], 'مشارك صفر عدّى حد القراءة');
+  assert.deepEqual(board.records, {}, 'سجل مشارك صفر عدّى حد القراءة');
+  // مراجعة: visgen='0' قفل الأزرار للأبد و'007' برسالة مضللة.
+  const makeEnv = (visgen) => {
+    const settings = new Map([['visgen', visgen], ['showTable', '1']]);
+    const processed = new Set();
+    const sent = [];
+    const DB = { prepare: (sql) => ({
+      args: [],
+      bind(...a) { this.args = a; return this; },
+      async all() {
+        if (sql.includes('FROM settings')) return { results: [...settings].map(([key, value]) => ({ key, value })) };
+        return { results: [] };
+      },
+      async first() {
+        if (sql.includes('FROM settings')) {
+          const v = settings.get(this.args[0]);
+          return v === undefined ? null : { value: v };
+        }
+        return null;
+      },
+      async run() {
+        if (sql.includes('processed_updates')) {
+          if (sql.startsWith('DELETE')) { processed.delete(this.args[0]); return { success: true, meta: { changes: 1 } }; }
+          if (processed.has(this.args[0])) return { success: true, meta: { changes: 0 } };
+          processed.add(this.args[0]);
+          return { success: true, meta: { changes: 1 } };
+        }
+        if (sql.includes('INTO settings')) {
+          const [key, value] = this.args;
+          if (sql.includes("WHERE settings.value = '0'")) {
+            if (settings.has(key) && settings.get(key) !== '0') return { success: true, meta: { changes: 0 } };
+            settings.set(key, '1');
+            return { success: true, meta: { changes: 1 } };
+          }
+          if (sql.includes('INSERT OR IGNORE') && settings.has(key)) return { success: true, meta: { changes: 0 } };
+          settings.set(key, value);
+          return { success: true, meta: { changes: 1 } };
+        }
+        if (sql.startsWith('UPDATE settings')) {
+          const [value, key, expected] = this.args;
+          if (settings.get(key) !== expected) return { success: true, meta: { changes: 0 } };
+          settings.set(key, value);
+          return { success: true, meta: { changes: 1 } };
+        }
+        return { success: true, meta: { changes: 1 } };
+      },
+    }) };
+    const fetchFn = async (url, opts) => {
+      sent.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ ok: true, result: {} }),
+        { headers: { 'content-type': 'application/json' } });
+    };
+    return { env: { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB }, fetchFn, settings, sent };
+  };
+  const pressVis = (ctx, gen) => handleUpdate({
+    update_id: 7001,
+    callback_query: { id: 'cb-vis', from: { id: 999 }, data: `vis:showTable:0:${gen}`,
+      message: { message_id: 5, chat: { id: 999, type: 'private' } } },
+  }, ctx.env, ctx.fetchFn);
+  const zero = makeEnv('0');
+  const zeroRes = await pressVis(zero, 0);
+  assert.notEqual(zeroRes.reason, 'stale-vis-button', 'جيل 0 المخزن قفل زر الإظهار');
+  assert.equal(zero.settings.get('showTable'), '0', 'ضغطة vis بجيل 0 ما كتبتش');
+  const padded = makeEnv('007');
+  const paddedRes = await pressVis(padded, 7);
+  assert.equal(paddedRes.reason, 'stale-vis-button', 'جيل 007 غير القانوني نفّذ');
+  assert.ok(padded.sent.some((m) => String(m.text ?? '').includes('فاسد')),
+    'جيل 007 بلا تشخيص فساد صريح');
+});

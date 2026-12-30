@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 318, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 320, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=65') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=66') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1507,7 +1507,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=65', 'index.html', 'styles.css?v=65'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=66', 'index.html', 'styles.css?v=66'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1780,7 +1780,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=65']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=66']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2301,7 +2301,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 628, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 629, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2940,4 +2940,45 @@ test('حارس الخطة: shell/repository في CI ومفاتيح vars وعدّ
     `مفاتيح [vars] غير مغلقة: ${varKeys} — سر مكتوب في الريبو؟`);
   assert.doesNotMatch(allTestSources, /\/\*\s*\n?test\(['"]/,
     'اختبار معلّق كتليًا محسوب في الحد الأدنى النصي');
+});
+
+test('حارس الخطة: النهاردة الناقص يفضل ناقصًا وAccept ورابط المشرف وviewToken محروسة (20:26)', async () => {
+  // طفرة M1: date >= today في isMissingDay أخفت ناقص النهاردة وعدّت
+  // 318/318 — اختبار سلوكي بالدوال المستخرجة نفسها.
+  const missingFn = section(appJs, 'function isMissingDay(date)', 'function isCompleteDay');
+  const oldestFn = section(appJs, 'function findOldestMissing()', 'function findNextMissingAfter');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const state = { today: '2026-12-30', participants: [{ id: 1 }, { id: 2 }],
+      records: { '2026-12-30': { 1: 'present' } } };
+    const statusOn = (date, pid) => state.records[date]?.[pid] ?? null;
+    const isBeforeStart = () => false;
+    const searchLowerBound = () => '2026-12-30';
+    const addDays = (d, n) => d;
+    ${missingFn}
+    ${oldestFn}
+    this.todayMissing = isMissingDay('2026-12-30');
+    this.oldest = findOldestMissing();
+  `, sandbox);
+  assert.equal(sandbox.todayMissing, true, 'النهاردة الناقص اختفى من «ناقص ؟»');
+  assert.equal(sandbox.oldest, '2026-12-30', 'أقدم ناقص تخطّى النهاردة');
+  // طفرة M4: حذف Accept من الجلب الأساسي عدّى — العقد مثبّت في المسارين.
+  const fetchFn = section(appJs, 'async function fetchBoardData()', 'async function postRecord');
+  assert.equal((fetchFn.match(/Accept: 'application\/json'/g) ?? []).length, 2,
+    'ترويسة Accept غائبة من مسار جلب اللوحة الأساسي أو البديل');
+  // تدريب: رابط مشرف قديم دهس توكنًا مدوَّرًا صالحًا بلا تحقق.
+  assert.match(appJs, /const stored = apiAdminToken\(\);\s*\n\s*if \(stored && stored !== token\)/,
+    'رابط المشرف يستبدل توكنًا محفوظًا مختلفًا صامتًا');
+  // مراجعة: viewToken ببياض في config محلي بلا رسالة إعداد مسمّاة.
+  assert.match(appJs, /viewTokenError = viewToken &&/, 'viewToken بلا تحقق صيغة عند القراءة');
+  assert.match(appJs, /إعداد viewToken غلط/, 'خطأ viewToken غير مسمّى');
+  // مراجعة: فهارس سجل الشغل ناقصة وملفات أرشيف بلا وسم.
+  const logReadme = read('سجل-الشغل/README.md');
+  for (const f of ['progress.md', 'tasks.json', 'استئناف.md', 'سجل-حي.md', 'ملفات.md', 'حارس-الخطة-مرآة.md']) {
+    assert.ok(logReadme.includes(f), `فهرس سجل الشغل ناقص ${f}`);
+  }
+  assert.match(read('سجل-الشغل/مقفول.md'), /أرشيف/, 'مقفول.md أرشيف بلا وسم');
+  assert.match(read('سجل-الشغل/سجل-حي.md'), /أرشيف/, 'سجل-حي.md أرشيف بلا وسم');
+  assert.match(read('سجل-الشغل/ملفات.md'), /app\.js/, 'ملفات.md لا يذكر ملفات المشروع');
 });
