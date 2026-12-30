@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v64';
+const CACHE = 'fajr-board-v65';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=64',
-  'app.js?v=64',
+  'styles.css?v=65',
+  'app.js?v=65',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -65,12 +65,17 @@ const typeMatches = (request, response) => {
 // التخزين المسبق بـaddAll/add كان بلا فحص نوع أصلًا فصفحة صيانة وقت
 // التثبيت تسمّم الكاش (مراجعة 16:56 منفذة): جلب يدوي وفحص قبل put،
 // والحرج يفشل التثبيت كله لو نوعه غلط فتبقى النسخة القديمة شغالة.
-const precacheOne = async (cache, asset) => {
+// مهلة التثبيت سباق وعد فقط: جلب متأخر كان يكتب في الكاش بعد رفض
+// التثبيت فيعبّي نسخة فاشلة (مراجعة 18:56 منفذة). رمز جيل يُفحص قبل
+// put، والمهلة تقلبه فلا كتابات متأخرة.
+let precacheGeneration = 0;
+const precacheOne = async (cache, asset, generation) => {
   const url = new URL(asset, self.registration.scope).href;
   const response = await fetch(url);
   if (!response.ok || !typeMatches({ url }, response)) {
     throw new Error('precache type mismatch: ' + asset);
   }
+  if (generation !== precacheGeneration) return;
   await cache.put(asset, response);
 };
 const safeCacheMatch = (...args) => withTimeout(
@@ -84,10 +89,11 @@ self.addEventListener('install', (event) => {
       .then(async (cache) => {
         if (!cache) throw new Error('cache open timeout');
         // precache معلّق كان يعلّق التثبيت بلا مهلة (مراجعة 15:26)
-        await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a))), 15000, null).then((r) => { if (r === null) throw new Error('precache timeout'); });
+        const generation = precacheGeneration;
+        await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a, generation))), 15000, null).then((r) => { if (r === null) { precacheGeneration += 1; throw new Error('precache timeout'); } });
         // أصل اختياري معلّق كان يمنع skipWaiting فلا تتفعل النسخة
         // الجديدة رغم نجاح الحرجة (مراجعة 14:56): مهلة لكل اختياري.
-        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a), 5000, undefined)));
+        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a, precacheGeneration), 5000, undefined)));
       })
       .then(() => Promise.resolve(self.skipWaiting()).catch(() => {})) // رفض skipWaiting لا يفشل كاشًا سليمًا (مراجعة 15:26)
   );

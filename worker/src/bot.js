@@ -169,19 +169,21 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
 
   let result;
   if (status === null) {
-    result = await env.DB.prepare('DELETE FROM records WHERE date = ? AND participant_id = ?')
-      .bind(date, participantId)
+    result = await env.DB.prepare(`DELETE FROM records WHERE date = ? AND participant_id = ?
+        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)`)
+      .bind(date, participantId, participantId)
       .run();
   } else {
     result = await env.DB.prepare(
       `INSERT INTO records (date, participant_id, status, updated_by, updated_at)
-       VALUES (?, ?, ?, ?, datetime('now'))
+       SELECT ?, ?, ?, ?, datetime('now')
+        WHERE EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
          updated_at = excluded.updated_at${preserveAbsent ? " WHERE lower(trim(records.status)) NOT IN ('absent', 'غائب', '#', '✗', '✕')" : ''}`,
     )
-      .bind(date, participantId, status, updatedBy ?? null)
+      .bind(date, participantId, status, updatedBy ?? null, participantId)
       .run();
   }
   // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
@@ -193,7 +195,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // كتابة مشروطة لم تُنفذ لأن غيابًا وصل بعد فحص التأكيد (مراجعة 13:26
   // TOCTOU منفذة): نتيجة مميزة «اتخطى» لا فشل ولا قلب صامت.
   if (preserveAbsent && result?.meta && result.meta.changes === 0) return 'skipped-absent';
-  if (status !== null && result?.meta && result.meta.changes === 0) return 'write-failed';
+  // صفر تغييرات بلا preserveAbsent: تعطيل بين الفحص والكتابة (مراجعة
+  // 18:56) — الشرط داخل SQL فالكتابة لم تحدث، والتصنيف «مش موجود/معطّل».
+  if (result?.meta && result.meta.changes === 0 && status !== null) return false;
   return true;
 }
 
@@ -254,7 +258,7 @@ export async function tg(env, method, payload, fetchFn = fetch) {
       const capped = Math.min(retryAfter, TG_RETRY_CAP_SECONDS);
       try {
         const saved = await env.DB.prepare(
-          "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+          "INSERT INTO settings (key, value) VALUES ('tg_retry_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER)",
         ).bind(String(Date.now() + capped * 1000)).run();
         if (saved?.success === false) console.error('tg retry_until save success:false');
       } catch (e) { console.error('tg retry_until save failed:', e); }
@@ -413,7 +417,7 @@ export const nameKeyOf = (name) => safeName(name).normalize('NFC')
 // يفحص المدخلات بس، فاسم حرفي «أحمد (#1)» لشخص ثالث صارع المميَّز
 // الأول، واسم ينتهي بـ(#رقم غيره) زوّر مميّزًا. الفحص على المخرجات
 // النهائية ويتكرر لحد التفرّد، وعدّاد Map لا كائن عادي (16:56).
-const displayLabels = (items) => {
+export const displayLabels = (items) => {
   const labels = items.map((it) => ({ id: it.id, label: safeName(it.name) }));
   for (let round = 0; round < 4; round += 1) {
     const counts = new Map();
@@ -575,12 +579,18 @@ async function nameTag(name) {
   return [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function recordScreen(env, date) {
+async function recordScreen(env, date, page = 0) {
   const { participants, records } = await getBoardData(env);
   const names = displayNames(participants);
   const itemLines = [];
   const rows = [];
-  for (const p of participants) {
+  // 101 مشاركًا = 305 أزرار وقصّ Telegram الصامت عند 300 يخفي آخر
+  // مشارك وزرَّي التنقل (تدريب 18:56 منفذ): تصفيح 20 كشاشة المستخدمين.
+  const PAGE = 20;
+  const pages = Math.max(1, Math.ceil(participants.length / PAGE));
+  const cur = Math.min(Math.max(0, page), pages - 1);
+  if (pages > 1) itemLines.push(`صفحة ${cur + 1} من ${pages} (${participants.length} مشارك)`);
+  for (const p of participants.slice(cur * PAGE, cur * PAGE + PAGE)) {
     const status = normalizeStatus(records[date]?.[p.id]);
     const label =
       status === 'present' ? STATUS_AR.present : status === 'absent' ? STATUS_AR.absent : '؟';
@@ -597,6 +607,12 @@ async function recordScreen(env, date) {
     ? `${missingNames.slice(0, 20).join('، ')} … و${missingNames.length - 20} تانيين`
     : missingNames.join('، ');
   const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
+  if (pages > 1) {
+    const nav = [];
+    if (cur > 0) nav.push(btn('⬅️ السابق', `rec:${date}:${cur - 1}`));
+    if (cur < pages - 1) nav.push(btn('التالي ➡️', `rec:${date}:${cur + 1}`));
+    rows.push(nav);
+  }
   rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: fitTelegramText([`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'], itemLines, tail), replyMarkup: inline(rows) };
@@ -607,14 +623,19 @@ async function recordScreen(env, date) {
 async function userGen(env, telegramId) {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?')
     .bind(`ugen:${telegramId}`).first();
-  const gen = Number(row?.value);
-  return Number.isSafeInteger(gen) && gen >= 0 ? gen : 0;
+  if (!row) return 0;
+  // قيمة فاسدة كانت ترجع صفرًا فتُحيي أقدم الأزرار (مراجعة 18:56):
+  // الفاسد «غير معروف» يُرفض، لا صفر.
+  return /^\d+$/.test(String(row.value)) && Number.isSafeInteger(Number(row.value))
+    ? Number(row.value) : null;
 }
 async function bumpUserGen(env, telegramId) {
-  const next = (await userGen(env, telegramId)) + 1;
-  await env.DB.prepare(
+  const current = await userGen(env, telegramId);
+  const next = (current ?? 0) + 1;
+  const saved = await env.DB.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
   ).bind(`ugen:${telegramId}`, String(next)).run();
+  return Boolean(saved && saved.success !== false);
 }
 
 async function usersScreen(env, page = 0, focusId = null) {
@@ -691,6 +712,11 @@ async function userDetailScreen(env, telegramId) {
   ].join('\n');
 
   const rows = [];
+  if (gen === null) {
+    // جيل فاسد: لا أزرار كتابة أصلًا بدل زر برقم مخترع (مراجعة 18:56)
+    rows.push([btn('⬅️ المستخدمين', 'users')]);
+    return { text: `${text}\n⚠️ جيل أزرار المستخدم ده فاسد في الإعدادات، فأزرار التغيير مقفولة لحد ما يتصلح يدويًا.`, replyMarkup: inline(rows) };
+  }
   if (u.role !== 'owner') {
     rows.push([
       btn(
@@ -755,6 +781,8 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
       return;
     } catch (err) {
       if (String(err.message).includes('message is not modified')) return;
+      // بديل فوري بعد 429 يفاقم flood-wait المعلن (مراجعة 18:56)
+      if (err?.errorCode === 429) return;
     }
   }
   await sendMessage(env, ctx.chatId, text, replyMarkup, fetchFn, ctx.threadId);
@@ -923,13 +951,13 @@ async function parseAddUser(env, text) {
   if (!upsert || upsert.success === false) return 'write-failed'; // غياب النتيجة ليس نجاحًا (مراجعة 14:56)
   // إعادة إضافة مشرف مشاهدته مقفولة نجحت ظاهريًا بلا إعلان القيد
   // المحفوظ (تدريب 17:56 منفذ): كل قيد محفوظ يُسمّى في رسالة النجاح.
-  await bumpUserGen(env, telegramId); // أزرار شاشات قبل الإضافة تبطل (تدريب 18:26)
+  const genBumped = await bumpUserGen(env, telegramId); // أزرار شاشات قبل الإضافة تبطل (تدريب 18:26) وفشلها يُعلن (18:56)
   return { telegramId, name: rest, role,
     stillDisabled: existing ? existing.active !== 1 : false,
     stillNoView: existing ? existing.can_view !== 1 : false,
     // إعادة إضافة admin وتسجيله مقفول نجحت بلا إعلان القيد (مراجعة
     // 18:26): كل قيد محفوظ يُسمّى، لا أخواته بس.
-    stillNoEdit: role === 'admin' && canEdit === 0 };
+    stillNoEdit: role === 'admin' && canEdit === 0, genBumpFailed: !genBumped };
 }
 
 
@@ -1034,7 +1062,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   if (update?.edited_message) {
     const em = update.edited_message;
     if (!looksLikeCommand(em)) return { handled: true, reason: 'edited-noncommand' };
-    if (em.chat?.type === 'private' && em.from?.id && !em.from.is_bot) {
+    if (em.chat?.type === 'private' && em.from?.id && em.chat.id === em.from.id && !em.from.is_bot) {
       // خطأ D1 لحظي كان يُعامل كغريب غير مسجل فيُبتلع التعديل بلا رد
       // (مراجعة 08:26): الخطأ يرد صراحة، والصمت للغريب المقصود بس.
       let editor = null;
@@ -1084,19 +1112,28 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   // غياب type نفسه رفض: السماح لازم يثبت إنه خاص، مش غياب دليل الجماعية
   // (تدريب 14:26: رابط المشرف خرج لمحادثة بلا type). callback بلا رسالة
   // أصلًا ما يوصلش هنا لأن chatId فاضي فوق.
-  if (message.chat.type !== 'private') {
+  // «خاصة» ليست «خاصة بي»: زر محوَّل في محادثة المالك مع طرف ثالث
+  // (chat.id للطرف وfrom.id للمالك) سرّب رابط #admin= بالتوكن لذلك
+  // الطرف (تدريب 18:56 منفذ، مهمة 400). وجهة الرد جزء من الهوية.
+  if (message.chat.type !== 'private' || chatId !== fromId) {
     // زر قديم في مجموعة: رد فارغ يوقف مؤشر التحميل من غير أي محتوى
     // أو أسرار، فالصمت يبان قرارًا لا تعليقًا (مراجعة 11:56)
     if (callback) {
       await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
     }
-    return { handled: true, reason: 'group-chat' };
+    return { handled: true, reason: message.chat.type !== 'private' ? 'group-chat' : 'foreign-private-chat' };
   }
 
   // إعادة تسليم Telegram لتحديث لم يصله تأكيده كانت تعيد تنفيذ أمر
   // منح صلاحية بعد تخفيضها فترجع admin بلا قرار جديد (تدريب 02:26
   // منفذ): حجز ذري برقم التحديث كمجموعة لا أكبر قيمة (قاعدة 45)،
   // ويُفك عند الخطأ فإعادة التسليم بعد عطل تعيد المحاولة لا تضيع.
+  // update_id مشوّه (نصي/كسري/غائب) كان يلغي حجز منع التكرار فيعيد
+  // منح admin عند إعادة التسليم (تدريب 18:56 منفذ): فشل مغلق بلا تنفيذ.
+  if (update?.update_id !== undefined && !Number.isInteger(update.update_id)) {
+    if (callback) await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
+    return { handled: false, reason: 'bad-update-id' };
+  }
   let claimedUpdateId = null;
   if (Number.isInteger(update?.update_id)) {
     let claimed;
@@ -1169,7 +1206,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     try {
       // قص code points لا UTF-16 يقطع surrogate (مراجعة 17:56)
       await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? [...String(text)].slice(0, 200).join('') : text }, fetchFn);
-    } catch {
+    } catch (err) {
+      if (err?.errorCode === 429) return; // لا إرسال ثانٍ أثناء flood-wait (مراجعة 18:56)
       // إجابة زر منتهية (query too old) ابتلعت سبب الرفض كله (تدريب
       // 09:26 منفذ): التنبيه المؤقت وحده قناة وحيدة، فالبديل رسالة دائمة.
       if (text) await sendMessage(env, chatId, text, undefined, fetchFn, threadId).catch(() => {});
@@ -1193,7 +1231,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
 
       // قطع زائدة في أفعال قرائية/إفصاحية كانت تُبتلع وتنفّذ (menu:extra
       // يعرض رابط المشرف) عكس set/vis الصارمة (مراجعة 06:56 منفذة).
-      const arity = { menu: 0, board: 0, rec: 1, user: 1, udel: 1, udel2: 6 }; // users: صفحة اختيارية تُفحص عند الاستعمال
+      const arity = { menu: 0, board: 0, user: 1, udel: 1, udel2: 6 }; // rec/users: صفحة اختيارية تُفحص عند الاستعمال
       if (action in arity && args.length !== arity[action]) {
         await answerCallback('طلب غير صالح.');
         return { handled: true, reason: 'bad-request' };
@@ -1218,6 +1256,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await answerCallback('مش مسموح لك تسجّل.');
           return { handled: true, reason: 'no-edit' };
         }
+        if (args.length > 2 || (args[1] !== undefined && !/^\d{1,6}$/.test(args[1]))) {
+          await answerCallback('طلب غير صالح.');
+          return { handled: true, reason: 'bad-request' };
+        }
         const date = args[0] === 'today' ? cairoNowParts().date : args[0];
         // شاشة تسجيل ليوم مستقبلي تعد بأزرار ترفض عند الضغط (مراجعة 14:26)
         if (!isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
@@ -1225,7 +1267,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'bad-date' };
         }
         await answerCallback();
-        const screen = await recordScreen(env, date);
+        const screen = await recordScreen(env, date, args[1] ? Number(args[1]) : 0);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
       } else if (action === 'set') {
         if (!canEdit(user)) {
@@ -1310,7 +1352,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             await reply(env, ctx,
               // قائمة غائبين بلا سقف كسرت حد 4096 فمات التأكيد (مراجعة
               // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
-              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${absentRows.slice(0, 20).map((r) => safeName(r.name)).join('، ')}${absentRows.length > 20 ? ` … و${absentRows.length - 20} تانيين` : ''}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              // اسم مزوّر «أحمد (#1)» بره نظام التمييز ضلّل التأكيد
+              // (مراجعة 18:56): تسميات على كل النشطين لا الغائبين بس.
+              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id').all(), 'participants'); const labels = displayLabels(all); return absentRows.slice(0, 20).map((r) => labels.get(String(r.id)) ?? safeName(r.name)).join('، '); })()}${absentRows.length > 20 ? ` … و${absentRows.length - 20} تانيين` : ''}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
@@ -1417,13 +1461,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               ? [args[1], args[1] === 'admin' ? 1 : 0, targetId]
               : [Number(args[1]), targetId];
             const write = await env.DB.prepare(sql).bind(...binds).run();
-            if (write && write.success !== false) await bumpUserGen(env, targetId);
+            const genOk = write && write.success !== false ? await bumpUserGen(env, targetId) : true;
             const screen = await userDetailScreen(env, targetId);
             if (!write || write.success === false) {
               await reply(env, ctx, `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
               return { handled: true, reason: 'write-failed' };
             }
-            await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
+            await reply(env, ctx, genOk ? screen.text : `⚠️ التغيير اتكتب بس إبطال الأزرار القديمة فشل — ما تستخدمش أزرار شاشات قديمة.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
             return { handled: true, action };
           } else if (action === 'udel') {
             // تأكيد مجهول بلا بصمة كان يحذف تجسيدًا جديدًا بنفس الرقم
@@ -1471,13 +1515,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const del = await env.DB.prepare("DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role)) != 'owner'")
               .bind(targetId)
               .run();
-            if (del && del.success !== false) await bumpUserGen(env, targetId);
+            const genOk = del && del.success !== false ? await bumpUserGen(env, targetId) : true;
             const screen = await usersScreen(env);
             if (!del || del.success === false) {
               await reply(env, ctx, `⚠️ الحذف ما اتكتبش في قاعدة البيانات فالمستخدم لسه موجود — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
               return { handled: true, reason: 'write-failed' };
             }
-            await reply(env, ctx, `اتحذف ✅\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+            await reply(env, ctx, genOk ? `اتحذف ✅\n\n${screen.text}` : `اتحذف ✅ بس إبطال الأزرار القديمة فشل — ما تستخدمش أزرار شاشات قديمة.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
             return { handled: true, action };
           }
           const screen = await userDetailScreen(env, targetId);
@@ -1638,7 +1682,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}\n\n${screen.text}`,
+          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,

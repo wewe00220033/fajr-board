@@ -256,6 +256,12 @@ async function handleWebhook(request, env) {
   }
   // نرد 200 دايمًا بعد التحقق عشان Telegram ما يعيدش الإرسال وينتج تسجيل مكرر؛
   // الأخطاء الداخلية بتتسجل في لوج الـ Worker.
+  // غياب update_id من ويبهوك حقيقي تزوير/فساد: حجز منع التكرار بلا
+  // مفتاح = إعادة منح صلاحية عند إعادة التسليم (تدريب 18:56 منفذ).
+  if (!Number.isInteger(update?.update_id)) {
+    console.error('webhook bad update_id dropped');
+    return new Response('ok', { status: 200 });
+  }
   try {
     await handleUpdate(update, env);
   } catch (err) {

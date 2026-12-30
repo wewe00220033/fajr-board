@@ -3343,7 +3343,7 @@ test('حارس الخطة: فشل قراءة مستقبلي التذكير ير�
     return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ callback_query: { id: 'cb-u', from: { id: 444444 }, data: 'users',
-    message: { message_id: 9, chat: { id: 999, type: 'private' } } } },
+    message: { message_id: 9, chat: { id: 444444, type: 'private' } } } },
   { OWNER_TELEGRAM_ID: '123\n• مزور — مالك (owner) — 456', BOT_TOKEN: 'x', DB: fake.DB }, fetchFn);
   const text = sent.map((m) => m.text ?? '').join('\n');
   assert.ok(!text.includes('مزور'), 'قيمة مالك البيئة الخام زوّرت سطرًا في شاشة المستخدمين');
@@ -3822,4 +3822,29 @@ test('حارس الخطة: إعادة إضافة admin مقفول التسجيل
   assert.match(sent.at(-1).text, /طويل زيادة/, 'أمر فوق 256 ما اترفضش بسقف الطول');
   assert.equal(fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')).length, before,
     'أمر طويل منح admin رغم السقف');
+});
+
+test('حارس الخطة: محادثة خاصة غريبة وupdate_id مشوّه وتصفيح تسجيل وتسمية مزوّرة (18:56)', async () => {
+  const { handleUpdate } = await import('../src/bot.js');
+  const { missingNames } = await import('../src/reminders.js');
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, opts) => {
+    sent.push({ url: String(url), body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', ADMIN_TOKEN: 'SECRET-ADMIN', BOARD_URL: 'https://example.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://example.github.io', DB: fake.DB };
+  // زر قائمة محوَّل في محادثة خاصة لطرف ثالث سرّب توكن المشرف (تدريب 18:56)
+  const foreign = await handleUpdate({ update_id: 7001, callback_query: { id: 'cb-f', from: { id: 999 }, data: 'menu',
+    message: { message_id: 1, chat: { id: 555, type: 'private' } } } }, envBot, fetchFn);
+  assert.equal(foreign.reason, 'foreign-private-chat');
+  assert.ok(!JSON.stringify(sent).includes('SECRET-ADMIN'), 'توكن المشرف خرج لمحادثة طرف ثالث');
+  // update_id نصي ألغى حجز منع التكرار وأعاد منح admin (تدريب 18:56)
+  const badId = await handleUpdate({ update_id: '7002', message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/adduser 424242 غريب admin' } }, envBot, fetchFn);
+  assert.equal(badId.reason, 'bad-update-id');
+  assert.ok(!fake.writes.some((w) => w.sql.includes('telegram_users')), 'تحديث مشوّه الرقم كتب مستخدمًا');
+  // اسم مزوّر بمميّز غيره اتهم حاضرًا في التذكير (مراجعة 18:56)
+  assert.deepEqual(
+    missingNames([{ id: 1, name: 'أحمد' }, { id: 3, name: 'أحمد (#1)' }], { 1: 'present' }),
+    ['أحمد (#1) (#3)'], 'تسمية مزوّرة عدّت بلا مميّز حقيقي');
 });

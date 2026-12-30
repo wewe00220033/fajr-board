@@ -1317,7 +1317,7 @@ async function init() {
       if (/\s/.test(rawApiBase)) apiBaseError = 'إعداد apiBase غلط: فيه مسافة — شيلها من config.js.'; // مسافة أخيرة عدّت URL وكسرت لصق المسار (مراجعة 06:26)
       else if (u.search || u.hash || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
       else if (u.pathname !== '/') apiBaseError = 'إعداد apiBase غلط: فيه مسار بعد اسم المضيف والـworker يقبل الجذر فقط — شيل المسار من config.js.';
-      else if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && u.hostname !== '[::1]') apiBaseError = 'إعداد apiBase غلط: لازم https (أو localhost للتطوير).';
+      else if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'))) apiBaseError = 'إعداد apiBase غلط: لازم https (أو http على localhost للتطوير).'; // ftp/ws على localhost كانا يعدّيان (مراجعة 18:56)
     } catch (e) { apiBaseError = 'إعداد apiBase غلط: مش رابط صالح في config.js.'; }
     if (apiBaseError) apiBase = '';
   }
