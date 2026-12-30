@@ -36,8 +36,14 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "230"
+          FAJR_MIN_TESTS: "237"
         run: test "$(grep -rhoE "^test\(['\"\\`]" test worker/test --include='*.test.mjs' | wc -l)" -ge "$FAJR_MIN_TESTS"
+      # حد عدد المهام مثبّت متقاطعًا هنا كمان: تخفيضه في ملف الاختبار
+      # وحده كان يعدّي أخضر (طفرة 06:56 تسربت).
+      - name: Minimum task count floor
+        env:
+          FAJR_MIN_TASKS: "549"
+        run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:
     needs: test
@@ -83,16 +89,47 @@ jobs:
           # (تدريب/مراجعة 04:56 منفذان)، والاقتباس المفرد صيغة المثال.
           node - <<'JSEOF'
           const fs = require('fs');
-          const vm = require('vm');
           const text = fs.readFileSync('_site/config.js', 'utf8');
-          // تنفيذ كالمستهلك لا أول مطابقة regex: مفاتيح مكررة/تعليق مضلل
-          // كان CI يرى القيمة السليمة والمتصفح المكسورة (مراجعة 05:26).
+          // config بيانات لا كود: تنفيذه بـvm في job النشر صاحب
+          // id-token كان يهرب من الـsandbox بـconstructor (مراجعة
+          // 06:56 منفذة). محلّل بيانات صارم: إسناد واحد، مفتاحان
+          // نصيان فقط، لا مفاتيح مكررة، ولا أي تعبير آخر.
           let apiBase = null, viewToken = null;
           try {
-            const sandbox = { window: {} };
-            vm.createContext(sandbox);
-            vm.runInContext(text, sandbox, { timeout: 1000 });
-            const cfg = sandbox.window.FAJR_CONFIG || {};
+            let i = 0;
+            const skip = () => { for (;;) {
+              while (/\s/.test(text[i] ?? '')) i++;
+              if (text.startsWith('//', i)) { while (text[i] && text[i] !== '\n') i++; continue; }
+              if (text.startsWith('/*', i)) { const e = text.indexOf('*/', i + 2); if (e < 0) throw 0; i = e + 2; continue; }
+              break;
+            } };
+            const expect = (t) => { skip(); if (!text.startsWith(t, i)) throw 0; i += t.length; };
+            const str = () => { skip(); const q = text[i];
+              if (q !== "'" && q !== '"') throw 0; i++; let out = '';
+              while (text[i] && text[i] !== q) {
+                if (text[i] === '\\') { const c = text[++i];
+                  out += c === 'n' ? '\n' : c === 't' ? '\t' : c === 'r' ? '\r'
+                    : c === 'u' ? String.fromCharCode(parseInt(text.slice(i + 1, i + 5), 16)) : c;
+                  if (c === 'u') i += 4;
+                } else out += text[i];
+                i++;
+              }
+              if (text[i] !== q) throw 0; i++; return out; };
+            expect('window.FAJR_CONFIG'); expect('='); expect('{');
+            const cfg = {};
+            for (;;) {
+              skip(); if (text[i] === '}') { i++; break; }
+              const key = (text[i] === "'" || text[i] === '"') ? str()
+                : (text.slice(i).match(/^[A-Za-z_$][\w$]*/) ?? (() => { throw 0; })())[0];
+              if (text[i] !== "'" && text[i] !== '"') i += key.length;
+              if (!['apiBase', 'viewToken'].includes(key) || key in cfg) throw 0;
+              expect(':'); cfg[key] = str();
+              skip(); if (text[i] === ',') { i++; continue; }
+              if (text[i] === '}') { i++; break; }
+              throw 0;
+            }
+            skip(); if (text[i] === ';') i++;
+            skip(); if (i !== text.length) throw 0;
             apiBase = cfg.apiBase; viewToken = cfg.viewToken;
           } catch { apiBase = null; viewToken = null; }
           let ok = false;

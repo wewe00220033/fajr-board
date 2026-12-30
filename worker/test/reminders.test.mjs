@@ -585,3 +585,69 @@ test('حارس الخطة: اكتمال أثناء التشغيلة يوقف ا�
   assert.equal(failed.reason, 'no-delivery', 'فشل فك الحجز أخفى سبب فشل التوصيل');
   assert.equal(failed.releaseFailed, true);
 });
+
+test('حارس الخطة: نص التذكير من القراءة الطازجة لا لقطة ما قبل الحجز', async () => {
+  // تسجيل جزئي أثناء التشغيلة خلّى النص يطالب بسليم المسجل فعلًا
+  // (تدريب ومراجعة 06:56 منفذان).
+  let claimed = false;
+  const DB = { prepare: (sql) => ({
+    bind() { return this; },
+    async all() {
+      if (sql.includes('FROM participants')) {
+        return { results: [
+          { id: 1, name: 'سليم', base_streak: 0, sort: 1 },
+          { id: 2, name: 'أحمد', base_streak: 0, sort: 2 }] };
+      }
+      if (sql.includes('FROM records')) {
+        return { results: claimed
+          ? [{ date: '2026-12-29', participant_id: 1, status: 'present' }] : [] };
+      }
+      if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 999 }] };
+      return { results: [] };
+    },
+    async run() {
+      if (sql.includes('INSERT OR IGNORE INTO reminder_log')) claimed = true;
+      return { success: true, meta: { changes: 1 } };
+    },
+  }) };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const res = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(res.sent, true);
+  const text = sent.map((b) => b.text ?? '').join('\n');
+  assert.ok(text.includes('أحمد') && !text.includes('سليم، أحمد'),
+    `نص التذكير من لقطة قديمة: ${text}`);
+});
+
+test('حارس الخطة: صفر مشاركين في القراءة الطازجة تصنيف مستقل لا اكتمال فراغي', async () => {
+  // مراجعة 06:56 منفذة: fresh بلا مشاركين اتصنف complete وفك الحجز
+  // بهدوء بدل no-participants الأحمر.
+  let claimed = false;
+  const writes = [];
+  const DB = { prepare: (sql) => ({
+    bind() { return this; },
+    async all() {
+      if (sql.includes('FROM participants')) {
+        return { results: claimed ? [] : [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      }
+      return { results: [] };
+    },
+    async run() {
+      writes.push(sql);
+      if (sql.includes('INSERT OR IGNORE INTO reminder_log')) claimed = true;
+      return { success: true, meta: { changes: 1 } };
+    },
+  }) };
+  const res = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB },
+    new Date('2026-12-29T09:00:00Z'),
+    async () => { throw new Error('fetch must not be called'); });
+  assert.equal(res.reason, 'no-participants');
+  assert.ok(writes.some((s) => s.startsWith('DELETE FROM reminder_log')), 'حجز خانة بلا مشاركين ما اتفكش');
+});

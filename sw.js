@@ -9,12 +9,12 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v40';
+const CACHE = 'fajr-board-v41';
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=40',
-  'app.js?v=40',
+  'styles.css?v=41',
+  'app.js?v=41',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -80,8 +80,11 @@ self.addEventListener('fetch', (event) => {
             return response;
           }
           /* رد خطأ HTTP (404/500) مش نجاح: النسخة المخزنة السليمة أولى
-             من صفحة خطأ (مراجعة 12:56 بمحاكاة). */
-          return cached || response;
+             من صفحة خطأ (مراجعة 12:56 بمحاكاة). بس أصل مرقّم النسخة
+             (?v=41) خطؤه الدائم كان يتغطى بنسخة أقدم للأبد بلا إشارة
+             فيركد الإصلاح المنشور صامتًا (تدريب 06:56 منفذ): البديل
+             للنسخة الدقيقة أو التنقّل بس، والخطأ يظهر لغيرهما. */
+          return (isNavigate ? cached : exactCached) || response;
         })
         .catch(() => cached)
         .finally(() => { if (hangTimer) clearTimeout(hangTimer); });

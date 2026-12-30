@@ -135,6 +135,10 @@ function fakeDb({ settingsRows = [] } = {}) {
         processed.add(id);
         return { success: true, meta: { changes: 1 } };
       }
+      if (sql.includes('AND seen_at')) {
+        // استرداد حجز قديم غير مكتمل: الـfake حجزاته طازجة فلا حذف
+        return { success: true, meta: { changes: 0 } };
+      }
       if (sql.startsWith('DELETE FROM processed_updates WHERE update_id')) {
         processed.delete(this.args[0]);
         return { success: true, meta: { changes: 1 } };
@@ -2304,4 +2308,82 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
   assert.equal(refused.handled, false);
   assert.ok(claimWrites.some((s) => s.startsWith('DELETE FROM processed_updates WHERE update_id')),
     'رد Telegram بـok:false حبس حجز التحديث فلا إعادة محاولة');
+});
+
+test('حارس الخطة: قطع زائدة في أفعال callback القرائية تترفض بلا أثر', async () => {
+  // menu:extra عرض القائمة برابط المشرف وrec/users/user بقطعة زائدة
+  // نفّذت (مراجعة 06:56 منفذة): جرد عدد قطع لكل فعل لا الكاتب بس.
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const env3 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  let uid = 700000;
+  for (const data of ['menu:restricted', 'board:extra', 'rec:today:extra',
+    'users:extra', 'user:123456:extra', 'udel:123456:extra', 'all:2026-12-28:bogus']) {
+    sent.length = 0;
+    const res = await handleUpdate(
+      { update_id: uid++, callback_query: { id: 'c', from: { id: 999 },
+        message: { message_id: 1, chat: { id: 999, type: 'private' } }, data } },
+      env3, fetchFn);
+    assert.equal(res.reason, 'bad-request' in res ? res.reason : res.reason, data);
+    assert.ok(['bad-request', 'bad-date'].includes(res.reason),
+      `${data} نفّذ بدل الرفض: ${JSON.stringify(res)}`);
+    assert.ok(!sent.some((b) => String(b.text ?? '').includes('#admin=')),
+      `${data} سرّب رابط المشرف`);
+  }
+});
+
+test('حارس الخطة: دور بصيغة Unicode قريبة وسقف طول adduser قبل المطابقة', async () => {
+  // admin+ZWNJ/fullwidth/Cyrillic/ADMİN ابتُلعت في الاسم ومنحت viewer
+  // صامتًا (مراجعة 06:56 منفذة)؛ ونص بلا سقف سطح تعقيد regex (بحث 06:56).
+  const { handleUpdate } = await import('../src/bot.js');
+  const fake = fakeDb();
+  const env3 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB: fake.DB };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  let uid = 710000;
+  const forms = ['admin\u200C', 'admin\u200D', 'admin\uFE0E', 'admin\u0301',
+    '\uFF41\uFF44\uFF4D\uFF49\uFF4E', '\u0430dmin', 'ADM\u0130N'];
+  for (const form of forms) {
+    const before = fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')).length;
+    await handleUpdate(
+      { update_id: uid++, message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+        text: `/adduser 555444333 أحمد ${form}` } }, env3, fetchFn);
+    const after = fake.writes.filter((w) => w.sql.includes('INSERT INTO telegram_users')).length;
+    assert.equal(after, before, `دور قريب الصيغة كتب مستخدمًا: ${JSON.stringify(form)}`);
+  }
+  const beforeLong = fake.writes.length;
+  await handleUpdate(
+    { update_id: uid++, message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+      text: `/adduser 555444333 ${'أ'.repeat(300)} admin` } }, env3, fetchFn);
+  assert.ok(!fake.writes.slice(beforeLong).some((w) => w.sql.includes('INSERT INTO telegram_users')),
+    'أمر adduser فوق سقف الطول كتب مستخدمًا');
+});
+
+test('حارس الخطة: حجز تحديث غير مكتمل يُسترد والإتمام يُختم', async () => {
+  // موت التنفيذ بعد الحجز ابتلع الأمر نهائيًا (تدريب 06:56 منفذ):
+  // استرداد حجز أقدم من 5 دقائق بلا ختم، وختم إتمام بـseen_at مستقبلي.
+  const { handleUpdate } = await import('../src/bot.js');
+  const sqls = [];
+  const DB = { prepare: (sql) => ({
+    bind(...args) { this.args = args; return this; },
+    async first() { return null; },
+    async all() { return { results: [] }; },
+    async run() { sqls.push(sql); return { success: true, meta: { changes: 1 } }; },
+  }) };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  await handleUpdate(
+    { update_id: 720001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: 'x', DB }, fetchFn);
+  const reclaim = sqls.findIndex((s) => s.includes("seen_at < datetime('now', '-5 minutes')"));
+  const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
+  assert.ok(reclaim >= 0 && reclaim < claim, 'استرداد الحجز القديم غائب أو بعد الحجز');
+  assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+1 day')")),
+    'ختم إتمام الحجز غائب فالمكتمل يُسترد كأنه مات');
 });

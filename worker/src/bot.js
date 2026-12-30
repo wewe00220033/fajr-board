@@ -496,6 +496,9 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
 }
 
 async function parseAddUser(env, text) {
+  // سقف طول قبل أي مطابقة: سلسلة regex على نص مستخدم بلا سقف سطح
+  // تعقيد أسي يكفيه عشرات الحروف قريبة المطابقة (بحث 06:56، OWASP).
+  if (String(text).length > 256) return 'too-long';
   // /adduser 123456789 الاسم بالكامل admin|viewer   (الدور اختياري، الافتراضي viewer)
   // أمر موجه لبوت آخر (/adduser@OtherBot) كان يتنفذ هنا ويمنح admin
   // (تدريب 19:54): البوت خاص، فأي لاحقة @ مرفوضة في أمر منح الصلاحية.
@@ -581,6 +584,14 @@ async function parseAddUser(env, text) {
         .replace(/[\p{Extended_Pictographic}\uFE0F]+$/u, '')
         .replace(/^(?:أحمد|سليم|كارما)?[/_\-](?=(?:admin|viewer|مشرف|مشاهد|ادمن))/i, '')
         .replace(/[\u0640\u064B-\u0652\u0670]/g, '')
+        // صيغ Unicode قريبة (admin+ZWNJ/ZWJ/VS15، علامة تركيب،
+        // fullwidth، Cyrillic а، ADMİN) كانت تُبتلع في الاسم وتمنح
+        // viewer صامتًا (مراجعة 06:56 منفذة): هيكل مقارنة NFKC بلا
+        // روابط/علامات تركيب وبخريطة متشابهات صغيرة.
+        .normalize('NFKC').normalize('NFD')
+        .replace(/[\u200C\u200D\uFE0E\uFE0F\p{M}]/gu, '')
+        .replace(/[аеоАЕО]/g, (c) => ({ 'а': 'a', 'е': 'e', 'о': 'o', 'А': 'A', 'Е': 'E', 'О': 'O' }[c]))
+        .replace(/İ/g, 'i')
         .replace(/[آأإ]/g, 'ا').toLowerCase();
       const tail = last.split(/[/_\-#*@|:\u2705،؛]/).at(-1); // دور ملتصق بفاصلة عربية (أحمد،مشرف) كان يُبتلع viewer صامتًا (مراجعة 05:56)
       return ['admin', 'admins', 'viewer', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشرفة', 'المشاهد', 'المشاهدة', 'الادمن', 'المشرفين', 'المشاهدين', 'مشرفا', 'مشاهدا', 'مشرفه', 'مشاهده', 'المشرفه', 'المشاهده'].includes(last)
@@ -644,6 +655,12 @@ async function claimUpdate(env, updateId) {
   await env.DB.prepare(
     "DELETE FROM processed_updates WHERE seen_at < datetime('now', '-2 days')",
   ).run().catch(() => {});
+  // حجز بلا إتمام: موت التنفيذ بعد الحجز وقبل الأثر كان يبتلع الأمر
+  // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). حجز أقدم من
+  // 5 دقائق بلا ختم إتمام (seen_at مستقبلي عند الإتمام) يُسترد.
+  await env.DB.prepare(
+    "DELETE FROM processed_updates WHERE update_id = ? AND seen_at < datetime('now', '-5 minutes') AND seen_at > datetime('now', '-2 days')",
+  ).bind(updateId).run().catch(() => {});
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
   ).bind(updateId).run();
@@ -664,6 +681,18 @@ async function releaseUpdateClaim(env, updateId) {
  * (مفيد للسجلات والاختبارات) بدل ما يرمي أخطاء على الـ webhook.
  */
 export async function handleUpdate(update, env, fetchFn = fetch) {
+  const result = await handleUpdateInner(update, env, fetchFn);
+  // ختم إتمام الحجز: seen_at مستقبلي يفرّق «تم» عن «جارٍ مات في
+  // المنتصف» فيسترد الثاني بعد مهلة ولا يُعاد تنفيذ الأول (تدريب 06:56).
+  if (result?.handled && Number.isInteger(update?.update_id)) {
+    await env.DB.prepare(
+      "UPDATE processed_updates SET seen_at = datetime('now', '+1 day') WHERE update_id = ?",
+    ).bind(update.update_id).run().catch(() => {});
+  }
+  return result;
+}
+
+async function handleUpdateInner(update, env, fetchFn = fetch) {
   // تعديل رسالة أمر كان يُبتلع بصمت + 200 فيظن المالك أن تصحيحه اتنفذ
   // (تدريب 23:56): رد صريح للمستخدم المسجل في محادثة خاصة، ولا تنفيذ.
   if (update?.edited_message) {
@@ -777,6 +806,13 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
       const data = String(callback.data ?? '');
       const [action, ...args] = data.split(':');
 
+      // قطع زائدة في أفعال قرائية/إفصاحية كانت تُبتلع وتنفّذ (menu:extra
+      // يعرض رابط المشرف) عكس set/vis الصارمة (مراجعة 06:56 منفذة).
+      const arity = { menu: 0, board: 0, users: 0, rec: 1, user: 1, udel: 1, udel2: 1 };
+      if (action in arity && args.length !== arity[action]) {
+        await answerCallback('طلب غير صالح.');
+        return { handled: true, reason: 'bad-request' };
+      }
       if (action === 'menu') {
         await answerCallback();
         await reply(env, ctx, menuText(env, user, '🕌 مبادرة رجال الفجر\nاختار من القائمة:'), mainMenu(env, user), fetchFn);
@@ -854,7 +890,8 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-edit' };
         }
         const date = args[0];
-        if (!isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
+        if (args.length > 2 || (args.length === 2 && args[1] !== 'force')
+          || !isValidDateString(date) || date > cairoNowParts().date || date < INITIATIVE_START) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }
@@ -1016,7 +1053,9 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
         return { handled: true, reason: 'owner-only' };
       }
       const added = await parseAddUser(env, text);
-      if (added === 'wrong-bot') {
+      if (added === 'too-long') {
+        await sendMessage(env, chatId, 'الأمر طويل زيادة عن اللازم فما اتنفذش. الصيغة: /adduser رقم_التليجرام الاسم admin', undefined, fetchFn, threadId);
+      } else if (added === 'wrong-bot') {
         await sendMessage(env, chatId, 'الأمر ده موجه لبوت تاني (@...) — ما اتنفذش هنا. ابعته من غير لاحقة لو قصدك البوت ده.', undefined, fetchFn, threadId);
       } else if (added === 'leading-zero') {
         await sendMessage(env, chatId, 'الرقم ده بيبدأ بصفر فده شكله رقم موبايل، مش رقم Telegram — رقم Telegram ما بيبدأش بصفر. هات رقم الشخص من حسابه (يبعتهولك أو يبعت /start هنا بعد ما تضيفه برقمه الصح).', undefined, fetchFn, threadId);

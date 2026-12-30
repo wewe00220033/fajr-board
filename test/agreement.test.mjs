@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 230, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 237, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
 });
 
@@ -582,13 +582,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // حل تعارض دمج بالنسخة الأقدم حذف مهام 150-163 والاختبارات فضلت
   // خضراء: السلامة البنيوية للي باقي لا تثبت عدم الفقد (تدريب 05:56)
   const ids = tasks.tasks.map((task) => task.id);
-  assert.ok(tasks.tasks.length >= 547, `عدد المهام نقص: ${tasks.tasks.length} < 547`);
+  assert.ok(tasks.tasks.length >= 549, `عدد المهام نقص: ${tasks.tasks.length} < 549`);
   assert.ok(Math.max(...ids) >= 539, 'أعلى رقم مهمة نقص عن 539: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 314, `قواعد مرآة الحارس نقصت: ${rules.length} < 314`);
+  assert.ok(rules.length >= 320, `قواعد مرآة الحارس نقصت: ${rules.length} < 320`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1237,7 +1237,7 @@ test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ 
     [true, true, true], 'غياب الإعدادات أخفى أقسامًا افتراضيًا ظاهرة');
   // مراجعة 12:56 بمحاكاة: رد 500 كان يرجع بدل النسخة المخزنة السليمة.
   const sw = read('sw.js');
-  assert.match(sw, /const cached = await safeCacheMatch\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return cached \|\| response;/,
+  assert.match(sw, /const cached = await safeCacheMatch\(isNavigate \? 'index\.html' : request, \{ ignoreSearch: true \}\);[\s\S]*?return \(isNavigate \? cached : exactCached\) \|\| response;/,
     'SW ما بيقعش على الكاش عند رد HTTP خطأ');
   // تدريب 12:56: checkout بـCRLF وقّع 4 اختبارات على محتوى سليم.
   assert.match(read('.gitattributes'), /\* text=auto eol=lf/,
@@ -1477,7 +1477,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=40', 'app.js?v=40',
+  assert.deepEqual(JSON.parse(JSON.stringify(precached)), ['./', 'index.html', 'styles.css?v=41', 'app.js?v=41',
     'manifest.webmanifest', 'icons/icon.svg'], 'قائمة التثبيت المسبق ناقصة أو اتغيرت');
   let activateDone;
   handlers.activate({ waitUntil: (p) => { activateDone = p; } });
@@ -1742,7 +1742,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=40']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=41']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2111,7 +2111,7 @@ test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطو�
   // تعدّل المنشور والحارس يبحث عن نصوص معروفة بس — جرد أسماء الخطوات.
   const stepNames = [...pagesWorkflow.matchAll(/^\s*- name: (.+)$/gm)].map((m) => m[1].trim());
   assert.deepEqual(stepNames, [
-    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor',
+    'Agreement contract tests', 'Worker tests (streaks + reminders)', 'Minimum test count floor', 'Minimum task count floor',
     'Checkout', 'Configure GitHub Pages', 'Stage frontend files only',
     'Upload site artifact', 'Deploy to GitHub Pages',
   ], `خطوات workflow النشر اتغيرت: ${stepNames}`);
@@ -2130,7 +2130,7 @@ test('حارس الخطة: جرد خطوات بلا اسم ومفاتيح wrangl
   // مراجعة 04:26 بمحاكاة: خطوة run بلا name ومفاتيح TOML علوية وقيم
   // dev/db:schema كانت بره الجرد فتعديلها يمر أخضر.
   const stepItems = [...pagesWorkflow.matchAll(/^\s*- (name|uses|run):/gm)].map((m) => m[1]);
-  assert.equal(stepItems.length, 10, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
+  assert.equal(stepItems.length, 11, `عدد عناصر خطوات CI اتغير: ${stepItems.length}`);
   const unnamedUses = [...pagesWorkflow.matchAll(/^\s*- uses: (\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(unnamedUses, ['actions/checkout@v4', 'actions/setup-node@v4'],
     'خطوة uses بلا اسم جديدة بره الجرد');
@@ -2214,8 +2214,10 @@ test('حارس الخطة: مرجع خطوة النشر وحقل التوكن و
     'حقل توكن المشرف بلا dir=ltr فيتعرض ملخبطًا في صفحة عربية');
   // مراجعة 05:26: فحص config بأول مطابقة regex عكس دلالة المتصفح
   // (آخر قيمة تكسب)، وسر واحد موجود كان يتجاهل صامتًا لصالح config قديم.
-  assert.match(pagesWorkflow, /vm\.runInContext\(text, sandbox/,
-    'فحص config رجع لقراءة نصية لا تنفيذ كالمستهلك');
+  assert.doesNotMatch(pagesWorkflow, /vm\.runInContext/,
+    'فحص config رجع ينفّذ config ككود في job النشر (هروب sandbox)');
+  assert.match(pagesWorkflow, /config بيانات لا كود/,
+    'محلّل config الصارم اختفى من بوابة النشر');
   assert.doesNotMatch(pagesWorkflow, /const field = \(name\)/,
     'قارئ أول مطابقة regex رجع لفحص config');
   assert.match(pagesWorkflow, /one of FAJR_API_BASE\/FAJR_VIEW_TOKEN secrets is missing/,
@@ -2242,4 +2244,33 @@ test('حارس الخطة: foreign_keys وuserinfo CI ويوم فارغ وخيا
   assert.match(`{timeout: 1, ${on}: true}`, notFirst, 'نمط غير الأول ما بيمسكش الحصر');
   const reset = section(appJs, "$('resetDemoBtn')", '/* دخول/خروج المشرف */');
   assert.match(reset, /state\.refreshSeq \+= 1/, 'إعادة تعيين التجريبي لا تبطل رد رجوع API جارٍ');
+});
+
+test('حارس الخطة: أزرار التسجيل ترسل حالتها وحد المهام مثبّت متقاطعًا', () => {
+  // زر «حاضر» يرسل absent عدّى 230/230 (طفرة 06:56 تسربت): الحارس كان
+  // يثبّت aria-pressed لا الحالة المرسلة عند الضغط.
+  assert.match(appJs, /presentBtn\.addEventListener\('click', \(\) => recordMany\(\[\{ date, participantId: p\.id, status: 'present' \}\]\)\)/,
+    'زر حاضر لا يرسل present');
+  assert.match(appJs, /absentBtn\.addEventListener\('click', \(\) => recordMany\(\[\{ date, participantId: p\.id, status: 'absent' \}\]\)\)/,
+    'زر غائب لا يرسل absent');
+  assert.match(appJs, /clearBtn\.addEventListener\('click', \(\) => recordMany\(\[\{ date, participantId: p\.id, status: null \}\]\)\)/,
+    'زر مسح لا يرسل null');
+  // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
+  // الحد مثبّت في pages.yml ويطابق هنا.
+  const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
+  assert.equal(taskFloor, 549, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
+});
+
+test('حارس الخطة: config بيانات لا تنفيذ وخطأ أصل مرقّم يظهر في SW', () => {
+  // تنفيذ config بـvm في job صاحب id-token هرب بـconstructor (مراجعة
+  // 06:56 منفذة): لا تنفيذ أصلًا، ومحلّل بيانات صارم بمفتاحين فقط.
+  assert.doesNotMatch(pagesWorkflow, /runInContext|require\('vm'\)/,
+    'فحص config ينفّذ الملف ككود');
+  assert.match(pagesWorkflow, /\['apiBase', 'viewToken'\]\.includes\(key\)/,
+    'محلّل config لا يقصر المفاتيح على apiBase/viewToken');
+  // أصل ?v= جديد رده 404 كان يتغطى بنسخة أقدم للأبد (تدريب 06:56):
+  // بديل خطأ HTTP للنسخة الدقيقة أو التنقّل بس.
+  assert.match(serviceWorker, /return \(isNavigate \? cached : exactCached\) \|\| response;/,
+    'SW يغطي خطأ أصل مرقّم بنسخة أقدم صامتًا');
 });

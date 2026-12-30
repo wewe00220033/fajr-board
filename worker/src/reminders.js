@@ -195,6 +195,12 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   // اكتمال اليوم أثناء التشغيلة بعد اللقطة كان لا يوقف الإرسال
   // (تدريب 06:26 منفذ، مهمة 67): إعادة قراءة بعد الحجز قبل الإرسال.
   const fresh = await getBoardData(env);
+  // صفر مشاركين في القراءة الطازجة كان يتصنف «complete» فراغيًا ويفك
+  // الحجز بهدوء (مراجعة 06:56 منفذة): لا هدف أصلًا تصنيف مستقل أحمر.
+  if (!fresh.participants.length) {
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed };
+  }
   if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed };
@@ -211,7 +217,10 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
     await releaseClaim();
     throw err;
   }
-  const text = reminderText(date, missingNames(participants, records[date]));
+  // النص من القراءة الطازجة لا لقطة ما قبل الحجز: تسجيل جزئي أثناء
+  // التشغيلة كان يخلي التذكير يطالب بشخص اتسجل فعلًا (تدريب ومراجعة
+  // 06:56 منفذان).
+  const text = reminderText(date, missingNames(fresh.participants, fresh.records[date]));
   const markup = reminderMarkup(env, date);
   for (const chatId of recipients) {
     try {
