@@ -1,4 +1,4 @@
-/* fajr-ui v93
+/* fajr-ui v94
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -196,7 +196,7 @@ function normalizeBoard(data, demo = false) {
       name: (() => {
         // قصّ قبل trim محا اسمًا ببياض بادئ طويل (مراجعة 03:26).
         const rawName = String(p.name);
-        const leadSkip = rawName.search(/[^\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/);
+        const leadSkip = rawName.search(/[^\s\p{Default_Ignorable_Code_Point}\u0000-\u001F\u007F-\u009F\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/u);
         // surrogate وحيد في اسم خام (worker قديم قبل النشر اليدوي)
         // كان يعدّي خط الواجهة فيخرج غير سليم الترميز (تدريب 04:26):
         // المستهلك الأخير ينظّف بنفسه لا يعتمد على طبقة الخادم وحدها.
@@ -234,13 +234,13 @@ function normalizeBoard(data, demo = false) {
   // (مراجعة 17:56): نفس مفتاح البوت للمقارنة فقط.
   // نفس طيّات مفتاح البوت (مراجعة+تدريب 20:56): توائم بصرية عربية
   // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
-  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
+  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي (تدريب 12:56)
   const nameKey = (n) => n.normalize('NFKC')
     .replace(/[\p{Default_Ignorable_Code_Point}\u0640\u064B-\u065F\u0670]/gu, '')
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445]/g, (c) => homoglyphs[c])
+    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4]/g, (c) => homoglyphs[c])
     .toLowerCase();
   // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
   // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
@@ -307,9 +307,9 @@ function normalizeBoard(data, demo = false) {
             throw new Error('الرد فيه سجل مكرر الهوية بحالتين متعارضتين');
           }
           clean[String(pid)] = alias;
-        } else if (norm) {
-          // حالة مجهولة غير فارغة سقطت ناقصًا بلا أثر فتضخمت السلسلة
-          // (تدريب 12:26): إعلان في اللوج، والقيمة نفسها لا تُعرض.
+        } else if ((norm && !['missing', 'future', 'ناقص'].includes(norm)) || (status !== null && status !== undefined && status !== '' && typeof status !== 'string')) {
+          // حالة مجهولة سقطت ناقصًا بلا أثر (تدريب 12:26)، وmissing/
+          // future أسماء مشروعة أنذرت كاذبًا وغير النصية سكتت (مراجعة 12:56).
           console.error('board record unknown status dropped:', date, pid);
         }
       }
@@ -327,7 +327,7 @@ function normalizeBoard(data, demo = false) {
       if (typeof s.title !== 'string' || !s.title.trim()) return 'مبادرة رجال الفجر';
       // عنوان بمليون حرف قُطّع grapheme كاملًا قبل قصّ 64 (مراجعة
       // 11:56 مقاسة): قصّ خام بعد البياض البادئ كالاسم قبل المعالجة.
-      const leadSkip = s.title.search(/[^\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/);
+      const leadSkip = s.title.search(/[^\s\p{Default_Ignorable_Code_Point}\u0000-\u001F\u007F-\u009F\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/u);
       const rawTitle = leadSkip > 0 ? s.title.slice(leadSkip, leadSkip + 4096) : s.title.slice(0, 4096);
       const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
       if (!clean) return 'مبادرة رجال الفجر';
@@ -352,7 +352,7 @@ function normalizeBoard(data, demo = false) {
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
-    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? data.isolatedParticipantIds.filter((id) => Number.isSafeInteger(id) && id > 0) : [],
+    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.filter((id) => Number.isSafeInteger(id) && id > 0 && !participants.some((p) => p.id === id)))] : [], // مكرر/مرئي منع الاكتمال للأبد (مراجعة 12:56)
   };
 }
 
@@ -457,7 +457,14 @@ function loadDemoData() {
       if (board.seedDay && board.seedDay > board.serverDate) throw new Error('future seed');
       return board;
     }
-  } catch (e) { /* بيانات بايظة أو localStorage مقفول: نزرع من جديد */ }
+  } catch (e) {
+    // فساد جزئي دهس النسخة الوحيدة وبذر «حاضر للكل» صامتًا (تدريب
+    // 12:56): الخام يُحجر تحت مفتاح نسخة قبل أي استبدال، ويُعلن.
+    try {
+      const bad = localStorage.getItem(DEMO_KEY);
+      if (bad) { localStorage.setItem(DEMO_KEY + '-quarantine', bad); console.error('demo data corrupt, quarantined'); }
+    } catch (e2) { /* تخزين مقفول أصلًا */ }
+  }
   const seed = demoSeed();
   saveDemoData(seed);
   return normalizeBoard(seed, true);
@@ -810,9 +817,9 @@ function dayBadges(date) {
   else if (isBeforeStart(date)) wrap.appendChild(badge('before', 'قبل أول سجل معروف'));
   else if (isMissingDay(date)) wrap.appendChild(badge('missing', '⚠ ناقص ؟'));
   else if (isCompleteDay(date)) wrap.appendChild(badge('complete', 'مكتمل ✓'));
-  // كل المرئيين مسجلون + معزول: لا ناقص ولا مكتمل فلا شارة أصلًا
-  // (مراجعة 12:26): شارة معزول صريحة في الجدول والبطاقة معًا.
-  else if (state.isolatedParticipantIds?.length) wrap.appendChild(badge('missing', '⚠ معزول هوية'));
+  // شارة المعزول مستقلة لا بديلة: أسبقية «ناقص» حجبتها في أيام سابقة
+  // (مراجعة 12:56) فظن المشرف أن تسجيل المرئي يكمل اليوم.
+  if (state.isolatedParticipantIds?.length && date <= state.today && !isBeforeStart(date)) wrap.appendChild(badge('missing', '⚠ معزول هوية'));
   return wrap;
 }
 

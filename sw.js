@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v93';
+const CACHE = 'fajr-board-v94';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=93',
-  'app.js?v=93',
+  'styles.css?v=94',
+  'app.js?v=94',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -74,6 +74,10 @@ let precacheGeneration = 0;
 // واحدة لكل فروع الكاش، وطلب بمصادقة لا يُخزَّن ولا يُقدَّم من الكاش.
 const storable = (request, response) => {
   if (request?.headers?.get?.('authorization') || request?.headers?.get?.('cookie')) return false;
+  // Cookie هيدر ممنوع القراءة في SW فيرجع null دائمًا (مراجعة 12:56):
+  // Vary على cookie/authorization إشارة الخادم أن الرد مخصص فلا يُخزَّن.
+  const vary = (response.headers?.get?.('vary') ?? '').toLowerCase();
+  if (/(?:^|,)\s*(?:cookie|authorization|\*)\b/.test(vary)) return false;
   const cc = (response.headers?.get?.('cache-control') ?? '').toLowerCase();
   return !/(?:^|,)\s*(?:no-store|private)\b/.test(cc);
 };

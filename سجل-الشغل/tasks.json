@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31 12:26",
+  "updated": "2026-12-31 12:56",
   "states": [
     "مفتوح",
     "شغال",
@@ -4006,9 +4006,9 @@
     },
     {
       "id": 667,
-      "title": "اختبارات worker داخل runtime الحقيقي بـ@cloudflare/vitest-plugin",
+      "title": "اختبارات worker داخل runtime الحقيقي بـcreateTestHarness من node:test",
       "state": "مفتوح",
-      "why": "بحث 05:56: اختبارات Node على fakeDb نصية توافق على SQL غلط لأنها تقرأ النص لا تنفّذه؛ مجموعة تكامل ضيقة 5-8 اختبارات (schema.sql على D1 محلي، تسجيل/مسح/قراءة، رفض FK، تراجع batch، scheduled بـTelegram مموّه) بـremoteBindings:false وتوكنات وهمية، وطفرة إثبات: كسر عمود SQL تقع في الجديدة وتعدّي في fake وإلا لا تُحتسب (developers.cloudflare.com/workers/testing/vitest-integration)"
+      "why": "بحث 12:56: createTestHarness من Wrangler (أُعلنت 2026-07-27، توصية Cloudflare بدل unstable_dev المهجورة) تشغّل الـWorker بإعداد Wrangler داخل Miniflare/workerd من أي مشغّل Node ومثالها الرسمي node:test، مع server.fetch وscheduled وreset وتجاوز vars/secrets؛ النسخة المثبتة محليًا 4.177.0 تصدّرها فعلًا فلا اعتماد Vitest جديد. نفس معيار القبول: طفرة كسر عمود SQL تقع في الجديدة وتعدّي في fake. مشروطة بمهمة 34 (lockfile/تثبيت CI) وحظر شبكة أو MSW مهمة 645 حتى لا تلمس Telegram حقيقيًا (developers.cloudflare.com/workers/testing/test-harness/get-started)"
     },
     {
       "id": 668,
@@ -4255,6 +4255,24 @@
       "title": "تشغيل الاختبارات بنموذج صلاحيات Node --permission في CI",
       "state": "مفتوح",
       "why": "بحث 12:26 منفذ محليًا: node --permission --allow-fs-read=. شغّل ملف الاتفاق 166/166 وكناري أثبت رفض الكتابة والقراءة خارج المنح، لكن node --test يفرّع ابنًا فيقع ERR_ACCESS_DENIED فالتشغيل مباشر لكل ملف من الأربعة؛ منح قراءة مساحة العمل فقط بلا أي --allow آخر وNode 22.13+ مثبّت، ولا تُشغَّل محليًا بمنح جذر الريبو و.secrets.local فيه، وحدّ صريح: لا تقييد شبكة/بيئة على Node 22 فهي طبقة عمق لا بديل حراس (https://r2.nodejs.org/docs/v22.13.1/api/permissions.html)"
+    },
+    {
+      "id": 709,
+      "title": "قفل حفظ التجريبي عبر التبويبات (navigator.locks أو تحقق بعد كتابة)",
+      "state": "مفتوح",
+      "why": "تدريب 12:56 منفذ: دمج saveDemoData قراءة-تعديل-كتابة غير ذري عبر تبويبين، حفظ داخل نافذة الدمج ضاع ونجح الطرفان معلنين؛ الدمج الخلوي وحده لا يكفي بلا قفل حول القراءة-الدمج-الكتابة أو إعادة تحقق وإعادة دمج"
+    },
+    {
+      "id": 710,
+      "title": "تخزين SW وقت التشغيل: credentials صريحة لا طلب أصلي بكوكيز",
+      "state": "مفتوح",
+      "why": "مراجعة 12:56: Cookie هيدر ممنوع القراءة في SW ففحص headers.get(cookie) ميت، وcredentials omit على precache فقط بينما فرعا وقت التشغيل يجلبان بالطلب الأصلي ويخزنان؛ سُدّ جزئيًا برفض Vary cookie/authorization، والباقي قرار: put وقت تشغيل لطلب omit فقط أو إثبات أن نسخة مخصصة لا تُخزَّن بمحاكاة كوكي same-origin"
+    },
+    {
+      "id": 711,
+      "title": "تنبيه معزول هوية خارج الأقسام القابلة للإخفاء في الواجهة",
+      "state": "مفتوح",
+      "why": "مراجعة 12:56: إخفاء السلاسل والبطاقة والجدول معًا يترك صفر سطح ويب يعلن المعزول؛ شارة الجدول صارت مستقلة عن أسبقية ناقص، والباقي تنبيه ثابت لا يخضع لإعدادات الإظهار"
     }
   ]
 }

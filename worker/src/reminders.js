@@ -97,7 +97,7 @@ export function missingNames(participants, dayRecords) {
   return missingIds.map((id) => byId.get(String(id)) ?? String(id));
 }
 
-function reminderText(date, missing, isolatedCount = 0) {
+function reminderText(date, missing, isolatedCount = 0, lateDay = false) {
   // أسماء الناقصين بلا سقف تجاوزت حد Telegram 4096 عند النمو فمات
   // التذكير حتميًا كل ساعة (تدريب 17:14 منفذ): قصّ معلن بعدد الباقي.
   const shown = [];
@@ -109,7 +109,7 @@ function reminderText(date, missing, isolatedCount = 0) {
   const rest = missing.length - shown.length;
   return [
     '🌙 تذكير مبادرة رجال الفجر',
-    `تسجيل النهاردة (${date}) لسه مش كامل.`,
+    `تسجيل ${lateDay ? 'يوم' : 'النهاردة'} (${date}) لسه مش كامل.`, // متأخر عبر منتصف الليل سمّى أمس النهاردة (مراجعة 12:56)
     missing.length ? `اللي لسه ما اتسجلوش (${missing.length}): ${shown.join('، ')}${rest > 0 ? ` … و${rest} تانيين` : ''}` : 'كل المرئيين مسجلين.',
     // معزول هوية كان يطلع «(0): » بفراغ وأزرار لا تصلحه (مراجعة 11:26)
     ...(isolatedCount ? [`⚠️ وفيه ${isolatedCount} مشارك معزول لتعارض هوية في القاعدة — محتاج إصلاح من المالك.`] : []),
@@ -201,10 +201,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // قبل بداية المبادرة التذكير كان يطلب تسجيل يوم ممنوع تسجيله وأزراره
   // ترد «تاريخ غير صالح» (تدريب 03:56 منفذ): حالة «لسه ما بدأناش» صريحة
   // قبل الحجز والإرسال، وثابت البداية حد في التذكير كما في التسجيل.
-  if (date < INITIATIVE_START) {
-    return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
-  }
-  const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
+  // التنظيف قبل أي رجوع/قراءة لوحة: كان محبوسًا خلفهما فشاخت القيمة
+  // المسمومة أثناء عطل D1 حتى حجبت تذكيرًا (مراجعة 12:56).
   // تنظيف مهلة flood المسمومة كان محبوسًا خلف خانة مستحقة وقيمة واحدة
   // فشاخت حتى دخلت نطاق السقف وحجبت تذكيرًا (مراجعة 12:26): كل القيم
   // فوق السقف تُمسح في كل تشغيلة قبل أي بوابة، أفضل-جهد بلا إيقاف.
@@ -213,11 +211,18 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       "SELECT value FROM settings WHERE key = 'tg_retry_until'",
     ).all(), 'tg-retry-until-poison');
     for (const value of new Set(poisonRows.map((r) => r?.value))) {
-      if (Number(value) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
-        await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until' AND value = ?").bind(value).run();
-      }
+      // فشل حذف قيمة أوقف تنظيف الباقي (مراجعة 12:56): عزل لكل قيمة.
+      try {
+        if (Number(value) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
+          await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until' AND value = ?").bind(value).run();
+        }
+      } catch (err) { console.error('tg_retry_until poison delete failed:', err); }
     }
   } catch (err) { console.error('tg_retry_until poison cleanup failed:', err); }
+  if (date < INITIATIVE_START) {
+    return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
+  }
+  const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
   // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
   // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
   // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
@@ -425,7 +430,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-recipients', recipients, failures: [], releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedParticipantIds?.length ?? 0);
+  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
   let completedDuringDelivery = false;
@@ -458,7 +463,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
         completedDuringDelivery = true;
         break;
       }
-      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedParticipantIds?.length ?? 0);
+      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
     } else {
       seenRecipients += 1;
     }

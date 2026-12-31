@@ -5517,3 +5517,18 @@ test('حارس الخطة: هاشتاج عربي وبادئة تحكم طويل�
   assert.equal(safeName('\u0001'.repeat(5000) + 'أحمد'), 'أحمد');
   assert.equal(safeName('\u200b'.repeat(5000) + 'أحمد'), 'أحمد');
 });
+
+
+test('حارس الخطة: غايب وهاشتاج رقمي وبادئة غير مرئية وتوائم (12:56)', async () => {
+  const { safeName, displayLabels } = await import('../src/bot.js');
+  // مراجعة 12:56: هاشتاج يبدأ برقم وفيه حرف نشط، ومميّز #1 وحده سليم.
+  assert.ok(safeName('#1أحمد').includes('#\u200c'), 'هاشتاج رقمي البداية نشط');
+  assert.ok(!safeName('#1 سليم').includes('#\u200c'), 'مميّز هوية #1 اتكسر');
+  // مراجعة 12:56: بادئة FE0F/حشوة هانغول أطول من الميزانية محَت الاسم.
+  assert.equal(safeName('\uFE0F'.repeat(5000) + 'أحمد'), 'أحمد');
+  assert.equal(safeName('\u3164'.repeat(5000) + 'أحمد'), 'أحمد');
+  // تدريب 12:56: توائم يونانية/أرمنية/شيروكي تأخذ مميّزًا كالسيريلية.
+  const labels = displayLabels([{ id: 1, name: 'Ahmed' }, { id: 2, name: '\u0391hmed' }, { id: 3, name: 'Omar' }, { id: 4, name: '\u0555mar' }]);
+  assert.ok(labels.get('1').includes('(#1)') && labels.get('2').includes('(#2)'), 'توأم يوناني بلا مميّز');
+  assert.ok(labels.get('3').includes('(#3)') && labels.get('4').includes('(#4)'), 'توأم أرمني بلا مميّز');
+});

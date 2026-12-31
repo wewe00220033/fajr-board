@@ -322,6 +322,10 @@ export async function getBoardData(env) {
         continue;
       }
       (records[row.date] ??= {})[row.participant_id] = norm;
+    } else if (row.status !== null && row.status !== undefined && String(row.status).trim() !== '') {
+      // حالة مجهولة سقطت في الخادم قبل لوج الواجهة فاختفت بلا أثر
+      // (مراجعة 12:56): إعلان بالتاريخ والمعرّف فقط، بلا قيمة خام.
+      console.error('board record unknown status dropped:', row.date, row.participant_id);
     }
   }
 
@@ -791,7 +795,7 @@ export const safeName = (name) => {
   // قصّ 4096 قبل trim محا اسمًا يبدأ ببياض طويل رغم وجوده (مراجعة
   // 03:26): تخطي البياض البادئ أولًا ثم القص من أول حرف حقيقي.
   const rawName = String(name ?? '');
-  const leadSkip = rawName.search(/[^\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/);
+  const leadSkip = rawName.search(/[^\s\p{Default_Ignorable_Code_Point}\u0000-\u001F\u007F-\u009F\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/u); // FE0F/034F وحشوات هانغول/برايل أكلت ميزانية القص (مراجعة 12:56)
   const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/\s+/g, ' ').trim();
@@ -806,7 +810,7 @@ export const safeName = (name) => {
     .replace(/\+(?=\d)/g, '+\u200c')
     // هاشتاج/كاش تاج في الاسم صار رابطًا نشطًا في Telegram (مراجعة
     // 11:56): كسر #/$ قبل حرف كلمة ك باقي الأنماط الخاملة.
-    .replace(/#(?=[\p{L}_])/gu, '#\u200c').replace(/\$(?=[A-Za-z_])/g, '$\u200c'); // هاشتاج عربي نشط في Telegram كاللاتيني (مراجعة 12:26)
+    .replace(/#(?=[\p{L}_]|[\p{N}_]*[\p{L}])/gu, '#\u200c').replace(/\$(?=[A-Za-z_])/g, '$\u200c'); // هاشتاج عربي نشط في Telegram كاللاتيني (مراجعة 12:26)
   if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(inert)) return 'بدون اسم';
   // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
   // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
@@ -830,13 +834,13 @@ export const safeName = (name) => {
 // توائم بصرية بلا مميّز (مراجعة+تدريب 20:56 منفذان): ZWNJ/ZWJ/واصلة
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
-const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x' };
+const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي توائم بلا مميّز (تدريب 12:56)
 const normalizeNameKey = (s) => String(s).normalize('NFKC')
   .replace(/[\p{Default_Ignorable_Code_Point}\u0640\u064B-\u065F\u0670]/gu, '')
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445]/g, (c) => HOMOGLYPHS[c])
+  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4]/g, (c) => HOMOGLYPHS[c])
   .toLowerCase();
 export const nameKeyOf = (name) => normalizeNameKey(safeName(name));
 // مفتاح التسمية النهائية بلا قصّ safeName: قصّ 64 حرفًا أخفى مميّز (#id)
@@ -2040,7 +2044,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
+              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
