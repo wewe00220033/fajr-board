@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 405, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 407, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=94"><script src="app.js?v=94"></script> fajr-ui v94',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=95"><script src="app.js?v=95"></script> fajr-ui v95',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=94') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=95') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=94"><script src="app.js?v=94"></script> fajr-ui v94',
+      text: async () => '<link href="styles.css?v=95"><script src="app.js?v=95"></script> fajr-ui v95',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1492,7 +1492,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=94"><script src="app.js?v=94"></script> fajr-ui v94',
+      text: async () => '<link href="styles.css?v=95"><script src="app.js?v=95"></script> fajr-ui v95',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=94', 'index.html', 'styles.css?v=94'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=95', 'index.html', 'styles.css?v=95'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=94']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=95']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2830,7 +2830,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=94"><script src="app.js?v=94"></script> fajr-ui v94',
+      '<link href="styles.css?v=95"><script src="app.js?v=95"></script> fajr-ui v95',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3533,7 +3533,7 @@ test('حارس الخطة: امتلاء كاش SW لا يقتل التثبيت �
   // فلا skipWaiting ولا نسخة جديدة، والفشل ابتُلع في الواجهة صامتًا.
   const handlers = {};
   let puts = 0; let skipped = false;
-  const body = 'app.js?v=94 styles.css?v=94 fajr-ui v94';
+  const body = 'app.js?v=95 styles.css?v=95 fajr-ui v95';
   const sandbox = {
     console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => ({
@@ -3590,7 +3590,7 @@ test('حارس الخطة: كاش متدهور لا يمسح القديم وتل
     fetch: async () => ({ ok: true }),
     caches: {
       open: async () => ({ match: async (a) => (String(a).includes('app.js') ? undefined : {}), put: async () => {} }),
-      keys: async () => ['fajr-board-v89', 'fajr-board-v94'],
+      keys: async () => ['fajr-board-v89', 'fajr-board-v95'],
       delete: async (k) => { deleted.push(k); return true; },
       match: async () => undefined,
     },
@@ -3617,9 +3617,9 @@ test('حارس الخطة: كاش SW قائمة سماح وCSS معزول وبذ
     clone() { return this; }, text: async () => body });
   const sandbox = { console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => String(url).includes('styles.css')
-      ? resp('text/html', '<html>maintenance fajr-ui v94</html>') // علامة النسخة موجودة فالنوع وحده الحارس
-      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v94')
-      : resp('text/html', '<link href="styles.css?v=94"><script src="app.js?v=94"></script> fajr-ui v94'),
+      ? resp('text/html', '<html>maintenance fajr-ui v95</html>') // علامة النسخة موجودة فالنوع وحده الحارس
+      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v95')
+      : resp('text/html', '<link href="styles.css?v=95"><script src="app.js?v=95"></script> fajr-ui v95'),
     caches: { open: async () => ({ match: async () => undefined, put: async (k) => { puts.push(String(k)); } }),
       keys: async () => [], delete: async () => true, match: async () => undefined } };
   sandbox.self = { addEventListener: (n, fn) => { handlers[n] = fn; }, skipWaiting: async () => {},
@@ -3649,9 +3649,9 @@ test('حارس الخطة: قابلية تخزين SW بكل الفروع ومع
   const resp = (type, body) => ({ ok: true, headers: { get: (h) => h === 'content-type' ? type : h === 'cache-control' ? 'no-store, private' : null },
     clone() { return this; }, text: async () => body });
   const sandbox = { console, URL, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => String(url).includes('styles.css') ? resp('text/css', 'fajr-ui v94')
-      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v94')
-      : resp('text/html', '<link href="styles.css?v=94"><script src="app.js?v=94"></script> fajr-ui v94'),
+    fetch: async (url) => String(url).includes('styles.css') ? resp('text/css', 'fajr-ui v95')
+      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v95')
+      : resp('text/html', '<link href="styles.css?v=95"><script src="app.js?v=95"></script> fajr-ui v95'),
     caches: { open: async () => ({ match: async () => undefined, put: async (k) => { puts.push(String(k)); } }),
       keys: async () => [], delete: async () => true, match: async () => undefined } };
   sandbox.self = { addEventListener: (n, fn) => { handlers[n] = fn; }, skipWaiting: async () => {},
@@ -3740,4 +3740,21 @@ test('حارس الخطة: أسطح 12:56 — معزول مستقل وحجر ت�
   assert.match(botJs, /'absent', 'غائب', 'غايب', '#'/, 'غايب بره تأكيد الكل حاضر في البوت');
   assert.match(botJs, /board record unknown status dropped/, 'حالة مجهولة تسقط في الخادم صامتًا');
   assert.match(remindersJs, /actualParts\.date !== date/, 'تذكير متأخر عبر منتصف الليل يسمي أمس النهاردة');
+});
+
+test('حارس الخطة: أسطح 13:26 — غائب/مرفوض وتأكيد مكبوت ومعاينة كاملة', () => {
+  // تدريب 13:26: وسيط جرّد Authorization فمُسح توكن سليم كأنه مرفوض.
+  assert.match(appJs, /err\.code === 'auth-missing'[\s\S]{0,300}التوكن لسه محفوظ/,
+    'غياب التوكن في الطريق يمسح المحفوظ');
+  // تدريب 13:26: confirm مكبوت في متصفح داخلي = زر ميت صامت.
+  assert.equal((appJs.match(/التأكيد اتلغى أو ما ظهرش أصلًا/g) ?? []).length, 2,
+    'رجوع تأكيد بلا أثر مرئي في أحد المسارين');
+  // مراجعة 13:26: معاينة README ناقصة 404 واسم الريبو شرط غير معلن.
+  assert.match(read('README.md'), /cp index\.html 404\.html/, 'معاينة محلية بلا 404');
+  assert.match(read('SETUP.md'), /اسمه `fajr-board` بالظبط/, 'شرط اسم الريبو غير معلن في الإعداد');
+  // مراجعة 13:26: معزول أثناء «الكل حاضر» وصف مالك كامن وstart_date برّه النطاق.
+  assert.match(botJs, /isolatedAfter/, 'معزول أثناء الحلقة يختفي من نتيجة الكل حاضر');
+  assert.match(botJs, /'owner-env'/, 'إضافة المالك نفسه صف كامن بلا رفض');
+  assert.match(botJs, /startDateOutOfRange/, 'start_date صالح برّه النطاق بلا علم');
+  assert.match(read('worker/src/reminders.js'), /'all-revoked'/, 'إلغاء كل المستلمين رجع no-delivery بفشل فارغ');
 });

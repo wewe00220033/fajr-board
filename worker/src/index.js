@@ -172,8 +172,14 @@ async function handleRecord(request, env, url) {
   if (hasDuplicateAuth(request)) {
     return json(request, env, { error: 'هيدر Authorization مكرر أو مشوّه — ابعت واحدًا بس.' }, 400);
   }
+  // وسيط جرّد Authorization فالواجهة مسحت توكنًا سليمًا كأنه مرفوض
+  // ودخل المشرف حلقة إعادة إدخال (تدريب 13:26): الغائب يُسمّى غائبًا
+  // (لا يكشف صحة أي قيمة) والمرفوض وحده يمسح المحفوظ عند العميل.
+  if (!bearerToken(request)) {
+    return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-missing' }, 401);
+  }
   if (!safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN))) {
-    return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
+    return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401);
   }
   // ترميز معلن غير UTF-8 (UTF-16) كان يُقرأ UTF-8 فيُرفض JSON سليم
   // برسالة «مش JSON صالح» المضللة (تدريب 08:26 منفذ): عقد الترميز
@@ -387,7 +393,7 @@ export default {
           // جزئي بلا اكتمال أثناء الإرسال أحمر، لا قائمة أعلام فقط.
           // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
           // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
-          if (result.recheckFailed || result.noParticipantsDuringDelivery || (result.sent && result.delivered < (result.recipients?.length ?? 0) - (result.revokedDuringDelivery ?? 0) && !result.completedDuringDelivery) || result.reason === 'no-delivery' || result.reason === 'no-recipients' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.reason === 'missed-evening' || result.reason === 'claim-failed' || result.reason === 'rate-limited' || result.reason === 'ambiguous-delivery' || result.failures?.length || result.releaseFailed || result.missedMorning || result.missedEvening || result.missedEveningCheckFailed) {
+          if (result.recheckFailed || result.noParticipantsDuringDelivery || (result.sent && result.delivered < (result.recipients?.length ?? 0) - (result.revokedDuringDelivery ?? 0) && !result.completedDuringDelivery) || result.reason === 'no-delivery' || result.reason === 'no-recipients' || result.reason === 'all-revoked' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.reason === 'missed-evening' || result.reason === 'claim-failed' || result.reason === 'rate-limited' || result.reason === 'ambiguous-delivery' || result.failures?.length || result.releaseFailed || result.missedMorning || result.missedEvening || result.missedEveningCheckFailed) {
             throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
           }
         })

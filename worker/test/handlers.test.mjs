@@ -5532,3 +5532,27 @@ test('حارس الخطة: غايب وهاشتاج رقمي وبادئة غير 
   assert.ok(labels.get('1').includes('(#1)') && labels.get('2').includes('(#2)'), 'توأم يوناني بلا مميّز');
   assert.ok(labels.get('3').includes('(#3)') && labels.get('4').includes('(#4)'), 'توأم أرمني بلا مميّز');
 });
+
+test('حارس الخطة: اعتماد غائب غير مرفوض وstart_date برّه النطاق معلن (13:26)', async () => {
+  const missing = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), env);
+  assert.equal(missing.status, 401);
+  assert.equal((await missing.json()).code, 'auth-missing', 'غياب الاعتماد اتشخّص رفضًا');
+  const wrong = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), env);
+  assert.equal((await wrong.json()).code, 'auth-rejected', 'اعتماد مرفوض بلا تصنيف');
+  const { getSettings } = await import('../src/bot.js');
+  const dbOf = (value) => ({ prepare: () => ({ bind() { return this; },
+    all: async () => ({ results: [{ key: 'start_date', value }] }) }) });
+  assert.equal((await getSettings({ DB: dbOf('2026-12-20') })).startDateOutOfRange, '2026-12-20',
+    'بداية قبل المبادرة ابتُلعت صامتًا');
+  assert.equal((await getSettings({ DB: dbOf('2027-12-22') })).startDateOutOfRange, '2027-12-22',
+    'خطأ سنة مستقبلي ابتُلع صامتًا');
+  assert.equal((await getSettings({ DB: dbOf('2026-12-22') })).startDateOutOfRange, '',
+    'بداية صالحة اتعلمت برّه النطاق كذبًا');
+});

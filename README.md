@@ -92,7 +92,8 @@ cp config.example.js config.js   # ثم املأ القيم — أو اتركه�
 # المعاينة من مجلد نشر منفصل لا جذر الريبو: خدمة الجذر تعرّض .secrets.local
 # لأي عملية محلية أخرى حتى مع الربط المحلي (مراجعة 00:56)
 rm -rf /tmp/fajr-preview && mkdir -p /tmp/fajr-preview/icons
-cp index.html styles.css app.js manifest.webmanifest sw.js config.js /tmp/fajr-preview/
+cp index.html 404.html styles.css app.js manifest.webmanifest sw.js /tmp/fajr-preview/
+[ -f config.js ] && cp config.js /tmp/fajr-preview/ # اختياري للمعاينة (مراجعة 13:26: 404 كان غائبًا فمسار الأوفلاين لا يُختبر)
 cp icons/icon.svg /tmp/fajr-preview/icons/
 python3 -m http.server 8000 --bind 127.0.0.1 --directory /tmp/fajr-preview
 ```

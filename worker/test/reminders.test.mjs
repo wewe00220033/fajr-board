@@ -1206,13 +1206,15 @@ test('حارس الخطة: سقف أسماء التذكير 3500 مثبّت سل
 test('حارس الخطة: أهلية أول مستلم تذكير تُعاد وملغي أثناء الإرسال لا يحوّل cron أحمر (06:56)', async () => {
   const { readFileSync } = await import('node:fs');
   const remindersJs = readFileSync(new URL('../src/reminders.js', import.meta.url), 'utf8');
-  // فحص الأهلية خارج شرط attemptedRecipients > 0: إلغاء أول مستلم
-  // أثناء قراءة اللوحة الطازجة كان خارج الفحص أصلًا (مراجعة 06:56).
+  // فحص الأهلية لكل مستلم بما فيه الأول (مراجعة 06:56). التأكيد القديم
+  // قارن بموضع شرط اتشال فبقى فارغًا أخضر دائمًا (مراجعة 13:26):
+  // المواضع تُثبت موجودة أولًا قبل أي مقارنة ترتيب.
   const loop = remindersJs.slice(remindersJs.indexOf('for (const chatId of recipients)'));
-  assert.ok(loop.indexOf('const eligibleNow') > loop.indexOf('if (attemptedRecipients > 0)'),
-    'فحص أهلية أول مستلم غائب');
-  assert.doesNotMatch(loop.slice(loop.indexOf('if (attemptedRecipients > 0)'), loop.indexOf('const eligibleNow')),
-    /eligibleNow/, 'فحص الأهلية لسه جوه شرط ما بعد أول إرسال');
+  const eligibleAt = loop.indexOf('const eligibleNow');
+  const sendAt = loop.indexOf('await sendMessage');
+  assert.ok(eligibleAt >= 0 && sendAt >= 0 && eligibleAt < sendAt,
+    'فحص أهلية المستلم غائب أو بعد الإرسال');
+  assert.doesNotMatch(remindersJs, /attemptedRecipients/, 'متغير ميت رجع');
   const indexJs = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
   assert.match(indexJs, /delivered < \(result\.recipients\?\.length \?\? 0\) - \(result\.revokedDuringDelivery \?\? 0\)/,
     'إلغاء بقية المستلمين يحوّل cron أحمر كذبًا');

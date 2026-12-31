@@ -1,4 +1,4 @@
-/* fajr-ui v94
+/* fajr-ui v95
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -596,6 +596,7 @@ async function postRecord(date, participantId, status, token = apiAdminToken(), 
     if (!res.ok) {
       const err = new Error('الخادم رد بـ ' + res.status);
       err.status = res.status;
+      err.code = (await res.clone().json().catch(() => null))?.code; // غائب/مرفوض (تدريب 13:26)
       throw err;
     }
     // أي 2xx كان حفظًا مؤكدًا بلا فحص جسم: وسيط يرد 200 HTML أو
@@ -1240,7 +1241,12 @@ async function recordMany(entries, aggregateKind) {
     }
   } catch (err) {
     let genericError = null;
-    if (err.status === 401) {
+    if (err.status === 401 && err.code === 'auth-missing') {
+      // التوكن ما وصلش الخادم أصلًا (وسيط جرّد الهيدر): لا مسح لتوكن
+      // قد يكون سليمًا ولا حلقة إعادة إدخال (تدريب 13:26).
+      showMessage('طلب التسجيل وصل الخادم من غير توكن المشرف — غالبًا وسيط شبكة شاله في الطريق. التوكن لسه محفوظ، جرّب من شبكة تانية.'
+        + (savedCount > 0 ? ` ملحوظة: ${savedCount} من ${entries.length} اتحفظوا قبلها.` : ''), 'error');
+    } else if (err.status === 401) {
       // 401 وحده دليل رفض التوكن؛ 403 قد يكون حظر شبكة/WAF فلا نمسح
       // توكنًا قد يكون سليمًا (تدريب 12:26).
       // مسح مشروط بالمقارنة: دخول جديد بتوكن صحيح في تبويب آخر أثناء
@@ -1320,7 +1326,9 @@ function wireEvents() {
     // قلب غائب مسجل لحاضر بضغطة واحدة بلا تأكيد عكس البوت (مراجعة
     // 17:26): تأكيد يسمّي مَن سيُقلب قبل الكتابة.
     const flipping = state.participants.filter((p) => statusOn(state.selected, p.id) === 'absent');
-    if (flipping.length && !window.confirm('هيتقلب غائب مسجل لحاضر: ' + flipping.map((p) => p.name).join('، ') + '. أكمل؟')) return;
+    if (flipping.length && !window.confirm('هيتقلب غائب مسجل لحاضر: ' + flipping.map((p) => p.name).join('، ') + '. أكمل؟')) {
+      showMessage('ما اتسجلش حاجة — التأكيد اتلغى أو ما ظهرش أصلًا (متصفح داخلي بيكبت النوافذ؟ جرّب من المتصفح نفسه).', 'error'); return;
+    }
     recordMany(entries, 'all-present');
   });
 
@@ -1330,7 +1338,9 @@ function wireEvents() {
       .map((p) => ({ date: state.selected, participantId: p.id, status: null }));
     if (entries.length === 0) { showMessage('اليوم ده فاضي أصلًا، مفيش حاجة تتمسح.', ''); return; }
     const recorded = state.participants.filter((p) => statusOn(state.selected, p.id));
-    if (!window.confirm('هيتمسح تسجيل اليوم كله (' + recorded.map((p) => p.name).join('، ') + '). أكمل؟')) return;
+    if (!window.confirm('هيتمسح تسجيل اليوم كله (' + recorded.map((p) => p.name).join('، ') + '). أكمل؟')) {
+      showMessage('ما اتمسحش حاجة — التأكيد اتلغى أو ما ظهرش أصلًا (متصفح داخلي بيكبت النوافذ؟ جرّب من المتصفح نفسه).', 'error'); return;
+    }
     recordMany(entries, 'clear-day');
   });
 

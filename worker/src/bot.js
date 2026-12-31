@@ -226,6 +226,12 @@ export async function getSettings(env) {
     // والمالك لا يعرف (مراجعة 10:26): علم صريح يصل لشاشة المالك.
     startDateInvalid: typeof raw.start_date === 'string' && raw.start_date.trim() !== ''
       && !isValidDateString(raw.start_date.trim()),
+    // صالح الصيغة خارج النطاق (قبل البداية أو مستقبلي بخطأ سنة) ابتُلع
+    // بلا تحذير والتذكيرات وقفت خضراء (تدريب 13:26): علم نطاق صريح.
+    startDateOutOfRange: (() => {
+      const sd = typeof raw.start_date === 'string' ? raw.start_date.trim() : '';
+      return isValidDateString(sd) && (sd < INITIATIVE_START || sd > cairoNowParts().date) ? sd : '';
+    })(),
   };
 }
 
@@ -329,7 +335,7 @@ export async function getBoardData(env) {
     }
   }
 
-  const { startDate, startDateInvalid, ...publicSettings } = settings;
+  const { startDate, startDateInvalid, startDateOutOfRange, ...publicSettings } = settings;
   return {
     participants: validParticipants.map((p) => ({
       id: p.id,
@@ -365,6 +371,7 @@ export async function getBoardData(env) {
     settings: publicSettings,
     startDate,
     startDateInvalid,
+    startDateOutOfRange,
   };
 }
 
@@ -554,7 +561,11 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
       .bind(date, x.id).first().catch(() => null);
     if (normalizeStatus(st?.status) !== 'present') late.push(x);
   }
-  return { recorded, skipped, failed, total: validResults.length, late, isolated };
+  // معزول ظهر أثناء الحلقة اختفى من isolated وlate معًا فأُعلن نجاح
+  // كلي ثم حذّرت الشاشة التالية (مراجعة 13:26): إعادة حساب من after.
+  const isolatedAfter = [...new Set(after.map((p) => p.id))]
+    .filter((id) => !dedupeParticipants(after).some((p) => p.id === id));
+  return { recorded, skipped, failed, total: validResults.length, late, isolated: [...new Set([...isolated, ...isolatedAfter])] };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -994,7 +1005,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, isolatedParticipantIds = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1045,6 +1056,9 @@ async function boardText(env, user) {
   }
   if (startDateInvalid && isOwner(user)) {
     tail.push('⚠️ إعداد start_date في القاعدة مش تاريخ صالح فمتجاهل، والبداية شغالة بالثابتة 22/12 — صلّحه يدويًا لو قصدك بداية تانية.');
+  }
+  if (startDateOutOfRange && isOwner(user)) {
+    tail.push(`⚠️ إعداد start_date مضبوط على ${startDateOutOfRange} وده برّه النطاق (قبل 22/12 أو في المستقبل) — راجعه، يمكن غلطة سنة واقفة بالتذكيرات.`);
   }
   return fitTelegramText([`🕌 ${settings.title}`, `📅 النهاردة: ${today}`, ''], itemLines, tail);
 }
@@ -1465,6 +1479,9 @@ async function parseAddUser(env, text) {
   // للأبد وهو مستحيل يرد (تدريب 16:56)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (botId > 0 && telegramId === botId) return 'bot-self';
+  // إضافة المالك نفسه صف كامن يقنّعه env ويبقى admin بعد نقل الملكية
+  // بلا تحذير (مراجعة 13:26): رفض صريح.
+  if (telegramId === Number(String(env.OWNER_TELEGRAM_ID ?? '').trim())) return 'owner-env';
   let rest = match[2].trim();
   let role = 'viewer';
   // الدور بالعربي «مشرف/مشاهد» كان يُبتلع في الاسم ويُمنح viewer صامتًا
@@ -2507,6 +2524,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(env, chatId, 'الشخص ده مسجل مالك (owner) في قاعدة البيانات — /adduser ما بيغيّرش دور مالك. لو ده مش مقصود راجع صفّه يدويًا الأول.', undefined, fetchFn, threadId);
       } else if (added === 'write-failed') {
         await sendMessage(env, chatId, 'الإضافة ما اتكتبتش في قاعدة البيانات فما اتنفذتش — جرّب تاني، ولو اتكررت راجع حالة D1.', undefined, fetchFn, threadId);
+      } else if (added === 'owner-env') {
+        await sendMessage(env, chatId, 'ده رقمك إنت كمالك من الإعدادات — إضافتك صفًا في القاعدة هتفضل صلاحية كامنة بعد نقل الملكية، فما اتنفذتش.', undefined, fetchFn, threadId);
       } else if (added === 'bot-self') {
         await sendMessage(env, chatId, 'ده رقم البوت نفسه، مش رقم شخص — ابعت رقم الشخص اللي عاوز تضيفه.', undefined, fetchFn, threadId);
       } else if (added === 'username') {

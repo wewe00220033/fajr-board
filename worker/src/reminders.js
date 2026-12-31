@@ -435,7 +435,6 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   let retryAfter = null;
   let completedDuringDelivery = false;
   let revokedDuringDelivery = 0;
-  let attemptedRecipients = 0;
   let seenRecipients = 0; // الملغي يُعدّ: إلغاء الأول أسقط إعادة فحص الثاني (مراجعة 07:26)
   let recheckFailed = false;
   let noParticipantsDuringDelivery = false;
@@ -477,7 +476,6 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       if (!eligibleNow) { recheckFailed = true; break; }
       if (!eligibleNow.includes(chatId)) { revokedDuringDelivery += 1; continue; }
     }
-    attemptedRecipients += 1;
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);
       delivered += 1;
@@ -526,11 +524,15 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // نتيجة غامضة (200 بجسم فاسد) قد تكون وصلت: فك الحجز كرّر التذكير
     // في نفس الخانة (تدريب 19:56 منفذ) فالحجز يبقى والسبب معلن.
     if (failures.some((f) => f.ambiguous)) {
-      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
+      return { sent: false, date, hour, slot, reason: 'ambiguous-delivery', recipients, failures, releaseFailed: false, ...(revokedDuringDelivery ? { revokedDuringDelivery } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
     }
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}), ...(ownerNotified ? { ownerNotified } : {}) };
+    // إلغاء الكل أثناء الإرسال صُنّف no-delivery بفشل فارغ وضاع عدد
+    // الملغيين (مراجعة 13:26): سبب مميز والعدد في كل مخرج صفر توصيل.
+    const allRevoked = !failures.length && !recheckFailed && !noParticipantsDuringDelivery
+      && revokedDuringDelivery === recipients.length;
+    return { sent: false, date, hour, slot, reason: allRevoked ? 'all-revoked' : 'no-delivery', recipients, failures, releaseFailed, ...(revokedDuringDelivery ? { revokedDuringDelivery } : {}), ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}), ...(ownerNotified ? { ownerNotified } : {}) };
   }
 
   return { sent: true, date, hour, slot, recipients, delivered, failures, ...(revokedDuringDelivery ? { revokedDuringDelivery } : {}), ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
