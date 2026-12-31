@@ -1,4 +1,4 @@
-/* fajr-ui v90
+/* fajr-ui v91
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -469,7 +469,9 @@ function saveDemoData(data) {
             if (!isValidKey(day) || !cells || typeof cells !== 'object') continue;
             records[day] ??= {};
             for (const [pid, status] of Object.entries(cells)) {
-              if (!/^\d+$/.test(pid) || (status !== 'present' && status !== 'absent')) continue;
+              // معرّفات بذرة التجريبي نصية (salim...) فشرط رقمي رمى خلايا
+              // تبويب آخر صامتًا (مراجعة 11:26): معرّفات مشاركي الحالة بس.
+              if (!state.participants.some((p) => String(p.id) === pid) || (status !== 'present' && status !== 'absent')) continue;
               // مسحي للتو غائب عن لقطتي كغياب كتابة تبويب آخر: بلا شاهد
               // قبر كان الدمج يحيي الممسوح ويعلن نجاحًا (مراجعة 07:56).
               if (state.demoTombstones.has(day + '|' + pid)) continue;
@@ -1182,6 +1184,11 @@ async function recordMany(entries, aggregateKind) {
           const remaining = aggregateKind === 'all-present'
             ? state.participants.filter((p) => statusOn(entries[0].date, p.id) !== 'present')
             : state.participants.filter((p) => statusOn(entries[0].date, p.id));
+          // معزول هوية خارج remaining فأُعلن نجاح كلي فوق يوم ناقص
+          // (مراجعة 11:26): يُسمّى في النتيجة بدل الاكتمال الكاذب.
+          if (aggregateKind === 'all-present' && state.isolatedParticipantIds?.length) {
+            showMessage('اتحفظ اللي سجلته، بس فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.', 'error');
+          } else
           if (remaining.length) {
             showMessage(aggregateKind === 'all-present'
               ? 'اتحفظ اللي سجلته، بس اليوم لسه ناقص على الخادم: ' + remaining.map((p) => p.name).join('، ') + ' — كمّلهم.'
@@ -1320,6 +1327,8 @@ function wireEvents() {
     if (oldest) {
       selectDate(oldest, true);
       showMessage('البدء من أقدم ناقص ؟: ' + formatDate(oldest) + ' — سجله وبعدين «اليوم اللي بعده (أقرب ناقص)» يكمل معاك.', '');
+    } else if (state.isolatedParticipantIds?.length) {
+      showMessage('فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — الاكتمال مش محسوب لحد ما يتصلح.', 'error');
     } else {
       showMessage('مفيش أي يوم ناقص لحد النهاردة — السجل مكتمل ✓', 'ok');
     }

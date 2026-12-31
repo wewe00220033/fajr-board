@@ -1259,3 +1259,26 @@ test('حارس الخطة: إشعار حظر دائم عند صفر توصيل �
   assert.ok(texts.some((m) => m.chat_id === 999 && String(m.text).includes('111')),
     'إشعار حظر صفر التوصيل بلا معرّف');
 });
+
+test('حارس الخطة: فوات مساء قبل start_date ومهلة مكررة بأكبر قيمة (11:26)', async () => {
+  // بداية النهاردة: أمس لم يكن قابلًا للتسجيل فلا missedEvening كاذب،
+  // وصفّا tg_retry_until (منتهية ثم سارية) لا يضيعان المهلة السارية.
+  const { DB } = reminderDb([]);
+  const orig = DB.prepare;
+  DB.prepare = (sql) => {
+    const stmt = orig(sql);
+    if (sql.includes('FROM settings')) {
+      stmt.all = async () => ({ results: sql.includes('tg_retry_until')
+        ? [{ key: 'tg_retry_until', value: String(Date.parse('2026-12-31T09:00:00Z') - 1000) },
+           { key: 'tg_retry_until', value: String(Date.parse('2026-12-31T09:00:00Z') + 600 * 1000) }]
+        : [{ key: 'start_date', value: '2026-12-31' }] });
+    }
+    return stmt;
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB },
+    new Date('2026-12-31T09:00:00Z'),
+    async () => { throw new Error('must not send during flood-wait'); });
+  assert.notEqual(result.missedEvening, true, 'فوات مساء قبل start_date بلاغ كاذب');
+  assert.equal(result.reason, 'rate-limited', 'مهلة سارية ثانية ضاعت بترتيب الصفوف');
+});

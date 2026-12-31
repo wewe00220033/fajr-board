@@ -1062,7 +1062,7 @@ async function nameTag(name) {
 }
 
 async function recordScreen(env, date, page = 0) {
-  const { participants, records, startDate } = await getBoardData(env);
+  const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
   const names = displayNames(participants);
   const itemLines = [];
   const rows = [];
@@ -1097,7 +1097,8 @@ async function recordScreen(env, date, page = 0) {
   const missingText = missingNames.length > 20
     ? `${missingNames.slice(0, 20).join('، ')} … و${missingNames.length - 20} تانيين`
     : missingNames.join('، ');
-  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
+  // شاشة التسجيل أعلنت اكتمالًا فوق معزول هوية مخفي (مراجعة 11:26)
+  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : isolatedParticipantIds.length ? `⚠️ ${isolatedParticipantIds.length} مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.` : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
   if (pages > 1) {
     const nav = [];
     if (cur > 0) nav.push(btn('⬅️ السابق', `rec:${date}:${cur - 1}`));
@@ -1312,7 +1313,7 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
   // في ضغطة زر نعدّل نفس الرسالة، ولو فشل التعديل (مثلًا الرسالة اتمسحت) نبعت جديدة.
   if (ctx.messageId) {
     try {
-      await tg(
+      const edited = await tg(
         env,
         'editMessageText',
         {
@@ -1323,6 +1324,14 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
         },
         fetchFn,
       );
+      // ok:true بنتيجة مشوّهة (false/رسالة لchat آخر) اتحسبت نجاحًا ففضلت
+      // شاشة قديمة حية فوق كتابة ملتزمة بلا بديل (تدريب 11:26 منفذ):
+      // عقد هوية editMessageText كعقد sendMessage، والمخالف يشغّل البديل.
+      if (!edited || typeof edited !== 'object' || Array.isArray(edited)
+        || Number(edited.chat?.id) !== Number(ctx.chatId)
+        || Number(edited.message_id) !== Number(ctx.messageId)) {
+        throw new Error('Telegram editMessageText result contract mismatch');
+      }
       return;
     } catch (err) {
       if (String(err.message).includes('message is not modified')) return;
@@ -1338,8 +1347,11 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
 // بوت، وقيمة فوق السقف فساد يُتجاهل كمسار التذكير.
 async function floodWaitActive(env) {
   try {
-    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'tg_retry_until'").first();
-    const until = Number(row?.value);
+    // صفوف مكررة بلا PK قُرئت بترتيب الصفوف فمهلة سارية ثانية ضاعت
+    // (مراجعة 11:26): أكبر قيمة صالحة ضمن السقف من كل الصفوف.
+    const rows = assertD1Read(await env.DB.prepare("SELECT value FROM settings WHERE key = 'tg_retry_until'").all(), 'tg-retry-until');
+    const vals = rows.map((r) => Number(r?.value)).filter(Number.isFinite);
+    const until = vals.length ? Math.max(...vals) : NaN;
     return Number.isFinite(until) && until > Date.now()
       && until <= Date.now() + TG_RETRY_CAP_SECONDS * 1000;
   } catch { return false; }
@@ -1930,14 +1942,25 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           return { handled: true, reason: 'no-view' };
         }
         // الحالة الحالية تُقرأ مرة: للمتوقعة وللمسح الفارغ معًا.
-        const existing = await env.DB.prepare(
+        const existingRows = assertD1Read(await env.DB.prepare(
           'SELECT status FROM records WHERE date = ? AND participant_id = ?',
-        ).bind(date, Number(pid)).first();
+        ).bind(date, Number(pid)).all(), 'record-cell');
+        const existing = existingRows[0];
+        // خلية مكررة متعارضة (present+absent بلا PK) علقت في حلقة
+        // stale-set-button بلا مخرج (مراجعة 11:26): مسح تصحيحي يمسح
+        // الكل مع إعلان، وكتابة حالة تسمّي التعارض بدل «اتغيّرت».
+        const cellNorms = [...new Set(existingRows.map((r) => normalizeStatus(r.status)).filter(Boolean))];
+        if (cellNorms.length > 1 && status !== null) {
+          if (!(await answerCallback('⚠️ الخلية دي فيها تسجيلين متعارضين في القاعدة — امسحها الأول بزر «مسح ؟» وبعدين سجّل من جديد.'))) return { handled: true, reason: 'rate-limited' };
+          const screenX = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
+          await reply(env, ctx, screenX.text, screenX.replyMarkup, fetchFn);
+          return { handled: true, reason: 'conflicting-cell' };
+        }
         const currentNorm = existing ? normalizeStatus(existing.status) : null;
         const currentCode = currentNorm === 'present' ? 'p' : currentNorm === 'absent' ? 'a' : 'n';
         // زر قديم فوق قيمة أحدث: لا كتابة، وإعادة عرض بالحالة الحالية
         // مسمّاة (تدريب 21:26). الأزرار القديمة بلا متوقعة لسه مقبولة.
-        if (expectedArg !== undefined && expectedArg !== currentCode
+        if (!(cellNorms.length > 1 && status === null) && expectedArg !== undefined && expectedArg !== currentCode
           && status !== currentNorm) {
           if (!(await answerCallback(`اتغيّرت من وقت ما فتحت الشاشة — دلوقتي ${currentNorm === 'present' ? 'حاضر ✓' : currentNorm === 'absent' ? 'غائب #' : 'ناقص ؟'}، راجع واضغط من جديد.`))) return { handled: true, reason: 'rate-limited' }; // 429 لا إرسال ثانٍ (21:56)
           const screenC = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
@@ -1963,7 +1986,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           status,
           updatedBy: `telegram:${fromId}`,
           authTelegramId: user.isEnvOwner ? null : fromId,
-          ...(expectedArg !== undefined ? { expected: currentNorm === 'present' || currentNorm === 'absent' ? currentNorm : null } : {}),
+          ...(expectedArg !== undefined && !(cellNorms.length > 1 && status === null) ? { expected: currentNorm === 'present' || currentNorm === 'absent' ? currentNorm : null } : {}),
         });
         if (ok === 'conflict') {
           if (!(await answerCallback('اتغيّرت من سطح تاني — راجع الحالة الحالية واضغط من جديد.'))) return { handled: true, reason: 'rate-limited' };

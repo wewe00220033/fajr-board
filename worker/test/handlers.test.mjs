@@ -1866,7 +1866,7 @@ test('حارس الخطة: رابط اللوحة فشل مغلق ومسار مث
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
     date: Math.floor(Date.now() / 1000), text: '/adduser@Fajr_Bot 555301 أحمد admin' } },
@@ -3144,7 +3144,7 @@ test('حارس الخطة: أمر محوّل لا يُنفذ ومالك بصفر
   }) };
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envF = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   // تدريب 13:56: adduser محوّل من غريب منح admin
@@ -5440,7 +5440,7 @@ test('حارس الخطة: دوران ومهلة حظر وحجز نصي ومسح
   fake4.DB.prepare = (sql) => {
     const stmt = orig4(sql);
     if (sql.includes("key = 'tg_retry_until'")) {
-      stmt.first = async () => ({ value: String(Date.now() + 3600 * 1000) });
+      stmt.all = async () => ({ results: [{ value: String(Date.now() + 3600 * 1000) }] });
     }
     return stmt;
   };
@@ -5470,4 +5470,23 @@ test('حارس الخطة: fitTelegramText بذيل متعدد الأسطر لا
   assert.ok(out.length <= 4000, `ناتج fitTelegramText ${out.length} فوق الميزانية`);
   const out2 = fitTelegramText(['head'], ['a'.repeat(3000)], ['b'.repeat(3000), 'c'.repeat(3000)]);
   assert.ok(out2.length <= 4000, `ناتج ببنود وذيل ضخمين ${out2.length} فوق الميزانية`);
+});
+
+test('حارس الخطة: نتيجة editMessageText المشوّهة تشغّل بديل الإرسال (11:26)', async () => {
+  const fake = fakeDb();
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    const method = String(url).split('/').pop();
+    const body = JSON.parse(init.body); calls.push(method);
+    const result = method === 'editMessageText' ? false
+      : method === 'sendMessage' ? { message_id: 9, chat: { id: body.chat_id } }
+      : true;
+    return new Response(JSON.stringify({ ok: true, result }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const res = await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data: 'menu',
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
+  assert.equal(res.handled, true);
+  assert.ok(calls.includes('sendMessage'), 'نتيجة تعديل مشوّهة اتحسبت نجاحًا بلا بديل');
 });

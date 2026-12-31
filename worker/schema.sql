@@ -68,12 +68,18 @@ CREATE TABLE IF NOT EXISTS processed_updates (
 -- ولم يُخترع له تاريخ هنا؛ قيمته الابتدائية فارغة وتعني «كل السجلات الموجودة».
 -- البذرة عند فراغ الجدول فقط: INSERT OR IGNORE بالمعرّفات كان يُحيي
 -- مشاركًا حذفه المالك عند إعادة تشغيل المخطط (تدريب 19:26 منفذ).
+-- «الجدول فارغ» لا يثبت «لم يُبذر»: حذف الكل ثم إعادة تطبيق المخطط
+-- أحيا البذرة بسلاسلها (تدريب 11:26 منفذ). شاهد بذر دائم في settings
+-- يبقى بعد حذف الكيانات، ويُكتب عند أول تطبيق فيه مشاركون أو بذرة.
 INSERT INTO participants (id, name, base_streak, sort, active)
 SELECT * FROM (VALUES
   (1, 'سليم',  17, 1, 1),
   (2, 'أحمد',  15, 2, 1),
   (3, 'كارما', 15, 3, 1))
-WHERE NOT EXISTS (SELECT 1 FROM participants);
+WHERE NOT EXISTS (SELECT 1 FROM participants)
+  AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'participants_seeded');
+INSERT OR IGNORE INTO settings (key, value)
+SELECT 'participants_seeded', '1' WHERE EXISTS (SELECT 1 FROM participants);
 
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('title',          'مبادرة رجال الفجر'),

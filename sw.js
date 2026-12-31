@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v90';
+const CACHE = 'fajr-board-v91';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=90',
-  'app.js?v=90',
+  'styles.css?v=91',
+  'app.js?v=91',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -273,12 +273,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  /* باقي ملفات الواجهة: الكاش الأول، وبعدين الشبكة مع تحديث الكاش */
+  // فرع cache-first كان يخزّن أي GET نفس الأصل بلا قائمة سماح ولا فحص
+  // قابلية تخزين: رد محمي no-store اتخزّن بمفتاح URL واتقدّم بلا مصادقة
+  // (تدريب 11:26 منفذ). المعروف بس يدخل الكاش، وغيره شبكة بس.
+  const knownAsset = /(?:^|\/)(?:manifest\.webmanifest|404\.html)$/.test(pathname)
+    || pathname.endsWith('/icons/icon.svg');
+  if (!knownAsset) return;
+  const requestPrivate = request.headers?.get?.('authorization') || request.headers?.get?.('cookie');
+  /* باقي ملفات الواجهة المعروفة: الكاش الأول، وبعدين الشبكة مع تحديث الكاش */
   event.respondWith(
     safeCacheMatch(request).then((rawCached) => {
       // فرع cache-first قدّم المخزّن بلا فحص نوع عكس الفرع الرئيسي
       // (مراجعة 20:56): المخالف miss والشبكة تحدّث الكاش.
-      const cached = rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
+      const cached = !requestPrivate && rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
       // فرع cache-first بلا مهلة تعليق: شبكة معلّقة وبلا كاش حبست
       // الأيقونة/manifest بلا سقف (مراجعة 22:26 منفذة في vm): سقف مطلق
       // 12 ثانية كفرع اللوحة، وبعده الكاش أو فشل صريح.
@@ -286,7 +293,8 @@ self.addEventListener('fetch', (event) => {
       const hangTimer = setTimeout(() => hangGuard.abort(), 12000);
       const network = fetch(request, { signal: hangGuard.signal })
         .then((response) => {
-          if (response.ok && typeMatches(request, response)) {
+          const cc = (response.headers?.get?.('cache-control') ?? '').toLowerCase();
+          if (response.ok && !requestPrivate && !/(?:^|,)\s*(?:no-store|private)\b/.test(cc) && typeMatches(request, response)) {
             const copy = response.clone();
             runtimeVersionOk(request, copy, false)
               .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(request, copy)))
