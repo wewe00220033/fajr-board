@@ -100,7 +100,13 @@ export const scrubSecrets = (env, text) => {
   // سر مقسوم ببياض/محرف صفري أو مرمّز percent أو رقمي النوع فلت من
   // المطابقة الحرفية واتبث قابلًا للتركيب (تدريب+مراجعة 05:56): الكشف
   // على الصيغة المطبّعة، وعند الإصابة يُحجب الحقل كله لا الجزء بس.
-  const squash = (s) => s.replace(/[\s\u200B-\u200F\uFEFF\u061C]/g, '');
+  // مجموعة تجريد ناقصة مرّرت U+2060/U+00AD/U+FE0F وعلامات تركيب
+  // وfullwidth بلا NFKC (مراجعة 07:56 منفذة): نفس تطبيع nameKeyOf.
+  // NFD قبل التجريد: NFKC أولًا يركّب A+U+0301 في حرف واحد فتختفي
+  // العلامة ويتغير الحرف فلا تطابق (فحص 07:56).
+  const squash = (s) => s.normalize('NFD')
+    .replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}\u00AD]/gu, '')
+    .normalize('NFKC');
   // ترميز percent مزدوج وكيانات HTML رقمية مرّت بفكّ واحد (مراجعة
   // 06:26 منفذة): فكّ متكرر بحدّ وكيانات عشرية/ست عشرية قبل المطابقة.
   let decoded = out;
@@ -119,7 +125,12 @@ export const scrubSecrets = (env, text) => {
         const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
         return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
       })
-      .replace(/\\u([0-9a-fA-F]{4})/g, (m, code) => String.fromCharCode(parseInt(code, 16)));
+      .replace(/\\u([0-9a-fA-F]{4})/g, (m, code) => String.fromCharCode(parseInt(code, 16)))
+      .replace(/\\u\{([0-9a-fA-F]{1,6})\}/g, (m, code) => {
+        const n = parseInt(code, 16);
+        return n <= 0x10ffff ? String.fromCodePoint(n) : m;
+      })
+      .replace(/\\x([0-9a-fA-F]{2})/g, (m, code) => String.fromCharCode(parseInt(code, 16)));
     if (next === entityDecoded) break;
     entityDecoded = next;
   }
@@ -139,13 +150,18 @@ export const scrubSecrets = (env, text) => {
     const b64 = b64std ? [b64std, b64std.replace(/\+/g, '-').replace(/\//g, '_')] : [];
     const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
     const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-    const punctSquash = (s) => s.replace(/[\s\u200B-\u200F\uFEFF\u061C.\-_/\\|:;,]/g, '');
+    const punctSquash = (s) => squash(s).replace(/[.\-_/\\|:;,]/g, '');
     const reversed = [...v].reverse().join('');
+    const b64Reversed = b64Forms.map((b) => [...b].reverse().join(''));
     if ((v && out.trim() === v)
-      || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(reversed)
+      || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || f.includes(reversed) || f.includes(squash(reversed))
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
           || (hex.length >= 8 && f.toLowerCase().includes(hex)))
         || punctSquash(out).includes(punctSquash(v))
+        // base64 مفصول بشرطات ومعكوس مرّا لأن تجريد الفواصل لم يطبق
+        // عليهما (مراجعة 07:56): نفس التجريد على كل صيغة مشتقة.
+        || b64Forms.some((b) => b.length >= 8 && punctSquash(out).includes(punctSquash(b)))
+        || b64Reversed.some((b) => b.length >= 8 && punctSquash(out).includes(punctSquash(b)))
         // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
         // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
         || (hex.length >= 8 && punctSquash(out).toLowerCase().includes(hex))
@@ -226,6 +242,7 @@ export async function getBoardData(env) {
   }
   const validParticipants = [...byParticipantId.values()]
     .filter((p) => !conflictParticipantIds.has(p.id));
+  const validIds = new Set(validParticipants.map((p) => p.id));
   const records = {};
   const conflictCells = new Set();
   for (const row of recordsRes.results) {
@@ -243,6 +260,9 @@ export async function getBoardData(env) {
       continue;
     }
     if (!Number.isSafeInteger(row.participant_id) || row.participant_id <= 0) continue;
+    // سجلات مشارك معزول لتعارض هوية بقيت في الحمولة لكل مشاهد
+    // (مراجعة 07:56): العزل يشمل سجلاته لا قائمته بس.
+    if (!validIds.has(row.participant_id)) continue;
     const norm = normalizeStatus(row.status);
     if (norm === 'present' || norm === 'absent') {
       // صفّان مكرران بحالتين متعارضتين (قاعدة قديمة بلا PK): آخر واحد
@@ -323,12 +343,17 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
   if (!Number.isSafeInteger(participantId) || participantId <= 0) return false; // معرّف مقرَّب فوق 2^53 (تدريب 12:26)
   if (status !== null && status !== 'present' && status !== 'absent') return false;
-  const participant = await env.DB.prepare(
-    'SELECT id FROM participants WHERE id = ? AND active = 1',
+  const participantRows = assertD1Read(await env.DB.prepare(
+    'SELECT id, name, base_streak, sort FROM participants WHERE id = ? AND active = 1',
   )
     .bind(participantId)
-    .first();
-  if (!participant) return false;
+    .all(), 'participant');
+  if (!participantRows.length) return false;
+  // معرّف متعارض الهوية معزول من كل شاشة كان قابلًا للكتابة من API
+  // وزر set (مراجعة 07:56): المتطابق يُطوى والمتعارض يُرفض كالعرض.
+  if (participantRows.some((r) => String(r.name) !== String(participantRows[0].name)
+    || String(r.base_streak) !== String(participantRows[0].base_streak)
+    || String(r.sort) !== String(participantRows[0].sort))) return false;
 
   // إلغاء صلاحية مشرف أثناء «الكل حاضر» لم يوقف أي كتابة: لقطة بداية
   // التحديث حكمت الحلقة كلها (تدريب 22:56 منفذ). الشرط داخل SQL الكتابة
@@ -1516,10 +1541,13 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
     let stamped = false;
     for (let attempt = 0; attempt < 2 && !stamped; attempt += 1) {
       try {
+        // صف الحجز اختفى بين التنفيذ والختم (تنظيف متزامن) فـUPDATE
+        // مسّ صفرًا واعتُبر نجاحًا فأعيد تنفيذ الأمر (تدريب 07:56 منفذ):
+        // الختم upsert يعيد إنشاء دليله ويشترط changes=1.
         const stamp = await env.DB.prepare(
-          "UPDATE processed_updates SET seen_at = datetime('now', '+2 days'), done = 1 WHERE update_id = ?",
+          "INSERT INTO processed_updates (update_id, seen_at, done) VALUES (?, datetime('now', '+2 days'), 1) ON CONFLICT (update_id) DO UPDATE SET seen_at = excluded.seen_at, done = 1",
         ).bind(update.update_id).run();
-        if (stamp?.success === false) throw new Error('D1 stamp success:false'); // مراجعة 13:56
+        if (stamp?.success === false || stamp?.meta?.changes !== 1) throw new Error('D1 stamp no effect');
         stamped = true;
       } catch (err) {
         if (attempt === 1) console.error('bot claim stamp failed:', err);

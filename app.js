@@ -1,4 +1,4 @@
-/* fajr-ui v83
+/* fajr-ui v84
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -117,6 +117,8 @@ const state = {
   staleServerDate: false,
   staleReason: '', // 'future' | 'old' — اتجاه الرفض يسمّى صح في الرسالة (تدريب 16:56)
   demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
+  demoTombstones: new Set(), // خلايا مسحتها للتو: دمج التبويبين لا يحييها (مراجعة 07:56)
+  recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
 function loadPeriod() {
@@ -372,6 +374,7 @@ function applyBoard(board, keepSelected) {
   }
   state.participants = board.participants;
   state.records = board.records;
+  state.recordsVersion += 1;
   state.settings = board.settings;
   state.demoSeedDay = board.seedDay || null;
   state.startDate = board.startDate || null;
@@ -454,6 +457,9 @@ function saveDemoData(data) {
             if (!cells || typeof cells !== 'object') continue;
             records[day] ??= {};
             for (const [pid, status] of Object.entries(cells)) {
+              // مسحي للتو غائب عن لقطتي كغياب كتابة تبويب آخر: بلا شاهد
+              // قبر كان الدمج يحيي الممسوح ويعلن نجاحًا (مراجعة 07:56).
+              if (state.demoTombstones.has(day + '|' + pid)) continue;
               if (!(pid in records[day])) records[day][pid] = status;
             }
           }
@@ -468,7 +474,9 @@ function saveDemoData(data) {
       settings: state.settings,
     });
     localStorage.setItem(DEMO_KEY, payload);
-    return localStorage.getItem(DEMO_KEY) === payload;
+    const savedOk = localStorage.getItem(DEMO_KEY) === payload;
+    if (savedOk && !data) state.demoTombstones.clear(); // الشاهد يُستهلك بنجاح الحفظ فلا يحذف كتابة لاحقة لتبويب آخر
+    return savedOk;
   } catch (e) { return false; }
 }
 
@@ -574,8 +582,13 @@ function statusOn(date, participantId) {
   // اليوم مكتملًا بلا تسجيل (مراجعة 22:56): ملكية صريحة فقط.
   return (day && Object.prototype.hasOwnProperty.call(day, participantId) && day[participantId]) || null;
 }
+let datesMemo = null;
 function recordDates() {
-  return Object.keys(state.records).filter(isValidKey).sort();
+  const key = state.recordsVersion + '|' + Object.keys(state.records).length;
+  if (datesMemo && datesMemo.key === key && datesMemo.records === state.records) return datesMemo.dates;
+  const dates = Object.keys(state.records).filter(isValidKey).sort();
+  datesMemo = { key, records: state.records, dates };
+  return dates;
 }
 function knownStart() {
   const dates = recordDates();
@@ -918,6 +931,7 @@ function renderTable() {
 
   const body = $('boardBody');
   body.textContent = '';
+  const streakCells = buildStreakCells(start, addDays(start, 1999) < end ? addDays(start, 1999) : end); // المعروض بس، لا لآخر سجل مستقبلي // مرور واحد بدل مشي لورا لكل خلية (تدريب 07:56)
   let rows = 0;
   for (let date = start; date <= end && rows < 2000; date = addDays(date, 1), rows += 1) {
     const tr = el('tr');
@@ -944,7 +958,7 @@ function renderTable() {
       const status = statusOn(date, p.id);
       let cell;
       if (date > state.today) { cell = el('td', 'cell cell-upcoming', status ? 'لسه جاي ⚠' : 'لسه جاي'); if (status) cell.title = 'سجل مستقبلي شاذ'; }
-      else if (status === 'present') { const n = streakAt(date, p); cell = el('td', 'cell cell-present', n === null ? '✓' : String(n)); cell.title = 'حاضر'; }
+      else if (status === 'present') { const n = streakCells.get(p.id)?.get(date) ?? null; cell = el('td', 'cell cell-present', n === null ? '✓' : String(n)); cell.title = 'حاضر'; }
       else if (status === 'absent') cell = el('td', 'cell cell-absent', 'غائب #');
       else if (isBeforeStart(date)) cell = el('td', 'cell cell-before', '—');
       else cell = el('td', 'cell cell-missing', 'ناقص ؟');
@@ -952,6 +966,32 @@ function renderTable() {
     }
     body.appendChild(tr);
   }
+}
+
+function buildStreakCells(start, end) {
+  // نفس دلالة streakAt بمرور أمامي واحد: run الحضور المتتالي حتى اليوم،
+  // وكاسره قبل بدايته (غياب=رقم، ناقص=✓ بلا رقم، بداية معروفة=+الأساس).
+  // المشي لورا لكل خلية كان تربيعيًا: 10 سنوات أرشيف = ~30 ثانية رسم
+  // بالفترة القصوى و0.66 ثانية بالافتراضية (تدريب 07:56 منفذ).
+  const ks = knownStart();
+  const out = new Map();
+  for (const p of state.participants) {
+    const cells = new Map();
+    let run = 0; let runStart = null;
+    for (let d = ks && ks < start ? ks : start; d <= end; d = addDays(d, 1)) {
+      if (statusOn(d, p.id) === 'present' && (!ks || d >= ks)) {
+        if (run === 0) runStart = d;
+        run += 1;
+        if (d >= start) {
+          if (ks && runStart === ks) cells.set(d, run + (p.baseStreak || 0));
+          else if (statusOn(addDays(runStart, -1), p.id) === 'absent') cells.set(d, run);
+          else cells.set(d, null);
+        }
+      } else { run = 0; runStart = null; }
+    }
+    out.set(p.id, cells);
+  }
+  return out;
 }
 
 function streakAt(date, p) {
@@ -985,7 +1025,11 @@ function selectDate(date, scrollToRecord) {
 }
 
 function applyLocally(entries) {
+  state.recordsVersion = (state.recordsVersion || 0) + 1;
+  state.demoTombstones ??= new Set();
   for (const { date, participantId, status } of entries) {
+    if (status === null) state.demoTombstones.add(date + '|' + participantId);
+    else state.demoTombstones.delete(date + '|' + participantId);
     if (status === null) {
       if (state.records[date]) {
         delete state.records[date][participantId];
@@ -1269,7 +1313,25 @@ function wireEvents() {
   // تبويب تجريبي آخر كتب: إعادة تحميل بدل حفظ لقطة قديمة تدهسه
   // (تدريب 07:26 منفذ).
   window.addEventListener('storage', (e) => {
-    if (e.key === DEMO_KEY && state.mode === 'demo') applyBoard(loadDemoData(), true);
+    // تفضيلات تبويب آخر (ثيم/فترة/عرض الكل) كانت تُقرأ عند التحميل بس
+    // فالتبويب المفتوح يدهسها بضغطة من حالته القديمة (تدريب 07:56 منفذ).
+    if (e.key === 'fajr-theme') {
+      document.documentElement.dataset.theme = e.newValue === 'light' ? 'light' : 'dark';
+      paintThemeBtn();
+      return;
+    }
+    if (e.key === PERIOD_KEY) { state.period = loadPeriod(); renderTable(); return; }
+    if (e.key === SHOW_ALL_KEY) { state.showAll = e.newValue === '1'; renderTable(); return; }
+    if (e.key === DEMO_KEY && state.mode === 'demo') {
+      // غير المحفوظ كان يُدهس صامتًا وبلا إعادة رسم فالأزرار تبنى من
+      // حالة لا يراها المستخدم (مراجعة 07:56): احفظ أولًا أو ابقَ معلنًا.
+      if (state.demoUnsaved && !saveDemoData()) {
+        showMessage('تبويب تاني غيّر البيانات التجريبية، وعندك تسجيل هنا ما اتحفظش — فضلنا على نسختك عشان ما يضيعش.', 'error');
+        return;
+      }
+      state.demoUnsaved = false;
+      if (applyBoard(loadDemoData(), true)) renderAll();
+    }
   });
 
   $('resetDemoBtn').addEventListener('click', () => {

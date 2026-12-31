@@ -83,6 +83,11 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
           { id: 1, name: 'سليم', base_streak: 17, sort: 1 },
           { id: 2, name: 'أحمد', base_streak: 15, sort: 2 },
         ];
+        if (sql.includes('WHERE id = ?')) {
+          const wanted = rows.filter((r) => r.id === this.args?.[0]);
+          // مشارك 2 غير نشط في هذا الـfake: شرط active يخفيه عن الكتابة
+          return { results: wanted.filter((r) => r.id === 1) }; // الـfake: مشارك 1 وحده قابل للكتابة كـfirst() قبلها
+        }
         if (sql.includes('ORDER BY')) {
           const dir = /ORDER BY sort DESC/.test(sql) ? -1 : 1;
           rows.sort((a, b) => dir * (a.sort - b.sort || a.id - b.id));
@@ -150,7 +155,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
         processed.set(id, 0);
         return { success: true, meta: { changes: 1 } };
       }
-      if (sql.startsWith('UPDATE processed_updates SET')) {
+      if (sql.startsWith('INSERT INTO processed_updates (update_id, seen_at, done)')) {
         if (processed.has(this.args[0])) processed.set(this.args[0], 1);
         return { success: true, meta: { changes: 1 } };
       }
@@ -2177,7 +2182,7 @@ test('حارس الخطة: اسم فرانكو برقم وحفظ can_edit وحج
   const noMetaDb = { prepare: (sql) => ({
     bind() { return this; },
     async first() { return null; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { return { success: true }; },
   }) };
   const claimed = await handleUpdate(
@@ -2337,7 +2342,7 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
       }
       return null;
     },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { return { success: true, meta: { changes: 1 } }; },
   }) };
   const noView = await handleUpdate(
@@ -2348,7 +2353,7 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
 
   const failDb = { prepare: (sql) => ({
     bind() { return this; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async first() { return sql.includes('FROM participants') ? { id: 1 } : null; },
     async run() { return { success: false, meta: { changes: 0 } }; },
   }) };
@@ -2360,7 +2365,7 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
   const claimDb = { prepare: (sql) => ({
     bind(...args) { this.args = args; return this; },
     async first() { return null; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { claimWrites.push(sql); return { success: true, meta: { changes: 1 } }; },
   }) };
   const refused = await handleUpdate(
@@ -2436,7 +2441,7 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
   const DB = { prepare: (sql) => ({
     bind(...args) { this.args = args; return this; },
     async first() { return null; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { sqls.push(sql); return { success: true, meta: { changes: 1 } }; },
   }) };
   const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
@@ -2447,7 +2452,7 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
   const reclaim = sqls.findIndex((s) => s.includes("datetime(seen_at) < datetime('now', '-21 minutes')"));
   const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
   assert.ok(reclaim >= 0 && reclaim < claim, 'استرداد الحجز القديم غائب أو بعد الحجز');
-  assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
+  assert.ok(sqls.some((s) => s.includes("INSERT INTO processed_updates (update_id, seen_at, done)") && s.includes("ON CONFLICT (update_id) DO UPDATE")),
     'ختم إتمام الحجز غائب فالمكتمل يُسترد كأنه مات');
 });
 
@@ -2866,7 +2871,7 @@ test('حارس الخطة: فشل كتابة API يرجع 503 وخانة صبا�
   const failDb = { prepare: (sql) => ({
     bind() { return this; },
     async first() { return sql.includes('FROM participants') ? { id: 1 } : null; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { return { success: false, meta: { changes: 0 } }; },
   }) };
   const res = await worker.fetch(new Request('https://x.test/api/record', {
@@ -2944,7 +2949,7 @@ test('حارس الخطة: رسالة غير نصية ترد صراحة وخطأ
     from: { id: 999 }, data: 'set:2026-12-30:1:present',
     message: { message_id: 9, chat: { id: 999, type: 'private' } } } },
     { ...envBot, DB: db }, fetchFn);
-  assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
+  assert.ok(sqls.some((s) => s.includes("INSERT INTO processed_updates (update_id, seen_at, done)") && s.includes("ON CONFLICT (update_id) DO UPDATE")),
     'خطأ بعد أثر ملتزم ساب الحجز بلا ختم إتمام');
 });
 
@@ -2963,7 +2968,7 @@ test('حارس الخطة: المكرر لا يختم حجزًا جارٍ ومع
   sqls.length = 0;
   const dup = await handleUpdate(upd, envBot, fetchFn);
   assert.equal(dup.reason, 'duplicate-update', 'إعادة التسليم لم تُصنّف مكررة');
-  assert.ok(!sqls.some((q) => q.includes("UPDATE processed_updates SET seen_at")),
+  assert.ok(!sqls.some((q) => q.includes("INSERT INTO processed_updates (update_id, seen_at, done)")),
     'المكرر ختم الحجز كأنه المنفذ');
   sqls.length = 0;
   const bad = await handleUpdate({ update_id: 8101, callback_query: { id: 'cb10',
@@ -3168,7 +3173,7 @@ test('حارس الخطة: فشل رد رسالة معدّلة لا يُختم �
   const writes = [];
   const DB = { prepare: (sql) => ({
     bind() { return this; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async first() { return null; },
     async run() { writes.push(sql); return { success: true, meta: { changes: 1 } }; },
   }) };
@@ -3268,7 +3273,8 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
         { date: '2026-12-28', participant_id: 2, status: 'Present ' },
         { date: '2026-12-28', participant_id: 3, status: 'weird' },
       ] };
-      return { results: [{ id: 1, name: 'سليم' }, { id: 2, name: 'أحمد' }] };
+      const rows = [{ id: 1, name: 'سليم' }, { id: 2, name: 'أحمد' }];
+      return { results: sql.includes('WHERE id = ?') ? rows.filter((r) => r.id === this.args?.[0]) : rows };
     },
     async first() {
       if (sql.includes('FROM records')) return { status: store[this.args[0]]?.[this.args[1]] ?? null };
@@ -3300,8 +3306,8 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
     'مسح تصحيحي قبل البداية اترفض');
   assert.equal(store['2026-12-21'][1], undefined);
   // مراجعة 14:56: غياب نتيجة الكتابة أصلًا كان نجاحًا معلنًا
-  const noResultDb = { prepare: () => ({ bind() { return this; },
-    async all() { return { results: [] }; },
+  const noResultDb = { prepare: (sql) => ({ bind() { return this; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async first() { return { id: 1 }; }, async run() { return undefined; } }) };
   assert.equal(await recordStatus({ DB: noResultDb },
     { date: '2026-12-28', participantId: 11, status: 'present', updatedBy: 't' }), 'write-failed');
@@ -3559,7 +3565,7 @@ test('حارس الخطة: كتابة ملتزمة غامضة لا تفك الح
   const processed = new Map(); // id -> done: ختم الالتزام الغامض يفرّق تم عن جارٍ (22:26)
   const store = { role: null };
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async first() {
       if (sql.includes('FROM processed_updates')) {
         const done = processed.get(this.args?.[0]);
@@ -3573,7 +3579,7 @@ test('حارس الخطة: كتابة ملتزمة غامضة لا تفك الح
         processed.set(this.args[0], 0);
         return { success: true, meta: { changes: 1 } };
       }
-      if (sql.startsWith('UPDATE processed_updates SET')) {
+      if (sql.startsWith('INSERT INTO processed_updates (update_id, seen_at, done)')) {
         if (processed.has(this.args[0])) processed.set(this.args[0], 1);
         return { success: true, meta: { changes: 1 } };
       }
@@ -3741,7 +3747,7 @@ test('حارس الخطة: لاحقة بوت آخر ترفض كل الأوامر
   assert.equal(own.handled, true, 'أمر موجه للبوت نفسه اترفض');
 
   const flagDb = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async first() {
       return sql.includes('telegram_users')
         ? { telegram_id: 555, display_name: 'مشرف', role: 'admin', can_view: 'false', can_edit: 'false', active: 'false' }
@@ -3980,6 +3986,7 @@ test('حارس الخطة: مهلة 429 مسمومة تُستبدل ومسح ب�
       if (sql.includes('FROM records')) return { status: 'present' };
       return null;
     },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { writes.push({ sql, args }); return { success: true, meta: { changes: 0 } }; },
   }; } };
   assert.equal(await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: null, updatedBy: 'test' }),
@@ -4289,7 +4296,7 @@ test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر
   const dupEnv = (done) => ({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({
     bind(...a) { this.args = a; return this; },
     async first() { return sql.includes('FROM processed_updates') ? { done } : null; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() {
       if (sql.includes('INSERT OR IGNORE INTO processed_updates')) return { success: true, meta: { changes: 0 } };
       return { success: true, meta: { changes: 1 } };
@@ -4387,7 +4394,7 @@ test('حارس الخطة: ustale SQL صالح وغياب meta فشل وصلاح
   // غياب meta في كتابة تسجيل = فشل صريح لا «اتسجل»
   const noMetaDb = { prepare: (sql) => ({
     bind() { return this; },
-    async all() { return { results: [] }; },
+    async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async first() { return { id: 1 }; },
     async run() { return { success: true }; },
   }) };
@@ -5257,4 +5264,65 @@ test('حارس الخطة: غياب مشكَّل يدخل تأكيد الكل ح
   assert.equal(res.reason, 'confirm-all', 'غياب مشكَّل بره تأكيد الكل حاضر فلا قلب ممكن');
   assert.ok(sent.some((m) => String(m.text).includes('سليم')), 'التأكيد ما سمّاش الغائب المشكَّل');
   db.close();
+});
+
+test('حارس الخطة: حجب سر بصيغ مطبّعة كاملة وعزل متعارض الهوية وختم حجز upsert (07:56)', async () => {
+  const { scrubSecrets, getBoardData, recordStatus, handleUpdate } = await import('../src/bot.js');
+  const tok = 'Ab3+xY9/zQ7=wR2t';
+  const env = { ADMIN_TOKEN: tok };
+  const join = (ch) => [...tok].join(ch);
+  for (const [label, text] of [
+    ['word joiner', join('⁠')], ['soft hyphen', join('­')],
+    ['variation selector', join('️')], ['combining acute', join('́')],
+    ['fullwidth', [...tok].map((c) => String.fromCodePoint(c.codePointAt(0) + 0xfee0)).join('')],
+    ['hex escape', [...tok].map((c) => '\\x' + c.charCodeAt(0).toString(16)).join('')],
+    ['unicode brace escape', [...tok].map((c) => '\\u{' + c.codePointAt(0).toString(16) + '}').join('')],
+  ]) assert.equal(scrubSecrets(env, text), '«محجوب»', `سر بصيغة ${label} اتبث`);
+  const b64 = Buffer.from(tok, 'utf8').toString('base64');
+  assert.equal(scrubSecrets(env, [...b64].join('-')), '«محجوب»', 'base64 مفصول بشرطات اتبث');
+  assert.equal(scrubSecrets(env, [...b64].reverse().join('')), '«محجوب»', 'base64 معكوس اتبث');
+  assert.equal(scrubSecrets(env, 'سليم'), 'سليم', 'اسم عادي اتحجب');
+  // مشارك متعارض الهوية: سجلاته خارج الحمولة وغير قابل للكتابة.
+  const rows = {
+    participants: [
+      { id: 1, name: 'سليم', base_streak: 17, sort: 1 },
+      { id: 1, name: 'غيره', base_streak: 3, sort: 9 },
+      { id: 2, name: 'أحمد', base_streak: 15, sort: 2 },
+    ],
+    records: [
+      { date: '2026-12-28', participant_id: 1, status: 'present' },
+      { date: '2026-12-28', participant_id: 2, status: 'absent' },
+    ],
+  };
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('JOIN participants')) return { results: rows.records };
+      if (sql.includes('WHERE id = ?')) return { results: rows.participants.filter((p) => p.id === this.args[0]) };
+      return { results: rows.participants };
+    },
+    async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const board = await getBoardData({ DB, ...env });
+  assert.deepEqual(board.participants.map((p) => p.id), [2], 'متعارض الهوية بقي في القائمة');
+  assert.deepEqual(board.records, { '2026-12-28': { 2: 'absent' } }, 'سجلات المعزول بقيت في الحمولة');
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 't' }),
+    false, 'متعارض الهوية قابل للكتابة');
+  // ختم الإتمام: صف الحجز اختفى فالختم upsert بـchanges=1 لا UPDATE صفر.
+  const sqls = [];
+  const stampDb = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { results: [] }; },
+    async first() { return null; },
+    async run() { sqls.push(sql); return { success: true, meta: { changes: 1 } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const res = await handleUpdate(
+    { update_id: 8801, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' },
+      date: Math.floor(Date.now() / 1000), text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: stampDb }, fetchFn);
+  assert.ok(sqls.some((q) => q.includes('INSERT INTO processed_updates (update_id, seen_at, done)')
+    && q.includes('ON CONFLICT (update_id) DO UPDATE')), 'ختم الحجز مش upsert');
+  assert.notEqual(res.stampFailed, true, 'ختم ناجح أُعلن فاشلًا');
 });

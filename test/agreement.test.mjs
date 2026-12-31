@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 379, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 381, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=83') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=84') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
+      text: async () => '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1342,8 +1342,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 861,
-    'worker/test/handlers.test.mjs': 736,
+    'test/agreement.test.mjs': 869,
+    'worker/test/handlers.test.mjs': 745,
     'worker/test/reminders.test.mjs': 148,
     'worker/test/streaks.test.mjs': 52,
   };
@@ -1492,7 +1492,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
+      text: async () => '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=83', 'index.html', 'styles.css?v=83'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=84', 'index.html', 'styles.css?v=84'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=83']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=84']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2155,7 +2155,7 @@ test('حارس الخطة: ربط أسرار CI بأسمائها وSW لا يع�
 test('حارس الخطة: زيادة سلسلة الواجهة وجرد خطوات النشر وأقسام wrangler ومفتاح تخطٍ محسوب', () => {
   // طفرة 03:56: run += 2 في streakAt عدّت 101/101 — حساب سلسلة الموقع
   // بلا تثبيت لقيمة الزيادة في موضعيه.
-  assert.equal((appJs.match(/run \+= 1;/g) ?? []).length, 2,
+  assert.equal((appJs.match(/run \+= 1;/g) ?? []).length, 3, // +buildStreakCells مرور واحد (07:56)
     'موضعا عدّ سلسلة الواجهة مش run += 1 بالظبط');
   assert.doesNotMatch(appJs, /run \+= (?!1;)/, 'زيادة سلسلة الواجهة اتغيرت عن 1');
   // مراجعة 03:56: خطوة run جديدة في وظيفة النشر أو وظيفة إضافية كانت
@@ -2520,7 +2520,7 @@ test('حارس الخطة: نمط فحص assert في دليل الاتفاق م�
   assert.ok(read('test/agreement.test.mjs').includes(needle),
     'نمط فحص assert في جسم اختبار الدليل ضعف أو اختفى');
   // مراجعة 10:56: حفظ تجريبي يبتلع الخطأ ورسالة نجاح غير مشروطة.
-  assert.match(appJs, /return localStorage\.getItem\(DEMO_KEY\) === payload/,
+  assert.match(appJs, /const savedOk = localStorage\.getItem\(DEMO_KEY\) === payload/,
     'حفظ التجريبي بلا قراءة راجعة');
   assert.match(appJs, /const demoSaved = saveDemoData\(\)/,
     'رسالة التسجيل التجريبي غير مشروطة بنتيجة الحفظ');
@@ -2822,7 +2822,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
+      '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3376,8 +3376,60 @@ test('حارس الخطة: معرّف نصي في رد API مرفوض وتبوي
   `, sandbox);
   assert.match(sandbox.out, /غير صالح الهوية/, 'معرّف نصي في رد API قُبل ثم يُرسل null');
   assert.equal(sandbox.demoOk, 'salim', 'معرّف التجريبي النصي اتكسر');
-  assert.match(appJs, /stored\?\.records[\s\S]{0,400}if \(!\(pid in records\[day\]\)\) records\[day\]\[pid\] = status/,
+  assert.match(appJs, /stored\?\.records[\s\S]{0,700}demoTombstones\.has[\s\S]{0,200}if \(!\(pid in records\[day\]\)\) records\[day\]\[pid\] = status/,
     'حفظ التجريبي يدهس تسجيل تبويب آخر بلقطة كاملة');
-  assert.match(appJs, /addEventListener\('storage'[\s\S]{0,160}state\.mode === 'demo'/,
+  assert.match(appJs, /addEventListener\('storage'[\s\S]{0,900}state\.mode === 'demo'/,
     'لا مزامنة تبويبات تجريبي عند كتابة تبويب آخر');
+});
+
+test('حارس الخطة: مسح تجريبي لا يُحيا بالدمج وسلاسل الجدول مرور واحد وتفضيلات تبويب آخر وSW navigate (07:56)', () => {
+  // مراجعة 07:56 منفذة: دمج التبويبين أحيا خلية مسحتها للتو ونجاح معلن.
+  const saveFn = section(appJs, 'function saveDemoData(data)', 'function enterDemo');
+  const applyFn = section(appJs, 'function applyLocally(entries)', 'async function recordMany');
+  const sandbox = { out: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const DEMO_KEY = 'demo';
+    const store = { demo: JSON.stringify({ records: { '2026-12-31': { salim: 'present', ahmed: 'present' } } }) };
+    const localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+    const state = { records: { '2026-12-31': { salim: 'present', ahmed: 'present' } },
+      participants: [], settings: {}, demoSeedDay: '2026-12-30', demoTombstones: new Set(), recordsVersion: 0 };
+    ${applyFn}
+    ${saveFn}
+    applyLocally([{ date: '2026-12-31', participantId: 'salim', status: null }]);
+    const ok = saveDemoData();
+    this.out = { ok, stored: JSON.parse(store.demo).records, tombstones: state.demoTombstones.size };
+  `, sandbox);
+  assert.equal(sandbox.out.ok, true, 'حفظ المسح التجريبي فشل');
+  assert.equal(JSON.stringify(sandbox.out.stored), JSON.stringify({ '2026-12-31': { ahmed: 'present' } }),
+    'المسح التجريبي أُحيي بدمج التبويبين');
+  assert.equal(sandbox.out.tombstones, 0, 'شاهد القبر لم يُستهلك بعد الحفظ');
+  // تدريب 07:56 منفذ: خلايا السلسلة مرور أمامي واحد بنفس دلالة streakAt.
+  const cellsFn = section(appJs, 'function buildStreakCells(start, end)', 'function streakAt');
+  const sb2 = { out: null };
+  vm.createContext(sb2);
+  vm.runInContext(`
+    const recs = { '2026-12-22': 'present', '2026-12-23': 'present', '2026-12-24': 'absent',
+      '2026-12-25': 'present', '2026-12-27': 'present', '2026-12-28': 'present' };
+    const state = { participants: [{ id: 1, baseStreak: 17 }] };
+    const statusOn = (d) => recs[d] || null;
+    const knownStart = () => '2026-12-22';
+    const addDays = (key, n) => { const d = new Date(key + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    ${cellsFn}
+    const cells = buildStreakCells('2026-12-22', '2026-12-28').get(1);
+    this.out = [...cells.entries()];
+  `, sb2);
+  assert.equal(JSON.stringify(sb2.out), JSON.stringify([['2026-12-22', 18], ['2026-12-23', 19], ['2026-12-25', 1],
+    ['2026-12-27', null], ['2026-12-28', null]]), 'دلالة خلايا السلسلة بالمرور الواحد اختلفت');
+  assert.match(appJs, /buildStreakCells\(start,/, 'رسم الجدول رجع للمشي لورا لكل خلية');
+  // تدريب 07:56 منفذ: تفضيلات تبويب آخر تصل التبويب المفتوح.
+  for (const key of ["e.key === 'fajr-theme'", 'e.key === PERIOD_KEY', 'e.key === SHOW_ALL_KEY']) {
+    assert.ok(appJs.includes(key), `حدث storage بلا معالج: ${key}`);
+  }
+  assert.match(appJs, /demoUnsaved && !saveDemoData\(\)[\s\S]{0,300}فضلنا على نسختك/,
+    'حدث storage يدهس غير المحفوظ صامتًا');
+  // مراجعة 07:56: بناء Request من navigate يرمي دائمًا.
+  assert.match(serviceWorker, /request\.mode === 'navigate'\s*\n?\s*\? new Request\(request\.url/,
+    'SW يبني Request من طلب navigate فيرمي TypeError');
 });

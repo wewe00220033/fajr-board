@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v83';
+const CACHE = 'fajr-board-v84';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=83',
-  'app.js?v=83',
+  'styles.css?v=84',
+  'app.js?v=84',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -197,7 +197,15 @@ self.addEventListener('fetch', (event) => {
       // 229: لا بديل بطء قصير، لكن لا تعليق أبدي).
       const hangGuard = cached && !exactCached ? new AbortController() : null;
       const hangTimer = hangGuard ? setTimeout(() => hangGuard.abort(), 12000) : null;
-      const network = fetch(hangGuard ? new Request(request, { signal: hangGuard.signal }) : request)
+      // بناء Request من طلب navigate يرمي TypeError دائمًا فيُرفض
+      // respondWith رغم سلامة الشبكة والكاش (مراجعة 07:56): التنقل
+      // لغير اللوحة بـquery يبنى من الرابط لا من الطلب نفسه.
+      const networkRequest = hangGuard
+        ? (request.mode === 'navigate'
+          ? new Request(request.url, { signal: hangGuard.signal, credentials: 'same-origin' })
+          : new Request(request, { signal: hangGuard.signal }))
+        : request;
+      const network = fetch(networkRequest)
         .then((response) => {
           if (response.ok && !typeMatches(request, response)) {
             // محتوى غلط النوع (صيانة/SPA fallback): النسخة السليمة أولى
