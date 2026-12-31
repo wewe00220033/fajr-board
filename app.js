@@ -1,4 +1,4 @@
-/* fajr-ui v106
+/* fajr-ui v107
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -125,6 +125,7 @@ const state = {
   isolatedCount: 0,
   settingsConflictKeys: [], // تعارض صفوف إعدادات يصل المشرف لا حقل ميت (مراجعة 16:56)
   settingsTypeInvalidKeys: [], // قيم إعدادات غير نصية تصل المشرف بعلم صريح (مراجعة 17:56)
+  settingsNearMatchKeys: [], orphanParticipantCount: 0, orphanRecordCount: 0, invalidRecordCount: 0, // تشخيصات مشرف كانت تسقط في التطبيع (مراجعة 19:56)
   recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
@@ -373,6 +374,12 @@ function normalizeBoard(data, demo = false) {
     settingsTypeInvalidKeys: Array.isArray(data.settingsTypeInvalidKeys)
       ? [...new Set(data.settingsTypeInvalidKeys.filter((k) => ['title', 'showStreaks', 'showTable', 'showRecordCard', 'start_date'].includes(k)))] : [],
     startDateOutOfRange: isValidKey(data.startDateOutOfRange) ? data.startDateOutOfRange : null,
+    settingsNearMatchKeys: Array.isArray(data.settingsNearMatchKeys)
+      ? [...new Set(data.settingsNearMatchKeys.filter((k) => ['title', 'showStreaks', 'showTable', 'showRecordCard', 'start_date'].includes(k)))] : [],
+    orphanParticipantCount: Number.isSafeInteger(data.orphanParticipantCount) && data.orphanParticipantCount >= 0 ? data.orphanParticipantCount : 0,
+    orphanRecordCount: Number.isSafeInteger(data.orphanRecordCount) && data.orphanRecordCount >= 0 ? data.orphanRecordCount : 0,
+    invalidRecordCount: Number.isSafeInteger(data.invalidRecordCount) && data.invalidRecordCount >= 0 ? data.invalidRecordCount : 0,
+    viewTokenValid: data.viewTokenValid === true ? true : data.viewTokenValid === false ? false : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
@@ -433,6 +440,10 @@ function applyBoard(board, keepSelected) {
   state.startDateInvalid = board.startDateInvalid === true;
   state.settingsConflictKeys = board.settingsConflictKeys || [];
   state.settingsTypeInvalidKeys = board.settingsTypeInvalidKeys || [];
+  state.settingsNearMatchKeys = board.settingsNearMatchKeys || [];
+  state.orphanParticipantCount = board.orphanParticipantCount || 0;
+  state.orphanRecordCount = board.orphanRecordCount || 0;
+  state.invalidRecordCount = board.invalidRecordCount || 0;
   state.startDateOutOfRange = board.startDateOutOfRange || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
@@ -481,6 +492,7 @@ function quarantineDemoRaw() {
   try {
     const bad = localStorage.getItem(DEMO_KEY);
     if (!bad) { state.demoQuarantineFailed = false; return true; }
+    if (localStorage.getItem(DEMO_KEY + '-quarantine')) { state.demoQuarantineFailed = false; return true; } // حجر قائم لا يُدهس بحجر أحدث (مراجعة 19:56)
     localStorage.setItem(DEMO_KEY + '-quarantine', bad);
     const ok = localStorage.getItem(DEMO_KEY + '-quarantine') === bad;
     state.demoQuarantineFailed = !ok;
@@ -593,9 +605,16 @@ async function fetchBoardData() {
     // بناء الرابط بره try كان يرمي URIError على viewToken بـsurrogate
     // وحيد قبل بديل المشرف فينزّل اللوحة للتجريبي (مراجعة 09:56 منفذة).
     const url = state.apiBase + '/api/board?view=' + encodeURIComponent(state.viewToken);
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    // جلب أساسي بلا Authorization حجب تشخيصات المشرف في جلسته
+    // العادية (مراجعة 19:56): التوكن مع الجلب، وعلم viewTokenValid
+    // من الخادم يمنع إخفاء رابط مشاهدة مكسور.
+    const primaryHeaders = { Accept: 'application/json' };
+    if (apiAdminToken()) primaryHeaders.Authorization = 'Bearer ' + apiAdminToken();
+    const res = await fetch(url, { signal: controller.signal, headers: primaryHeaders });
     if (!res.ok) throw Object.assign(new Error('الخادم رد بـ ' + res.status), { status: res.status });
-    return { board: normalizeBoard(await res.json()), reason: '' };
+    const board = normalizeBoard(await res.json());
+    return { board, reason: board.viewTokenValid === false && apiAdminToken()
+      ? '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ' : '' };
   } catch (primaryError) {
     // بديل توكن المشرف كان يعمل عند 401/403 بس: خطأ شبكة أو 200 بجسم
     // فاسد/HTML من وسيط كان ينزّل المشرف للتجريبي رغم مسار Bearer نظيف
@@ -813,7 +832,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.demoQuarantineFailed ? 'q' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -833,7 +852,10 @@ function renderHeader() {
     banner.appendChild(el('strong', '', 'متصل بالخادم'));
     banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.'
       + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.map((k) => k + (k.startsWith('show') ? ': مخفية' : k === 'title' ? ': العنوان الافتراضي' : ': بداية افتراضية')).join('، ') + ') لحد ما تتصلح في قاعدة البيانات.' : '')
-      + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
+      + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')
+      + (state.settingsNearMatchKeys?.length ? ' ⚠ مفاتيح إعدادات شبه مطابقة بمحارف غير مرئية (' + state.settingsNearMatchKeys.join('، ') + ') متجاهلة.' : '')
+      + (state.orphanRecordCount ? ' ⚠ ' + state.orphanRecordCount + ' سجل يتيم بلا مشارك (' + state.orphanParticipantCount + ' معرّف شبح) مش محسوب.' : '')
+      + (state.invalidRecordCount ? ' ⚠ ' + state.invalidRecordCount + ' سجل بتاريخ غير صالح مش محسوب.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
   }
   }
 
@@ -998,7 +1020,7 @@ function tableRange() {
   const ks = knownStart();
   const windowStart = addDays(state.today, -(Number.isFinite(state.period.before) ? state.period.before : 14));
   const start = ks ? (state.showAll || ks > windowStart ? ks : windowStart) : state.today;
-  const defEnd = addDays(state.today, state.period.after);
+  const defEnd = state.showAll ? state.today : addDays(state.today, state.period.after); // «الكل» ورث مستقبل فترة معطلة (مراجعة 19:56)
   const dates = recordDates();
   const rawEnd = dates.length && dates[dates.length - 1] > defEnd ? dates[dates.length - 1] : defEnd;
   // تاريخ خادم قبل البداية بأكثر من الفترة كان يعكس المدى (نهاية قبل
@@ -1539,7 +1561,7 @@ function wireEvents() {
     // نجاح إعادة التعيين يتحقق بقراءة راجعة: فشل المسح مع نجاح القراءة
     // كان يعرض «رجعنا لأولها» والبيانات القديمة لسه معروضة (مراجعة 21:26).
     let cleared = false;
-    try { localStorage.removeItem(DEMO_KEY); cleared = localStorage.getItem(DEMO_KEY) === null; } catch (e) { /* يظهر تحت */ }
+    try { localStorage.removeItem(DEMO_KEY); localStorage.removeItem(DEMO_KEY + '-quarantine'); cleared = localStorage.getItem(DEMO_KEY) === null && localStorage.getItem(DEMO_KEY + '-quarantine') === null; } catch (e) { /* يظهر تحت */ } // إعادة تعيين تركت الحجر فبقي المحذوف (مراجعة 19:56)
     enterDemo(state.modeReason);
     state.demoUnsaved = false; // علم تسجيل محذوف بإعادة التعيين كان يكذب التحديث التالي (مراجعة 15:26)
     renderAll();

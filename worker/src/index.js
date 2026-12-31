@@ -216,7 +216,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount } = await getBoardData(env);
   const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -229,7 +229,7 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0 } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0 } : {}),
     serverDate: cairoNowParts().date,
   });
 }
@@ -483,6 +483,15 @@ export default {
             ).all();
             ready = r?.success !== false && Array.isArray(r?.results)
               && new Set(r.results.map((x) => x.name)).size === 5;
+            if (ready) {
+              // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
+              // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).
+              const seedRes = await env.DB.prepare(
+                "SELECT (SELECT COUNT(*) FROM participants) AS p, (SELECT COUNT(*) FROM settings WHERE key = 'participants_seeded') AS s",
+              ).all();
+              const seed = seedRes?.results?.[0];
+              if (seed && seed.s > 0 && seed.p === 0) ready = false;
+            }
           } catch { ready = false; }
         }
         const res = json(request, env, ready ? { ok: true, service: 'fajr-board' } : { ok: false, service: 'fajr-board', error: 'not-ready' }, ready ? 200 : 503);

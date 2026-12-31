@@ -6279,3 +6279,82 @@ test('حارس الخطة 19:26: إعدادات ببياض غير مسافة وv
   assert.equal((await getSettings({ DB })).showTable, true, 'زر محيي غيّر الإظهار');
   db.close();
 });
+
+test('حارس الخطة 19:56: محارف اتجاه في الحالة ونقطتا مضيف ودور محجوب وعدّ BLOB ومفتاح شبه مطابق', async () => {
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  const { allowedOrigin, safeBoardUrl, statusNormSql } = await import('../src/bot.js');
+  for (const v of ['غائب\u200F', '\u200Fغائب', 'غائب\u061C', 'present\u200E', 'حاضر\u2060', 'غائب\u00AD']) {
+    assert.equal(normalizeStatus(v), v.includes('present') ? 'present' : v.includes('حاضر') ? 'present' : 'absent',
+      `حالة بمحرف اتجاه سقطت ناقصًا: ${JSON.stringify(v)}`);
+  }
+  for (const cp of [1564, 173, 8206, 8207, 8288]) {
+    assert.ok(statusNormSql('status').includes(`char(${cp})`), `SQL بلا تجريد char(${cp}) فاختلف عن JS`);
+  }
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://example.github.io..' }), null, 'مضيف بنقطتين عدّى البوت وكسر CORS');
+  assert.equal(safeBoardUrl({ BOARD_URL: 'https://example.github.io../fajr-board/', ALLOWED_ORIGIN: 'https://example.github.io..' }), null);
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://example.github.io.' }), 'https://example.github.io');
+  // دور فيه سر محجوب في الأسطح الثلاثة (مراجعة 19:56)
+  const botSrc = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
+  assert.equal((botSrc.match(/safeName\(scrubSecrets\(env, (?:role|u\.role|targetRole)\)\)/g) ?? []).length, 3,
+    'سطح دور بلا حجب سر');
+  // عدّ BLOB: معزولان ويتيمان مختلفان لا ينطويان (مراجعة 19:56)
+  const blob = () => new ArrayBuffer(4);
+  const fake = { prepare: (sql) => ({ bind() { return this; }, async all() {
+    if (sql.includes('FROM settings')) return { success: true, results: [{ key: 'showTable\u200B', value: '0' }] };
+    if (sql.includes('FROM participants')) return { success: true, results: [
+      { id: blob(), name: 'أ', base_streak: 0, sort: 1, active: 1 },
+      { id: blob(), name: 'ب', base_streak: 0, sort: 2, active: 1 }] };
+    if (sql.includes('FROM records')) return { success: true, results: [
+      { date: '2026-12-30', participant_id: null, raw_participant_id: blob(), status: 'present' },
+      { date: '2026-12-30', participant_id: null, raw_participant_id: blob(), status: 'present' }] };
+    return { success: true, results: [] };
+  }, async first() { return null; }, async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const board = await getBoardData({ DB: fake });
+  assert.equal(board.isolatedCount, 2, 'معزولا BLOB انطويا في عدّ واحد');
+  assert.equal(board.orphanParticipantCount, 2, 'يتيما BLOB بنفس الطول انطويا');
+  assert.deepEqual(board.settingsNearMatchKeys, ['showTable'], 'مفتاح صفر-عرض تجاهل بلا تشخيص');
+  assert.equal(board.settings.showTable, true, 'قيمة مفتاح شبه مطابق طُبّقت صامتًا');
+});
+
+test('حارس الخطة 19:56: فك حجز قديم لا يمسح ختم أحدث وشاهد بذرة يتيم readiness حمراء', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  let releaseFirst; let calls = 0;
+  const fetchFn = async (url, opts) => {
+    calls += 1;
+    if (calls === 1) { await new Promise((r) => { releaseFirst = r; }); throw new Error('network down'); }
+    const body = JSON.parse(opts.body);
+    if (calls === 3) return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'bad' }), // الأول يفشل وإشعار خطئه يفشل، والمسترد ينجح
+      { status: 400, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: calls, chat: { id: body.chat_id ?? 999 } } }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const upd = () => ({ update_id: 195601, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/board' } });
+  const first = handleUpdate(upd(), envBot, fetchFn);
+  // انتظر وصول الأول للإرسال المعلّق ثم قدّم عمر حجزه فوق الاسترداد
+  for (let i = 0; i < 200 && calls < 1; i += 1) await new Promise((r) => setTimeout(r, 5));
+  db.prepare("UPDATE processed_updates SET seen_at = datetime('now', '-22 minutes') WHERE update_id = 195601").run();
+  const second = await handleUpdate(upd(), envBot, fetchFn);
+  assert.equal(second.handled, true, 'الاسترداد البائت لم ينفّذ');
+  releaseFirst();
+  await first; // فشل الأول وفكّه لا يمسح ختم الثاني (تدريب 19:56)
+  const row = db.prepare('SELECT done FROM processed_updates WHERE update_id = 195601').get();
+  assert.equal(row?.done, 1, 'فك الحجز القديم مسح ختم التنفيذ الأحدث');
+  const third = await handleUpdate(upd(), envBot, fetchFn);
+  assert.equal(third.reason, 'duplicate-update', 'إعادة تسليم ثالثة نفّذت من جديد');
+  // شاهد بذرة بلا مشاركين: readiness حمراء لا خضراء (تدريب 19:56)
+  db.prepare('DELETE FROM participants').run();
+  db.prepare("INSERT INTO settings (key, value) VALUES ('participants_seeded', '1') ON CONFLICT(key) DO UPDATE SET value = '1'").run();
+  const ready = await worker.fetch(new Request('https://x.test/'),
+    { DB, VIEW_TOKEN: 'v-1956', ADMIN_TOKEN: 'a-1956', BOT_TOKEN: '424242424:b1956', WEBHOOK_SECRET: 'w-1956' });
+  assert.equal(ready.status, 503, 'readiness خضراء فوق شاهد بذرة بلا مشاركين');
+  db.close();
+});
