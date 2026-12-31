@@ -1,4 +1,4 @@
-/* fajr-ui v104
+/* fajr-ui v105
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -339,7 +339,9 @@ function normalizeBoard(data, demo = false) {
       const leadSkip = s.title.search(/[^\s\p{Default_Ignorable_Code_Point}\u0000-\u001F\u007F-\u009F\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/u);
       const rawTitle = leadSkip > 0 ? s.title.slice(leadSkip, leadSkip + 4096) : s.title.slice(0, 4096);
       const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/[\u{E0000}-\u{E007F}]/gu, '').replace(/\s+/g, ' ').trim(); // محارف وسم بسر غير مرئي (تدريب 13:56)
-      if (!clean) return 'مبادرة رجال الفجر';
+      // عنوان تنسيق-فقط (ZWSP) بقى غير مرئي بينما الاسم له بديل
+      // (مراجعة 18:26 منفذة): لا حرف/رقم/إيموجي = افتراضي.
+      if (!clean || !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(clean)) return 'مبادرة رجال الفجر';
       const seg = typeof Intl !== 'undefined' && Intl.Segmenter
         ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(clean)].map((x) => x.segment)
         : [...clean];
@@ -1558,10 +1560,19 @@ function wireEvents() {
     // لاختلاف مفتاح التوكن (مراجعة 02:26): الدخول بعد حسم الوضع.
     if (state.mode === 'loading') { showMessage('استنى ثواني لحد ما اللوحة تتحمّل وبعدين ادخل كمشرف.', 'error'); return; }
     if (isAdmin()) {
-      try { localStorage.removeItem(ADMIN_KEY); sessionStorage.removeItem(ADMIN_KEY); localStorage.removeItem(DEMO_ADMIN_KEY); } catch (e) { /* تجاهل */ }
+      // حذف متسلسل في try واحد رمى أوله فبقي باقي التوكنات مع إعلان
+      // خروج كاذب (مراجعة 18:26 منفذة): try مستقل لكل مخزن وقراءة
+      // راجعة، والفشل الجزئي يُعلن فشلًا لا نجاحًا.
+      let logoutOk = true;
+      for (const [store, key] of [[localStorage, ADMIN_KEY], [sessionStorage, ADMIN_KEY], [localStorage, DEMO_ADMIN_KEY]]) {
+        try { store.removeItem(key); if (store.getItem(key) !== null) logoutOk = false; }
+        catch (e) { logoutOk = false; }
+      }
       if (state.modeReason.includes('بتوكن المشرف')) state.modeReason = '⚠ رابط المشاهدة مكسور (viewToken مرفوض) — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ';
       renderAll();
-      showMessage('خرجت من وضع المشرف — رجعنا لوضع المشاهدة.', '');
+      showMessage(logoutOk
+        ? 'خرجت من وضع المشرف — رجعنا لوضع المشاهدة.'
+        : 'الخروج ما كملش: توكن المشرف لسه محفوظ على الجهاز ده — امسح بيانات الموقع من المتصفح.', logoutOk ? '' : 'error');
       return;
     }
     dialogMode = state.mode;

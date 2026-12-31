@@ -2888,6 +2888,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // جملة) كان يقع في القائمة العامة فيظن المالك إنه اتنفذ (تدريب
       // 08:26 منفذ): لا تنفيذ لمضمّن أبدًا، ورد صريح بسبب عدم التنفيذ.
       await sendMessage(env, chatId, 'النص ده شكله أمر لكنه ما اتنفذش — الأوامر لازم تتبعت لوحدها بصيغتها بالظبط (زي /today أو /adduser ...) من غير نسخ جوه جملة أو علامات ترقيم بعدها.', mainMenu(env, user), fetchFn, threadId);
+    } else if (/^\/[A-Za-z_]/.test(text)) {
+      // أمر مجهول رجع القائمة العامة بلا قول إنه ما اتنفذش (مراجعة
+      // 18:26 منفذة): تنبيه صريح قبل القائمة.
+      await sendMessage(env, chatId, 'الأمر ده غير معروف وما اتنفذش — الأوامر المعروفة في القائمة تحت.', mainMenu(env, user), fetchFn, threadId);
     } else {
       await sendMessage(env, chatId, menuText(env, user, 'اختار من القائمة:'), mainMenu(env, user), fetchFn, threadId);
     }

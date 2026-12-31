@@ -1316,3 +1316,22 @@ test('حارس الخطة: استحقاق الآن أو الجدولة وتنظ�
   assert.ok(deletes.some((w) => w.args?.includes(poison)), 'قيمة مسمومة أولى ما اتمسحتش');
   assert.ok(deletes.some((w) => w.args?.includes(poison2)), 'قيمة مسمومة ثانية ما اتمسحتش');
 });
+
+test('حارس الخطة 18:26: إشعار حظر المالك لا يُرسل بعد 429 في نفس التشغيلة', async () => {
+  const users = [
+    { telegram_id: 222, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+    { telegram_id: 333, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
+  ];
+  const { DB } = reminderDb(users);
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body); seen.push(body.chat_id);
+    if (body.chat_id === 222) return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403, headers: { 'content-type': 'application/json' } });
+    if (body.chat_id === 333) return new Response(JSON.stringify({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 30 } }), { status: 429, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: body.chat_id } } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(seen.filter((id) => id === 999).length, 1, `إشعار مالك أُرسل أثناء flood-wait: ${seen}`);
+  assert.notEqual(result.ownerNotified, true, 'ownerNotified ادّعى إشعارًا بعد 429');
+});

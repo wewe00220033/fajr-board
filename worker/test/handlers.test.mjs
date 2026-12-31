@@ -6097,3 +6097,50 @@ test('حارس الخطة 17:56: سقف جسم chunked بلا Content-Length و4
   }), envCap);
   assert.equal(smallRec.status, 200, 'تسجيل chunked صغير اترفض');
 });
+
+test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تسليم جارية وأمر مجهول', async () => {
+  const fake = fakeDb();
+  const envX = { VIEW_TOKEN: '999', ADMIN_TOKEN: 'admin-secret-1826-abcdef', BOT_TOKEN: '424242424:x',
+    WEBHOOK_SECRET: 'hook-secret-1826', OWNER_TELEGRAM_ID: '999', DB: fake.DB ?? fake };
+  // VIEW يساوي معرّف المالك العام: قراءة مغلقة رغم صحة القيمة
+  const board = await worker.fetch(new Request('https://x.test/api/board?view=999'), envX);
+  assert.equal(board.status, 401, 'VIEW بقيمة عامة فتح اللوحة');
+  // بايت UTF-8 فاسد في الويبهوك: 500 لإعادة تسليم نظيفة لا ختم فساد
+  const badHook = new Uint8Array([...new TextEncoder().encode('{"update_id":182601,"message":{"text":"/start '), 0xff,
+    ...new TextEncoder().encode('"}}')]);
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret-1826' },
+    body: badHook,
+  }), envX);
+  assert.equal(hook.status, 500, 'UTF-8 فاسد في الويبهوك ابتُلع');
+  // وبايت فاسد في التسجيل: 400 يسمي الترميز بصفر كتابات
+  const badRec = new Uint8Array([...new TextEncoder().encode('{"date":"2026-12-31","participantId":1,"status":"present'), 0xff,
+    ...new TextEncoder().encode('"}')]);
+  const rec = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret-1826-abcdef' },
+    body: badRec,
+  }), envX);
+  assert.equal(rec.status, 400, 'UTF-8 فاسد في التسجيل ما اترفضش');
+  // إعادة تسليم أثناء حجز طازج: 500 لا إقرار يضيع الأمر لو مات الأول
+  const dupEnv = { ...envX, VIEW_TOKEN: 'view-secret-1826-abcdef', DB: { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return sql.includes('FROM processed_updates') ? { done: 0, age_min: 0 } : null; },
+    async all() { return { results: [] }; },
+    async run() { return { success: true, meta: { changes: sql.includes('INSERT OR IGNORE') ? 0 : 1 } }; },
+  }) } };
+  const dup = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret-1826' },
+    body: JSON.stringify({ update_id: 182602, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/today' } }),
+  }), dupEnv);
+  assert.equal(dup.status, 500, 'حجز جارٍ طازج أُقرّ 200 فضاع الأمر عند موت الأول');
+  // أمر مجهول: تنبيه عدم تنفيذ صريح لا قائمة صامتة
+  const sent = [];
+  const cap = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const fake2 = fakeDb();
+  await handleUpdate({ update_id: 182603, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/deleteall' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake2.DB ?? fake2 }, cap);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('غير معروف وما اتنفذش')),
+    'أمر مجهول رجع قائمة بلا تنبيه عدم تنفيذ');
+});

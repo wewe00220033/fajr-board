@@ -518,7 +518,9 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // قبل الفرع وبقائمة مقصوصة معلنة العدد.
   const permanent = failures.filter((f) => f.permanent);
   let ownerNotified = false;
-  if (permanent.length) {
+  // إشعار مالك بعد 429 رسالة إضافية أثناء flood-wait تفاقم الحظر
+  // (مراجعة 18:26 منفذة): يُتخطى في نفس التشغيلة والفشل باقٍ بالنتيجة.
+  if (permanent.length && retryAfter === null && !failures.some((f) => f.retryAfter !== undefined)) {
     const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
     const ownerId2 = /^[1-9]\d{0,14}$/.test(ownerRaw2) ? Number(ownerRaw2) : NaN;
     if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {

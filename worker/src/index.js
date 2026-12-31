@@ -119,15 +119,29 @@ function hasDuplicateJsonKeys(text) {
 // وchunked بلا Content-Length يقع في نفس السقف أثناء التدفق.
 const RECORD_BODY_MAX_BYTES = 64 * 1024;
 const WEBHOOK_BODY_MAX_BYTES = 256 * 1024;
-async function readJsonBody(request, maxBytes) {
+// سقف الحجم بلا سقف زمن حبس الاستدعاء على جسم متقاطر وأخّر إقرار
+// الويبهوك فتكرر التسليم ودهست كتابة متأخرة تصحيحًا أحدث (تدريب
+// 18:26 منفذ): مهلة كلية لقراءة الجسم وإلغاء القارئ عندها.
+const BODY_READ_TIMEOUT_MS = 10000;
+async function readJsonBody(request, maxBytes, timeoutMs = BODY_READ_TIMEOUT_MS) {
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) return { tooLarge: true };
   let text;
   const reader = request.body?.getReader?.();
   if (reader) {
     const chunks = []; let total = 0;
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const { done, value } = await reader.read();
+      const remaining = deadline - Date.now();
+      const step = remaining <= 0 ? null : await Promise.race([
+        reader.read(),
+        new Promise((resolve) => setTimeout(() => resolve(null), remaining)),
+      ]);
+      if (step === null) {
+        try { await reader.cancel(); } catch { /* الإلغاء أفضل جهد */ }
+        return { timeout: true };
+      }
+      const { done, value } = step;
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
@@ -138,9 +152,16 @@ async function readJsonBody(request, maxBytes) {
     }
     const bytes = new Uint8Array(total); let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    text = new TextDecoder().decode(bytes);
+    // فك متسامح استبدل بايتات فاسدة بـU+FFFD وخزّن اسمًا مشوهًا وختم
+    // التحديث (تدريب/مراجعة 18:26 منفذ): fatal يرفض قبل أي كتابة.
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { return { badEncoding: true }; }
   } else {
-    text = await request.text();
+    text = await Promise.race([
+      request.text(),
+      new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+    if (text === null) return { timeout: true };
     if (new TextEncoder().encode(text).byteLength > maxBytes) return { tooLarge: true };
   }
   if (hasDuplicateJsonKeys(text)) return { duplicate: true };
@@ -174,7 +195,10 @@ async function handleBoard(request, env, url) {
   const viewToken = url.searchParams.get('view');
   // VIEW المنشور مساوٍ BOT_TOKEN ينشر توكن البوت، وADMIN مساوٍ BOT/WEBHOOK
   // يسلّمه لكل مشرف: فشل مغلق بشكل الرفض العادي (مراجعة 16:56).
-  const viewBad = envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.VIEW_TOKEN), envSecret(env.BOT_TOKEN));
+  // VIEW مساوٍ قيمة عامة (معرّف مالك/رابط) قرأ اللوحة بلا config أصلًا
+  // (مراجعة 18:26 منفذة): نفس فشل ADMIN/BOT/WEBHOOK المغلق.
+  const viewBad = envSecret(env.VIEW_TOKEN) && (safeEqual(envSecret(env.VIEW_TOKEN), envSecret(env.BOT_TOKEN))
+    || secretIsPublic(env, envSecret(env.VIEW_TOKEN)));
   // ADMIN مساوٍ VIEW المنشور أو قيمة عامة: حامل المعروف أخذ تشخيص
   // المشرف من قراءة اللوحة رغم إغلاق الكتابة (مراجعة 17:26).
   const adminBad = envSecret(env.ADMIN_TOKEN) && (safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.BOT_TOKEN))
@@ -276,6 +300,12 @@ async function handleRecord(request, env, url) {
     if (parsed.duplicate) {
       return json(request, env, { error: 'جسم الطلب فيه مفتاح مكرر.' }, 400);
     }
+    if (parsed.timeout) {
+      return json(request, env, { error: 'جسم الطلب اتأخر عن المهلة — جرّب تاني.' }, 408);
+    }
+    if (parsed.badEncoding) {
+      return json(request, env, { error: 'جسم الطلب مش UTF-8 سليم.' }, 400);
+    }
     body = parsed.value;
   } catch {
     return json(request, env, { error: 'جسم الطلب مش JSON صالح.' }, 400);
@@ -370,6 +400,10 @@ async function handleWebhook(request, env) {
     // جسم فاسد/مكرر بعد مصادقة صحيحة: 400 يدعو Telegram لإعادة تسليم
     // تحديث سام للأبد (مراجعة 04:56)؛ يُسقَط بـ200 ولوج، لا تنفيذ.
     if (parsed.duplicate) { console.error('webhook duplicate keys dropped'); return new Response('ok', { status: 200 }); }
+    // مهلة/ترميز فاسد عطل نقل لا تحديث سام: 500 يدعو Telegram لإعادة
+    // تسليم نظيفة بدل ختم فساد أو ضياع أمر (تدريب 18:26 منفذ).
+    if (parsed.timeout) { console.error('webhook body timeout'); return new Response('body timeout', { status: 500 }); }
+    if (parsed.badEncoding) { console.error('webhook bad utf-8'); return new Response('bad encoding', { status: 500 }); }
     update = parsed.value;
   } catch {
     console.error('webhook bad json dropped');
@@ -391,7 +425,10 @@ async function handleWebhook(request, env) {
     if (result?.stampFailed) return new Response('stamp failed', { status: 500 });
     // حجز جارٍ بائت بإقرار 200 ضاع نهائيًا (تدريب 17:26): 500 يبقي
     // إعادة تسليم Telegram حية لحد استرداد الحجز بعد 21 دقيقة.
-    if (result?.reason === 'duplicate-in-progress-stale') return new Response('claim stale', { status: 500 });
+    // إعادة تسليم أثناء تنفيذ طازج أُقرّت 200 فلو مات الأول ضاع الأمر
+    // بلا رجوع (تدريب 18:26 منفذ): الجارٍ كالبائت يرد 500 حتى يُختم
+    // الأول done=1 فتأخذ إعادة التسليم duplicate-update بـ200.
+    if (result?.reason === 'duplicate-in-progress' || result?.reason === 'duplicate-in-progress-stale') return new Response('claim in progress', { status: 500 });
   } catch (err) {
     console.error('webhook error:', err);
   }

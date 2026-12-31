@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v104';
+const CACHE = 'fajr-board-v105';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=104',
-  'app.js?v=104',
+  'styles.css?v=105',
+  'app.js?v=105',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -76,8 +76,10 @@ const storable = (request, response) => {
   if (request?.headers?.get?.('authorization') || request?.headers?.get?.('cookie')) return false;
   // Cookie هيدر ممنوع القراءة في SW فيرجع null دائمًا (مراجعة 12:56):
   // Vary على cookie/authorization إشارة الخادم أن الرد مخصص فلا يُخزَّن.
-  const vary = (response.headers?.get?.('vary') ?? '').toLowerCase();
-  if (/(?:^|,)\s*(?:cookie|authorization|\*)\b/.test(vary)) return false;
+  // regex بـ\b بعد * غير الحرفية مرّر Vary: * (مراجعة 18:26 منفذة):
+  // تقسيم على الفواصل ومقارنة مجموعة صريحة.
+  const varyParts = (response.headers?.get?.('vary') ?? '').toLowerCase().split(',').map((p) => p.trim());
+  if (varyParts.some((p) => p === 'cookie' || p === 'authorization' || p === '*')) return false;
   const cc = (response.headers?.get?.('cache-control') ?? '').toLowerCase();
   return !/(?:^|,)\s*(?:no-store|private)\b/.test(cc);
 };
@@ -170,7 +172,11 @@ self.addEventListener('install', (event) => {
         if (!cache) throw new Error('cache open timeout');
         // precache معلّق كان يعلّق التثبيت بلا مهلة (مراجعة 15:26)
         const generation = precacheGeneration;
-        const precached = await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a, generation))), 15000, null).then((r) => { if (r === null) { precacheGeneration += 1; throw new Error('precache timeout'); } return r; });
+        // رفض أصل فوري لم يقلب الجيل فكتب أصل متأخر بعد فشل التثبيت
+        // (مراجعة 18:26 منفذة): أي رفض يقلب الجيل قبل إعادة الرمي.
+        const precached = await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a, generation))), 15000, null)
+          .then((r) => { if (r === null) { precacheGeneration += 1; throw new Error('precache timeout'); } return r; })
+          .catch((err) => { precacheGeneration += 1; throw err; });
         // عند الامتلاء لا نستهلك الباقي في اختيارية: الحرجة أولى،
         // والتفعيل يكمل بوضع شبكة معلن في اللوج لا موت صامت (10:26).
         if (precached.includes('quota')) { precacheGeneration += 1; return; }
@@ -199,8 +205,13 @@ self.addEventListener('activate', (event) => {
         // فمات الأوفلاين الذي كان يعمل (مراجعة 10:56 منفذة): لا حذف
         // للقديم إلا وكاش النسخة الحالية فيه كل الأصول الحرجة فعلًا.
         const cache = await withTimeout(caches.open(CACHE), 5000, null).catch(() => null);
-        const complete = cache && typeof cache.match === 'function'
-          && (await Promise.all(ASSETS.map((a) => withTimeout(cache.match(a, { ignoreVary: true }), 1500, undefined).catch(() => undefined)))).every(Boolean); // ignoreVary وإلا بقيت الكاشات القديمة للأبد (مراجعة 16:56)
+        // وجود المفاتيح وحده مسح السابق رغم محتوى حالي مسموم النوع
+        // (مراجعة 18:26 منفذة): سلامة نوع كل أصل قبل حذف أي سابق.
+        const matched = cache && typeof cache.match === 'function'
+          ? await Promise.all(ASSETS.map((a) => withTimeout(cache.match(a, { ignoreVary: true }), 1500, undefined).catch(() => undefined))) // ignoreVary وإلا بقيت الكاشات القديمة للأبد (مراجعة 16:56)
+          : [];
+        const complete = matched.length === ASSETS.length && matched.every((hit, i) => hit
+          && typeMatches({ url: new URL(ASSETS[i], self.registration.scope).href }, hit));
         if (!complete) { console.error('activate: current cache incomplete, keeping previous caches'); return; }
         await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false)));
       })
@@ -292,8 +303,11 @@ self.addEventListener('fetch', (event) => {
           }
           if (response.ok) {
             const copy = response.clone();
+            // تنقّل لمسار غير اللوحة اتخزّن في كاش اللوحة (مراجعة
+            // 18:26 منفذة): التخزين لتنقّل اللوحة والأصول المعروفة بس.
+            const storablePath = isNavigate || request.mode !== 'navigate';
             runtimeVersionOk(request, copy, isNavigate)
-              .then((ok) => ok && storable(request, response) && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
+              .then((ok) => ok && storablePath && storable(request, response) && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
               .catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا (تدريب 12:56)
             return response;
           }
