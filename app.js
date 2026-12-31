@@ -1,4 +1,4 @@
-/* fajr-ui v86
+/* fajr-ui v87
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1059,7 +1059,7 @@ function applyLocally(entries) {
   في وضع الـAPI بنطبق محليًا الأول عشان الإحساس يبقى فوري،
   ولو الخادم رفض بنرجع لنسخة الخادم الحقيقية ونقول اللي حصل.
 */
-async function recordMany(entries) {
+async function recordMany(entries, aggregateKind) {
   // خروج من تبويب آخر يمسح التوكن المشترك فالضغطة هنا كانت صامتة
   // تمامًا (مراجعة 11:26 منفذة): رسالة صريحة وإعادة رسم تخفي الأزرار.
   if (!isAdmin()) {
@@ -1146,21 +1146,31 @@ async function recordMany(entries) {
     // «الكل حاضر» بلقطة قديمة أعلن نجاحًا ويوم الخادم ناقص لأن مسح سطح
     // آخر لم يكن في entries أصلًا (تدريب 08:56 منفذ): ادعاء تجميعي
     // يُتحقق منه بإعادة قراءة وتسمية الباقي، كإصلاح البوت الشقيق.
-    if (entries.length > 1 && entries.every((e) => e.status === 'present' && e.date === entries[0].date)) {
+    // مراجعة 09:26 منفذة: «الكل حاضر» بمدخلة واحدة و«مسح اليوم» كانا
+    // خارج شرط >1 فنجاح تجميعي بلا إعادة فحص؛ النوع ييجي من الزر نفسه
+    // فالتسجيل الفردي لا يدّعي اكتمالًا، والتحقق مهما قلّت المدخلات.
+    if (aggregateKind === 'all-present' || aggregateKind === 'clear-day') {
+      const unverified = 'اتسجل واتحفظ على الخادم ✓ (' + savedDates + ') — ما قدرناش نتحقق من نتيجة اليوم كله، حدّث الصفحة.';
       try {
         const fresh = await fetchBoardData();
         if (applyBoard(fresh.board, true)) {
-          const remaining = state.participants.filter((p) => statusOn(entries[0].date, p.id) !== 'present');
+          const remaining = aggregateKind === 'all-present'
+            ? state.participants.filter((p) => statusOn(entries[0].date, p.id) !== 'present')
+            : state.participants.filter((p) => statusOn(entries[0].date, p.id));
           if (remaining.length) {
-            showMessage('اتحفظ اللي سجلته، بس اليوم لسه ناقص على الخادم: ' + remaining.map((p) => p.name).join('، ') + ' — كمّلهم.', 'error');
+            showMessage(aggregateKind === 'all-present'
+              ? 'اتحفظ اللي سجلته، بس اليوم لسه ناقص على الخادم: ' + remaining.map((p) => p.name).join('، ') + ' — كمّلهم.'
+              : 'اتمسح اللي مسحته، بس لسه فيه تسجيل على الخادم في اليوم ده: ' + remaining.map((p) => p.name).join('، ') + ' — راجعه.', 'error');
           } else {
-            showMessage('اتسجل الكل حاضر واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
+            showMessage(aggregateKind === 'all-present'
+              ? 'اتسجل الكل حاضر واتحفظ على الخادم ✓ (' + savedDates + ')'
+              : 'اتمسح تسجيل اليوم كله واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
           }
         } else {
-          showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ') — ما قدرناش نتحقق إن اليوم اكتمل، حدّث الصفحة.', 'ok');
+          showMessage(unverified, 'ok');
         }
       } catch (e) {
-        showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ') — ما قدرناش نتحقق إن اليوم اكتمل، حدّث الصفحة.', 'ok');
+        showMessage(unverified, 'ok');
       }
     } else {
       showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
@@ -1243,7 +1253,7 @@ function wireEvents() {
     // 17:26): تأكيد يسمّي مَن سيُقلب قبل الكتابة.
     const flipping = state.participants.filter((p) => statusOn(state.selected, p.id) === 'absent');
     if (flipping.length && !window.confirm('هيتقلب غائب مسجل لحاضر: ' + flipping.map((p) => p.name).join('، ') + '. أكمل؟')) return;
-    recordMany(entries);
+    recordMany(entries, 'all-present');
   });
 
   $('clearDayBtn').addEventListener('click', () => {
@@ -1253,7 +1263,7 @@ function wireEvents() {
     if (entries.length === 0) { showMessage('اليوم ده فاضي أصلًا، مفيش حاجة تتمسح.', ''); return; }
     const recorded = state.participants.filter((p) => statusOn(state.selected, p.id));
     if (!window.confirm('هيتمسح تسجيل اليوم كله (' + recorded.map((p) => p.name).join('، ') + '). أكمل؟')) return;
-    recordMany(entries);
+    recordMany(entries, 'clear-day');
   });
 
   $('nextMissingBtn').addEventListener('click', () => {

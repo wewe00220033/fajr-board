@@ -178,3 +178,10 @@ test('حارس الخطة: عقد computeStreaks يرجع الاسم (23:56)', (
   const result = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 0, sort: 1 }], {});
   assert.equal(result['1'].name, 'سليم', 'حقل name سقط من عقد computeStreaks');
 });
+
+test('حارس الخطة: غائب بألف خنجرية يصفّر السلسلة (09:26)', () => {
+  // طفرة 09:26 تسربت: حذف U+0670 من تطبيع الحالة خلّى «غٰائب» قيمة
+  // مجهولة لا تصفّر السلسلة ولا تكتمل بها اليوم.
+  assert.equal(normalizeStatus('غٰائب'), STATUS.ABSENT);
+  assert.equal(computeStreak(5, ['غٰائب']).streak, 0);
+});

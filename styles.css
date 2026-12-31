@@ -1,4 +1,4 @@
-/* fajr-ui v86
+/* fajr-ui v87
   مبادرة رجال الفجر — هيكل ورقي: أبيض وحبر وخطوط فاصلة.
   من غير بطاقات، من غير ظلال، من غير زوايا دائرية. دفتر سجل مطبوع على الشاشة.
 */
@@ -239,7 +239,7 @@ h2 {
 input:focus-visible,
 .date-cell-btn:focus-visible,
 .table-wrap:focus-visible {
-  outline: 3px solid var(--standing-bg);
+  outline: 3px solid var(--standing-line); /* الغامق: bg كان 2.08:1 وline مفتّح للحد نفسه (مراجعة 09:26) */
   outline-offset: 2px;
 }
 
@@ -254,7 +254,7 @@ input:focus-visible,
 
 .btn[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; }
 /* تركيز على الحالة المضغوطة نفسها لازم يبان فوق إطار الضغط (مراجعة 14:26) */
-.btn[aria-pressed="true"]:focus-visible { outline: 3px solid var(--standing-bg); outline-offset: 3px; }
+.btn[aria-pressed="true"]:focus-visible { outline: 3px solid var(--standing-line); outline-offset: 3px; }
 
 /* ---------- اليوم المختار ---------- */
 
