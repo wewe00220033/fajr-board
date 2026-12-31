@@ -1335,9 +1335,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
           return { handled: true, reason: 'edited-claim-error' };
         }
+        if (editedClaimed === false) {
+          // حجز بلا meta كان صامتًا ويُختم «تم» فيضيع الرد نهائيًا
+          // (مراجعة 01:56 منفذة): رسالة صريحة وبلا ختم كفرع الرمي.
+          await sendMessage(env, em.chat.id, 'حصل خطأ، جرّب تاني.', undefined, fetchFn,
+            Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
+          return { handled: false, reason: 'edited-claim-error' };
+        }
         if (editedClaimed !== true) {
-          return { handled: true, reason: editedClaimed === false ? 'edited-claim-error'
-            : editedClaimed === 'in-progress' ? 'duplicate-in-progress' : 'duplicate-update' };
+          return { handled: true, reason: editedClaimed === 'in-progress' ? 'duplicate-in-progress' : 'duplicate-update' };
         }
         const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
           .then(() => true).catch(() => false);
@@ -1631,6 +1637,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // يسمّي مَن سيُقلب قبل أي كتابة.
         let snapshot = null;
         let confirmedIds = [];
+        let snapshotMatches = false;
         {
           const absentRows = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
@@ -1647,7 +1654,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // لقطة مكررة [2,2] كانت تطابق غائبين [2,3] فيُقلب غير المسمّى
           // (مراجعة 07:56 بتنفيذ): مساواة مجموعات بتفرد صريح.
           if (tagMatches) confirmedIds = currentIds;
-          const snapshotMatches = tagMatches || (snapshot && snapshot.length === currentIds.length
+          snapshotMatches = tagMatches || (snapshot && snapshot.length === currentIds.length
             && new Set(snapshot).size === snapshot.length
             && snapshot.every((id) => currentIds.includes(id)));
           if (absentRows.length && (args[1] !== 'force' || !snapshotMatches)) {
@@ -1666,7 +1673,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           }
         }
         const { recorded: count, skipped, failed, late = [] } = await recordAllPresent(
-          env, date, `telegram:${fromId}`, snapshot ?? confirmedIds);
+          // لقطة غير مطابقة وغائبين صفر لحظة الفحص: تمرير معرّفاتها قلب
+          // غائبًا ظهر أثناء الحلقة لم يُسمَّ في تأكيد (مراجعة 01:56 منفذة)
+          env, date, `telegram:${fromId}`, snapshotMatches ? (snapshot ?? confirmedIds) : []);
         // فشل كتابة واحد كان يُعلن «الكل حاضر (2)» لثلاثة (مراجعة 09:56)
         // نص إجابة callback فوق حد Telegram (200) رُفض فأُرسل مكررًا رسالةً
         // (مراجعة 12:56 منفذة 367 حرفًا): الإجابة بالعدد والسبب فقط،
@@ -1782,6 +1791,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'bad-target' };
           }
           if (['urole', 'uview', 'uedit', 'uactive'].includes(action)) {
+            // زر لهدف محذوف كان يخلق صف ugen شاهدًا بلا هدف (مراجعة
+            // 01:56): الوجود قبل حجز الجيل، فلا صفوف لمعرّفات وهمية.
+            const targetExists = await env.DB.prepare(
+              'SELECT telegram_id FROM telegram_users WHERE telegram_id = ?',
+            ).bind(targetId).first();
+            if (!targetExists) {
+              await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
+              return { handled: true, reason: 'no-such-user' };
+            }
             // زر من شاشة أقدم من آخر قرار إداري (حذف/إعادة إضافة/تغيير)
             // كان يدهس القرار الأحدث صامتًا (تدريب 18:26 منفذ).
             const userClaim = await claimSettingGen(env, `ugen:${targetId}`, Number(args[2]));
@@ -1795,22 +1813,31 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             // كتابات إدارة المستخدمين كانت تتجاهل success:false فيُعلن
             // النجاح والشاشة كما هي (تدريب+مراجعة 17:26 منفذان)، وحراس
             // الدور حرفية فمالك «Owner » يُخفَّض وزر «Admin » ميت.
+            // الجيل الداخلي لا يرى كتابة خارج البوت (D1 يدويًا): زر قديم
+            // دهس ترقية «بلا تسجيل» ففعّل can_edit (تدريب 01:56 منفذ).
+            // الحالة المتوقعة هي عكس المستهدفة وتُفحص داخل SQL الكتابة.
             const sql = {
               urole: `UPDATE telegram_users SET role = ?, can_edit = ?
-                WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`,
-              uview: `UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`,
-              uedit: `UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = 'admin'`,
-              uactive: `UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`,
+                WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = ?`,
+              uview: `UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner' AND (COALESCE(can_view, 0) <> 0) = ?`,
+              uedit: `UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = 'admin' AND (COALESCE(can_edit, 0) <> 0) = ?`,
+              uactive: `UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner' AND (COALESCE(active, 0) <> 0) = ?`,
             }[action];
             const binds = action === 'urole'
-              ? [args[1], args[1] === 'admin' ? 1 : 0, targetId]
-              : [Number(args[1]), targetId];
+              ? [args[1], args[1] === 'admin' ? 1 : 0, targetId, args[1] === 'admin' ? 'viewer' : 'admin']
+              : [Number(args[1]), targetId, Number(args[1]) === 1 ? 0 : 1];
             const write = await env.DB.prepare(sql).bind(...binds).run();
             const genOk = true; // الجيل اتحجز ذرّيًا قبل الكتابة فالأزرار القديمة بطلت فعلًا
             const screen = await userDetailScreen(env, targetId);
             if (!write || write.success === false) {
               await reply(env, ctx, `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
               return { handled: true, reason: 'write-failed' };
+            }
+            if (write.meta?.changes !== 1) {
+              // صفر تغييرات = الحالة اتغيّرت من سطح/كتابة خارجية بعد رسم
+              // الشاشة؛ إعلان نجاح هنا كذب (تدريب 01:56).
+              await reply(env, ctx, `⚠️ المستخدم اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+              return { handled: true, reason: 'stale-user-button' };
             }
             await reply(env, ctx, genOk ? screen.text : `⚠️ التغيير اتكتب بس إبطال الأزرار القديمة فشل — ما تستخدمش أزرار شاشات قديمة.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
             return { handled: true, action };
@@ -2037,7 +2064,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${added.name} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n⚠️ لازم يبعت /start للبوت الأول، وإلا التذكيرات مش هتوصله.\n\n${screen.text}`,
+          `اتضاف ${safeName(added.name)} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n⚠️ لازم يبعت /start للبوت الأول، وإلا التذكيرات مش هتوصله.\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,

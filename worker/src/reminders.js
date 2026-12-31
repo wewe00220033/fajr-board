@@ -370,10 +370,22 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   // النص من القراءة الطازجة لا لقطة ما قبل الحجز: تسجيل جزئي أثناء
   // التشغيلة كان يخلي التذكير يطالب بشخص اتسجل فعلًا (تدريب ومراجعة
   // 06:56 منفذان).
-  const text = reminderText(date, missingNames(fresh.participants, fresh.records[date]));
+  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]));
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
+  let completedDuringDelivery = false;
   for (const chatId of recipients) {
+    // نص لقطة واحدة تقادم أثناء الإرسال التسلسلي: اكتمال اليوم بعد
+    // أول مستلم كان يبعت لباقيهم اتهامًا لمسجَّلين (تدريب 01:56 منفذ).
+    // إعادة فحص قبل كل أثر خارجي، والنص يُبنى من أحدث ناقصين.
+    if (delivered > 0 || failures.length) {
+      const nowFresh = await getBoardData(env).catch(() => null);
+      if (nowFresh && dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete) {
+        completedDuringDelivery = true;
+        break;
+      }
+      if (nowFresh) text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]));
+    }
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);
       delivered += 1;
@@ -426,5 +438,5 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     }
   }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
 }

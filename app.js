@@ -987,10 +987,26 @@ async function recordMany(entries) {
   // (مراجعة 09:26): هوية العملية تُلتقط مرة واحدة قبل الحلقة.
   const token = apiAdminToken();
   let savedCount = 0;
+  const savedEntries = [];
+  let conflicts = 0;
   try {
     for (const entry of entries) {
-      await postRecord(entry.date, entry.participantId, entry.status, token, entry.expected);
+      try {
+        await postRecord(entry.date, entry.participantId, entry.status, token, entry.expected);
+      } catch (entryErr) {
+        // تعارض CAS لمشارك واحد كان يوقف باقي «الكل حاضر» رغم استقلالهم
+        // (مراجعة 01:56 منفذة): 409 وحده يكمل، وغيره يوقف كالمعتاد.
+        if (entryErr.status !== 409) throw entryErr;
+        conflicts += 1;
+        continue;
+      }
       savedCount += 1;
+      savedEntries.push(entry);
+    }
+    if (conflicts > 0) {
+      const conflictErr = new Error('تعارض مع تغيير من سطح تاني في ' + conflicts + ' من التسجيلات');
+      conflictErr.status = 409;
+      throw conflictErr;
     }
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
     showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
@@ -1022,7 +1038,7 @@ async function recordMany(entries) {
         // نجاح جزئي مؤكد كان يختفي لو فشل الاسترداد (مراجعة 00:26):
         // اللقطة + المؤكد بس، فالرسالة واللوحة متطابقتان.
         state.records = JSON.parse(JSON.stringify(snapshot));
-        applyLocally(entries.slice(0, savedCount));
+        applyLocally(savedEntries);
         if (genericError) {
           showMessage('مش متأكد التسجيل وصل الخادم ولا لا (' + genericError.message + ') ونسخة الخادم المستردة أقدم من المعروضة — رجعنا لما قبل المحاولة، حدّث الصفحة قبل ما تعيد التسجيل.', 'error');
         }
@@ -1031,7 +1047,9 @@ async function recordMany(entries) {
         // جزء منه (مراجعة 02:26): قارن المطلوب بالمسترد وسمِّ النتيجة.
         const matched = entries.filter((e) => statusOn(e.date, e.participantId) === e.status).length;
         if (matched === entries.length) {
-          showMessage('الرد اتقطع في الطريق بس التسجيل وصل الخادم فعلًا ✓ دي نسخته المؤكدة.', 'ok');
+          showMessage(genericError.status === 409
+            ? 'فيه تسجيل اتغيّر من سطح تاني بس النتيجة المطلوبة حاصلة على الخادم ✓ دي نسخته المؤكدة.'
+            : 'الرد اتقطع في الطريق بس التسجيل وصل الخادم فعلًا ✓ دي نسخته المؤكدة.', 'ok');
         } else if (matched > 0) {
           showMessage(`وصل جزء من التسجيل بس (${matched} من ${entries.length}) — المعروض دلوقتي نسخة الخادم، كمّل الباقي.`, 'error');
         } else {
@@ -1040,7 +1058,7 @@ async function recordMany(entries) {
       }
     } catch (e) {
       state.records = JSON.parse(JSON.stringify(snapshot));
-      applyLocally(entries.slice(0, savedCount)); // المؤكد يفضل ظاهرًا (مراجعة 00:26)
+      applyLocally(savedEntries); // المؤكد يفضل ظاهرًا (مراجعة 00:26)
       if (genericError) {
         showMessage('مش متأكد التسجيل وصل الخادم ولا لا (' + genericError.message + ') والخادم مش بيرد — حدّث الصفحة قبل ما تعيد التسجيل.', 'error');
       }

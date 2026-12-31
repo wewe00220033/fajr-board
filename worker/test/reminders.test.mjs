@@ -1080,3 +1080,34 @@ test('حارس الخطة: مهلة شبكة بعد الإرسال غامضة و
     new Date('2026-12-29T10:00:00Z'), timeoutFetch);
   assert.equal(r2.missedEveningCheckFailed, true, 'فشل فحص فوات أمس ابتُلع');
 });
+
+test('حارس الخطة: اكتمال اليوم أثناء إرسال التذكير يوقف باقي المستلمين (01:56)', async () => {
+  // تدريب 01:56 منفذ: نص لقطة واحدة وصل لمستلم ثانٍ بعد اكتمال اليوم
+  // أثناء إرسال الأول فاتهم مسجَّلين. إعادة فحص قبل كل مستلم.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (777, 'مشرف', 'admin', 1, 1, 1)").run();
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-29', 1, 'present')").run();
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    if (sent.length === 1) {
+      db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-29', 2, 'present'), ('2026-12-29', 3, 'present')").run();
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.delivered, 1, 'تذكير وصل لمستلم بعد اكتمال اليوم');
+  assert.equal(result.completedDuringDelivery, true, 'اكتمال أثناء الإرسال بلا علم صريح');
+  assert.equal(sent.length, 1);
+  db.close();
+});

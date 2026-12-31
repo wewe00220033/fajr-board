@@ -857,7 +857,7 @@ test('حارس الخطة: أزرار تبديل صلاحيات مستخدم ا�
     const w = fake.writes.filter((x) => x.sql.includes('UPDATE telegram_users')).at(-1);
     assert.ok(w?.sql.includes(`${column} = ?`),
       `تبديل ${column} مش بقيمة مستهدفة: ${w?.sql}`);
-    assert.deepEqual(w.args, [0, 555]);
+    assert.deepEqual(w.args, [0, 555, 1]); // + الحالة المتوقعة عكس المستهدفة CAS (01:56)
   }
 });
 
@@ -988,11 +988,14 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
     headers: { 'content-type': 'application/json' },
   });
   await handleUpdate(
-    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:123:viewer:0',
+    { callback_query: { id: 'cb-role', from: { id: 999 }, data: 'urole:555:viewer:0',
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
-  assert.ok(w?.sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) != 'owner'"), `حارس مالك DB غائب: ${w?.sql}`);
+  // الحارس بقى CAS بالدور المتوقع (01:56): صف owner لا يطابق viewer/admin
+  // المتوقع أصلًا، فلا يُخفَّض ولا يُرقّى بزر قديم.
+  assert.ok(w?.sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) = ?"), `حارس مالك DB غائب: ${w?.sql}`);
+  assert.equal(w?.args.at(-1), 'admin', 'الدور المتوقع مش عكس المستهدف');
 });
 
 test('حارس الخطة: vis بمفتاح خارج عناصر الإظهار مرفوض بلا كتابة', async () => {
@@ -4554,4 +4557,69 @@ test('حارس الخطة: CAS بالمعنى ومسح مستقبلي وصيغة
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB },
     async () => new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }));
   assert.equal(bad.reason, 'bad-update-id', 'update_id سالب اتنفذ واتحجز');
+});
+
+test('حارس الخطة: لقطة قديمة وحجز تعديل واسم adduser وكتابة خارجية وهدف وهمي (01:56)', async () => {
+  // مراجعة+تدريب 01:56 منفذان على SQLite حقيقي بالمخطط الحقيقي.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (777, 'مشرف', 'admin', 1, 1, 1), (123, 'هدف', 'viewer', 1, 0, 1)").run();
+  let claimNoMeta = false;
+  let lateAbsentHooked = false;
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() {
+      // غياب يظهر أثناء حلقة «الكل حاضر» بعد فحص الغائبين
+      if (!lateAbsentHooked && sql.startsWith('INSERT INTO records') && this.args?.[1] === 1) {
+        lateAbsentHooked = true;
+        db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-28', 2, 'absent')").run();
+      }
+      const r = db.prepare(sql).run(...(this.args ?? []));
+      if (claimNoMeta && sql.includes('INSERT OR IGNORE INTO processed_updates')) return { success: true };
+      return { success: true, meta: { changes: Number(r.changes) } };
+    } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+
+  // زر force بلقطة [2] والغائبين صفر لحظة الفحص: غياب 2 المتأخر يفضل
+  await press('all:2026-12-28:force:2');
+  const day = Object.fromEntries(db.prepare("SELECT participant_id, status FROM records WHERE date = '2026-12-28'").all()
+    .map((r) => [r.participant_id, r.status]));
+  assert.deepEqual(day, { 1: 'present', 2: 'absent', 3: 'present' },
+    'لقطة قديمة قلبت غائبًا لم يُسمَّ في تأكيد');
+
+  // حجز تعديل بلا meta: رسالة صريحة وبلا ختم done
+  claimNoMeta = true;
+  const edited = await handleUpdate({ update_id: 9001, edited_message: {
+    from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/today' } }, envBot, fetchFn);
+  claimNoMeta = false;
+  assert.equal(edited.handled, false, 'حجز تعديل فاشل اتختم تم');
+  assert.ok(sent.some((m) => /حصل خطأ/.test(m.text ?? '')), 'حجز تعديل فاشل صامت');
+  assert.equal(db.prepare('SELECT done FROM processed_updates WHERE update_id = 9001').get()?.done, 0);
+
+  // اسم adduser بأنماط نشطة يخرج خاملًا في رسالة النجاح نفسها
+  await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    text: '/adduser 555111 @victim admin' } }, envBot, fetchFn);
+  assert.ok(!sent.some((m) => (m.text ?? '').includes('اتضاف @victim')),
+    'رسالة نجاح adduser فعّلت منشن الاسم');
+
+  // كتابة خارجية (admin بلا تسجيل) لا يدهسها زر ترقية قديم
+  db.prepare("UPDATE telegram_users SET role = 'admin', can_edit = 0 WHERE telegram_id = 123").run();
+  const stale = await press('urole:123:admin:0');
+  assert.equal(stale.reason, 'stale-user-button', 'زر قديم دهس كتابة خارجية');
+  assert.equal(db.prepare('SELECT can_edit FROM telegram_users WHERE telegram_id = 123').get().can_edit, 0);
+
+  // هدف غير موجود: لا صف ugen وهمي
+  const ghost = await press('uactive:424242:0:0');
+  assert.equal(ghost.reason, 'no-such-user');
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'ugen:424242'").get(), undefined,
+    'صف جيل اتخلق لهدف غير موجود');
+  db.close();
 });
