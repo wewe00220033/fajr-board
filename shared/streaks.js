@@ -23,6 +23,7 @@ const STATUS_ALIASES = new Map([
   ['✔', STATUS.PRESENT],
   ['absent', STATUS.ABSENT],
   ['غائب', STATUS.ABSENT],
+  ['غايب', STATUS.ABSENT], // إملاء مصري بلا همزة سقط ناقصًا فضخّم السلسلة (تدريب 12:26)
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],
   ['✕', STATUS.ABSENT],

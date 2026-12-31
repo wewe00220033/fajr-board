@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v92';
+const CACHE = 'fajr-board-v93';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=92',
-  'app.js?v=92',
+  'styles.css?v=93',
+  'app.js?v=93',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -79,7 +79,7 @@ const storable = (request, response) => {
 };
 const precacheOne = async (cache, asset, generation) => {
   const url = new URL(asset, self.registration.scope).href;
-  const response = await fetch(url);
+  const response = await fetch(url, { credentials: 'omit' }); // كوكيز same-origin كانت تصل precache فتُخزَّن نسخة مخصصة (مراجعة 12:26)
   if (!response.ok || !typeMatches({ url }, response) || !storable(null, response)) {
     throw new Error('precache type mismatch: ' + asset);
   }
@@ -214,11 +214,14 @@ self.addEventListener('fetch', (event) => {
       const rawCached = await safeCacheMatch(isNavigate ? 'index.html' : request, { ignoreSearch: true });
       // مخزّن مسموم النوع كان يُقدَّم في سباق البطء بلا فحص (مراجعة
       // 16:56 منفذة): المخالف النوع كأنه غير موجود في كل البدائل.
-      const cached = rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
+      // الفرع الرئيسي قدّم الكاش لطلب Authorization رغم ادعاء storable
+      // العكس (مراجعة 12:26 منفذة بـvm): بوابة تقديم كفرع cache-first.
+      const requestPrivate = request.headers?.get?.('authorization') || request.headers?.get?.('cookie');
+      const cached = !requestPrivate && rawCached && typeMatches(request, rawCached) ? rawCached : undefined;
       // نسخة أصل قديمة (?v= أقدم) بديل فشل شبكة بس، مش بديل بطء: تقديمها
       // بعد المهلة يخلط HTML جديد بـJS/CSS قديمين (مراجعة 21:56)
       const rawExact = isNavigate ? cached : await safeCacheMatch(request);
-      const exactCached = rawExact && typeMatches(request, rawExact) ? rawExact : undefined;
+      const exactCached = !requestPrivate && rawExact && typeMatches(request, rawExact) ? rawExact : undefined;
       // شبكة معلّقة لا فاشلة مع غياب النسخة الدقيقة ووجود أقدم كانت تحبس
       // الصفحة بلا مهلة أصلًا (مراجعة 22:26): سقف مطلق 12 ثانية بعده
       // الإلغاء يحوّل التعليق لفشل فتكسب النسخة الأقدم كبديل فشل (قاعدة
@@ -263,6 +266,7 @@ self.addEventListener('fetch', (event) => {
           // تنقّل لمسار مجهول بامتداد ملف (missing.js) كان يرجع undefined:
           // فحص نوع البديل بامتداد المطلوب رفض HTML لأنه مش JS (مراجعة
           // 21:26 منفذة في vm): البديل يُفحص كصفحة HTML دائمًا، و404 بحالتها.
+          if (requestPrivate) return undefined; // بديل أوفلاين لطلب مصادقة تقديم كاش أيضًا (مراجعة 12:26)
           const htmlRequest = { url: new URL('404.html', request.url).href };
           const notFound = await safeCacheMatch('404.html');
           if (notFound && typeMatches(htmlRequest, notFound)) {

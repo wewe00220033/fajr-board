@@ -5507,3 +5507,13 @@ test('حارس الخطة: علامة قصّ fitTelegramText داخل الميز
   const implicit = computeStreaks([{ id: 1, baseStreak: 17 }], records);
   assert.equal(implicit['1'].streak, 19, 'مفاتيح فاسدة ضخّمت السلسلة');
 });
+
+test('حارس الخطة: هاشتاج عربي وبادئة تحكم طويلة في الاسم (12:26)', async () => {
+  const { safeName } = await import('../src/bot.js');
+  // مراجعة 12:26: كسر # كان قبل حرف لاتيني بس فالهاشتاج العربي نشط.
+  assert.ok(safeName('#صلاة_الفجر').includes('#\u200c'), 'هاشتاج عربي نشط في الاسم');
+  assert.ok(!safeName('#1 سليم').includes('#\u200c'), 'مميّز هوية #1 اتكسر');
+  // مراجعة 12:26: بادئة تحكم/ZWSP أطول من ميزانية القصّ محَت الاسم.
+  assert.equal(safeName('\u0001'.repeat(5000) + 'أحمد'), 'أحمد');
+  assert.equal(safeName('\u200b'.repeat(5000) + 'أحمد'), 'أحمد');
+});

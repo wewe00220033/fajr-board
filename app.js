@@ -1,4 +1,4 @@
-/* fajr-ui v92
+/* fajr-ui v93
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -196,7 +196,7 @@ function normalizeBoard(data, demo = false) {
       name: (() => {
         // قصّ قبل trim محا اسمًا ببياض بادئ طويل (مراجعة 03:26).
         const rawName = String(p.name);
-        const leadSkip = rawName.search(/\S/);
+        const leadSkip = rawName.search(/[^\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/);
         // surrogate وحيد في اسم خام (worker قديم قبل النشر اليدوي)
         // كان يعدّي خط الواجهة فيخرج غير سليم الترميز (تدريب 04:26):
         // المستهلك الأخير ينظّف بنفسه لا يعتمد على طبقة الخادم وحدها.
@@ -295,8 +295,10 @@ function normalizeBoard(data, demo = false) {
           ? status.trim().toLowerCase().replace(/[\u0640\u064B-\u065F\u0670]/g, '') : '';
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
-        const alias = { present: 'present', 'حاضر': 'present', '✓': 'present', '✔': 'present',
-          absent: 'absent', 'غائب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent' }[norm];
+        // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
+        // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
+        const alias = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', '✓': 'present', '✔': 'present',
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent' })[norm];
         if (alias) {
           // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
           // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية
@@ -305,6 +307,10 @@ function normalizeBoard(data, demo = false) {
             throw new Error('الرد فيه سجل مكرر الهوية بحالتين متعارضتين');
           }
           clean[String(pid)] = alias;
+        } else if (norm) {
+          // حالة مجهولة غير فارغة سقطت ناقصًا بلا أثر فتضخمت السلسلة
+          // (تدريب 12:26): إعلان في اللوج، والقيمة نفسها لا تُعرض.
+          console.error('board record unknown status dropped:', date, pid);
         }
       }
       if (Object.keys(clean).length > 0) records[date] = clean;
@@ -321,7 +327,7 @@ function normalizeBoard(data, demo = false) {
       if (typeof s.title !== 'string' || !s.title.trim()) return 'مبادرة رجال الفجر';
       // عنوان بمليون حرف قُطّع grapheme كاملًا قبل قصّ 64 (مراجعة
       // 11:56 مقاسة): قصّ خام بعد البياض البادئ كالاسم قبل المعالجة.
-      const leadSkip = s.title.search(/\S/);
+      const leadSkip = s.title.search(/[^\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/);
       const rawTitle = leadSkip > 0 ? s.title.slice(leadSkip, leadSkip + 4096) : s.title.slice(0, 4096);
       const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
       if (!clean) return 'مبادرة رجال الفجر';
@@ -804,6 +810,9 @@ function dayBadges(date) {
   else if (isBeforeStart(date)) wrap.appendChild(badge('before', 'قبل أول سجل معروف'));
   else if (isMissingDay(date)) wrap.appendChild(badge('missing', '⚠ ناقص ؟'));
   else if (isCompleteDay(date)) wrap.appendChild(badge('complete', 'مكتمل ✓'));
+  // كل المرئيين مسجلون + معزول: لا ناقص ولا مكتمل فلا شارة أصلًا
+  // (مراجعة 12:26): شارة معزول صريحة في الجدول والبطاقة معًا.
+  else if (state.isolatedParticipantIds?.length) wrap.appendChild(badge('missing', '⚠ معزول هوية'));
   return wrap;
 }
 
@@ -908,7 +917,7 @@ function renderRecord() {
   }
   // المعزول غير مرئي في الأسطح السلبية: بطاقة بلا hint و«أقرب ناقص»
   // يعلن ✓ رغم عدم الاكتمال (مراجعة 11:56 منفذة): تسمية ثابتة هنا.
-  if (state.isolatedParticipantIds?.length && !future) {
+  if (state.isolatedParticipantIds?.length) { // حتى على يوم مستقبلي/بطاقة مخفية الشارة في الجدول (مراجعة 12:26)
     hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
       + '⚠ فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.';
   }
@@ -1289,7 +1298,12 @@ function wireEvents() {
   $('prevDayBtn').addEventListener('click', () => selectDate(addDays(state.selected, -1), false));
   $('nextDayBtn').addEventListener('click', () => selectDate(addDays(state.selected, 1), false));
   $('todayBtn').addEventListener('click', () => selectDate(state.today, false));
-  $('dateInput').addEventListener('change', (e) => selectDate(e.target.value, false));
+  // مسح حقل التاريخ يدويًا أطلق change فارغًا فرسالة «برّه النطاق»
+  // المضللة وحقل فارغ مخالف لليوم المختار (مراجعة 12:26): استعادة صامتة.
+  $('dateInput').addEventListener('change', (e) => {
+    if (!e.target.value) { e.target.value = state.selected; return; }
+    selectDate(e.target.value, false);
+  });
 
   $('allPresentBtn').addEventListener('click', () => {
     const entries = state.participants

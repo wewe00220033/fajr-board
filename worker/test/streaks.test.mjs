@@ -185,3 +185,14 @@ test('حارس الخطة: غائب بألف خنجرية يصفّر السلس�
   assert.equal(normalizeStatus('غٰائب'), STATUS.ABSENT);
   assert.equal(computeStreak(5, ['غٰائب']).streak, 0);
 });
+
+test('حارس الخطة: غايب المصري وتاريخ مرتدّ 30 فبراير (12:26)', () => {
+  // تدريب 12:26: «غايب» بلا همزة سقطت ناقصًا فضخّمت السلسلة مؤقتًا.
+  assert.equal(normalizeStatus('غايب'), STATUS.ABSENT);
+  assert.equal(computeStreak(17, ['present', 'غايب']).streak, 0);
+  // طفرة 12:26 تسربت: حذف مساواة الرجوع في isDateKey خلّى 2026-02-30
+  // يتحلّل 2026-03-02 ويتحسب حاضرًا.
+  const records = { '2026-02-30': { 1: 'present' }, '2026-03-01': { 1: 'present' } };
+  const result = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 0, sort: 1 }], records);
+  assert.equal(result['1'].streak, 1, 'تاريخ مرتدّ اتحسب في السلسلة');
+});

@@ -190,6 +190,14 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   const effectiveNow = Number.isFinite(schedMs) && now.getTime() - schedMs >= 0 && now.getTime() - schedMs <= 2 * 3600e3
     ? new Date(schedMs) : now;
   const { date, hour } = cairoNowParts(effectiveNow);
+  // سماح التأخير رجع بقرار الاستحقاق لوقت الجدولة فضيّع خانة مستحقة
+  // لحظة التنفيذ نفسها (تدريب 12:26 منفذ): الاستحقاق الآن أو وقت
+  // الجدولة لنفس اليوم، والحجز يمنع التكرار.
+  const actualParts = cairoNowParts(now);
+  const actualHour = actualParts.date === date ? actualParts.hour : hour;
+  const dueEither = (complete, sentSlots) =>
+    dueReminderSlot({ date, hour: actualHour, complete, sentSlots })
+    || dueReminderSlot({ date, hour, complete, sentSlots });
   // قبل بداية المبادرة التذكير كان يطلب تسجيل يوم ممنوع تسجيله وأزراره
   // ترد «تاريخ غير صالح» (تدريب 03:56 منفذ): حالة «لسه ما بدأناش» صريحة
   // قبل الحجز والإرسال، وثابت البداية حد في التذكير كما في التسجيل.
@@ -197,6 +205,19 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
   const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
+  // تنظيف مهلة flood المسمومة كان محبوسًا خلف خانة مستحقة وقيمة واحدة
+  // فشاخت حتى دخلت نطاق السقف وحجبت تذكيرًا (مراجعة 12:26): كل القيم
+  // فوق السقف تُمسح في كل تشغيلة قبل أي بوابة، أفضل-جهد بلا إيقاف.
+  try {
+    const poisonRows = assertD1Read(await env.DB.prepare(
+      "SELECT value FROM settings WHERE key = 'tg_retry_until'",
+    ).all(), 'tg-retry-until-poison');
+    for (const value of new Set(poisonRows.map((r) => r?.value))) {
+      if (Number(value) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
+        await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until' AND value = ?").bind(value).run();
+      }
+    }
+  } catch (err) { console.error('tg_retry_until poison cleanup failed:', err); }
   // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
   // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
   // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
@@ -256,13 +277,13 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   if (!participants.length) {
     // برّه نوافذ التذكير ده مش فشل cron كل ساعة (مراجعة 01:56):
     // التصنيف الأحمر جوه النافذة المستحقة بس.
-    const due = dueReminderSlot({ date, hour, complete: false, sentSlots });
+    const due = dueEither(false, sentSlots);
     return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', ...missedEveningPart, times: reminderTimesForDate(date) };
   }
   const { complete: completeVisible } = dayCompleteness(participants, records[date]);
   const complete = completeVisible && !isolatedParticipantIds.length; // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56)
 
-  const slot = dueReminderSlot({ date, hour, complete, sentSlots });
+  const slot = dueEither(complete, sentSlots);
   const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
   if (!slot) {
     // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر

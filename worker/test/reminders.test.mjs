@@ -1282,3 +1282,35 @@ test('حارس الخطة: فوات مساء قبل start_date ومهلة مكر
   assert.notEqual(result.missedEvening, true, 'فوات مساء قبل start_date بلاغ كاذب');
   assert.equal(result.reason, 'rate-limited', 'مهلة سارية ثانية ضاعت بترتيب الصفوف');
 });
+
+test('حارس الخطة: استحقاق الآن أو الجدولة وتنظيف مسموم بلا خانة (12:26)', async () => {
+  // تدريب 12:26: مجدول 09:00 القاهرة ونفّذ 11:00 داخل النافذة فرجع
+  // not-due أخضر. 2027-01-01 خانته الصباحية 11:00.
+  assert.equal(reminderTimesForDate('2027-01-01').morning.hour, 11);
+  const { DB, writes } = reminderDb([{ telegram_id: 999, role: 'owner', can_edit: 1, can_view: 1, active: 1 }]);
+  const orig = DB.prepare;
+  const poison = String(Date.parse('2027-01-01T09:00:00Z') + 7 * 24 * 3600e3);
+  const poison2 = String(Date.parse('2027-01-01T09:00:00Z') + 8 * 24 * 3600e3);
+  DB.prepare = (sql) => {
+    const stmt = orig(sql);
+    if (sql.includes('FROM settings') && sql.includes('tg_retry_until')) {
+      stmt.all = async () => ({ results: [{ value: poison }, { value: poison2 }] });
+    }
+    return stmt;
+  };
+  let sends = 0;
+  const fetchFn = async (url, init) => {
+    sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+      status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB },
+    new Date('2027-01-01T09:00:00Z'), fetchFn, Date.parse('2027-01-01T07:00:00Z'));
+  assert.equal(result.sent, true, 'خانة مستحقة لحظة التنفيذ ضاعت بقرار وقت الجدولة');
+  assert.ok(sends >= 1, 'مفيش إرسال فعلي');
+  // مراجعة 12:26: كل القيم المسمومة تُمسح لا واحدة كل تشغيلة.
+  const deletes = writes.filter((w) => w.sql.includes("DELETE FROM settings WHERE key = 'tg_retry_until'"));
+  assert.ok(deletes.some((w) => w.args?.includes(poison)), 'قيمة مسمومة أولى ما اتمسحتش');
+  assert.ok(deletes.some((w) => w.args?.includes(poison2)), 'قيمة مسمومة ثانية ما اتمسحتش');
+});

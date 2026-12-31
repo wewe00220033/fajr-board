@@ -417,7 +417,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
   const PRESENT_ALIASES = "'present', 'حاضر', '✓', '✔'";
-  const ABSENT_ALIASES = "'absent', 'غائب', '#', '✗', '✕'";
+  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', '#', '✗', '✕'";
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -442,7 +442,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', '#', '✗', '✕')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -791,7 +791,7 @@ export const safeName = (name) => {
   // قصّ 4096 قبل trim محا اسمًا يبدأ ببياض طويل رغم وجوده (مراجعة
   // 03:26): تخطي البياض البادئ أولًا ثم القص من أول حرف حقيقي.
   const rawName = String(name ?? '');
-  const leadSkip = rawName.search(/\S/);
+  const leadSkip = rawName.search(/[^\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/);
   const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/\s+/g, ' ').trim();
@@ -806,7 +806,7 @@ export const safeName = (name) => {
     .replace(/\+(?=\d)/g, '+\u200c')
     // هاشتاج/كاش تاج في الاسم صار رابطًا نشطًا في Telegram (مراجعة
     // 11:56): كسر #/$ قبل حرف كلمة ك باقي الأنماط الخاملة.
-    .replace(/([#$])(?=[A-Za-z_])/g, '$1\u200c');
+    .replace(/#(?=[\p{L}_])/gu, '#\u200c').replace(/\$(?=[A-Za-z_])/g, '$\u200c'); // هاشتاج عربي نشط في Telegram كاللاتيني (مراجعة 12:26)
   if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(inert)) return 'بدون اسم';
   // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
   // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
