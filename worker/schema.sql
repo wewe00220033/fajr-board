@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
 );
+-- استعلام الإعدادات المطوي (حالة/بياض) كان مسحًا كاملًا يكبر مع صفوف
+-- ugen:* المتراكمة (مراجعة 19:26 قياسًا): فهرس تعبيري بنفس صيغة
+-- الاستعلام في bot.js. قاعدة قائمة لا يصلها إلا بإعادة تطبيق المخطط.
+CREATE INDEX IF NOT EXISTS idx_settings_folded_key
+  ON settings (lower(trim(key, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))));
 
 -- سجل التذكيرات المرسلة، عشان التذكير الواحد (صباحي/مسائي) لا يتكرر في نفس اليوم.
 CREATE TABLE IF NOT EXISTS reminder_log (

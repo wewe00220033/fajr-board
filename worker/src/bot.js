@@ -31,6 +31,33 @@ export const TG_TIMEOUT_MS = 10000;
 // مجموعة بياض صريحة واحدة لكل trim في SQL.
 export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)'; // مجموعة String.trim كاملة: ناقصها كان يفرّق SQL عن JS في U+2003 وأخواتها (مراجعة 21:56)
 
+// صيغ القيم العامة المكافئة دلاليًا: سر يساوي أيًّا منها ليس سرًّا.
+// قائمتان منفصلتان في index/bot انحرفتا وعدّت صيغ (مضيف بحروف كبيرة/
+// نقطة أخيرة/مضيف+مسار/مخطط بديل/t.me) في مراجعة 19:26: مصدر واحد
+// مشترك لكل الأسطح (مصادقة ويب، توزيع مشرف، ويبهوك، readiness).
+export function publicSecretForms(env) {
+  const forms = new Set();
+  const add = (v) => { if (v) { forms.add(v); forms.add(v.toLowerCase()); } };
+  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
+    const v = String(env?.[k] ?? '').trim();
+    if (!v) continue;
+    add(v); add(v.replace(/\/+$/, '')); add(v + '/');
+    add(v.replace(/^@/, '')); add('@' + v.replace(/^@/, ''));
+    try {
+      const u = new URL(v);
+      add(u.origin); add(u.hostname); add(u.host); add(u.hostname + '.');
+      add(u.origin.replace(/^https:/, 'http:')); add(u.origin.replace(/^http:/, 'https:'));
+      const path = u.pathname.replace(/\/+$/, '');
+      if (path) { add(u.hostname + path); add(u.host + path); add(u.origin + path); add(u.origin + path + '/'); }
+    } catch { /* ليست رابطًا */ }
+    if (k === 'BOT_USERNAME') {
+      const name = v.replace(/^@/, '');
+      for (const h of ['t.me', 'telegram.me']) { add(`${h}/${name}`); add(`https://${h}/${name}`); add(`http://${h}/${name}`); }
+    }
+  }
+  return [...forms];
+}
+
 // ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
 
 /** أجزاء التاريخ/الساعة الحالية بتوقيت Africa/Cairo. */
@@ -237,7 +264,9 @@ export async function getSettings(env) {
   // مفتاح بمسافة أخيرة/حالة مختلفة ابتُلع قصد إخفائه (تدريب 18:56):
   // الترشيح نفسه متسامح والمفتاح يُطبَّع لقانوني قبل أي تشخيص.
   const results = assertD1Read(await env.DB.prepare(
-    "SELECT key, value FROM settings WHERE lower(trim(key)) IN ('title','showstreaks','showtable','showrecordcard','start_date')",
+    // trim(key) وحده يقصّ المسافة فقط فمفتاح بتاب/NBSP ابتُلع قصد
+    // إخفائه رغم SQL_WS الجاهزة (مراجعة 19:26): نفس مجموعة البياض.
+    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')`,
   ).all(), 'settings').map((r) => ({
     ...r,
     key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).trim().toLowerCase()] ?? r.key,
@@ -355,15 +384,19 @@ export async function getBoardData(env) {
   const conflictParticipantIds = new Set();
   // تشخيص معزول {id,reason} للمالك/المشرف فقط (مراجعة 17:56): العدد
   // وحده بلا id/سبب خلّى الإصلاح تخمينًا. لا يخرج للمشاهد (index.js).
-  const isolatedDiagnostics = []; const diagSeen = new Set();
+  const isolatedDiagnostics = []; const diagSeen = new Set(); let blobSeq = 0;
   const diagnose = (id, reason) => {
     // معرّف خام بسطر جديد/سر/BLOB خرج في تشخيص المالك (مراجعة 18:56):
     // رقمي آمن بس، وغيره وصف نوع ثابت بلا محتوى.
     const safeId = Number.isSafeInteger(id) ? id
       : (typeof id === 'string' && /^-?\d{1,15}$/.test(id.trim())) ? Number(id.trim())
       : (id && typeof id === 'object') ? 'blob-id' : 'non-numeric-id';
-    const k = `${String(safeId)}|${reason}`;
-    if (!diagSeen.has(k)) { diagSeen.add(k); isolatedDiagnostics.push({ id: safeId, reason }); }
+    // مفتاح الترشيح/إزالة التكرار هو الخام لا الآمن: '007' صار 7 فأسقطه
+    // مرشّح العدد، وx1/y2 انطويا في وسم واحد فقلّ التشخيص عن العدد
+    // المعلن (مراجعة 19:26). الخام داخلي ولا يخرج في الرد.
+    const rawKey = (typeof id === 'string' || typeof id === 'number') ? String(id) : `blob#${blobSeq++}`;
+    const k = `${rawKey}|${reason}`;
+    if (!diagSeen.has(k)) { diagSeen.add(k); isolatedDiagnostics.push({ id: safeId, reason, rawKey }); }
   };
   // دلالة BLOB واحدة (مراجعة 17:56): معطّل لا يُعزل ولو اسمه BLOB،
   // وBLOB جنب نصي نشط لنفس id يُطوى للصالح بلا عدّ معزول، وBLOB وحده
@@ -444,7 +477,7 @@ export async function getBoardData(env) {
   const conflictCells = new Set();
   // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
   // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
-  const orphanIds = new Set(); let orphanRecordCount = 0;
+  const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0;
   for (const row of recordsRes.results) {
     if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
       orphanRecordCount += 1;
@@ -465,6 +498,9 @@ export async function getBoardData(env) {
     // الأسطح بلا إشارة (تدريب 17:56 منفذ): يُسقط من الرد ويُعلن في
     // اللوج بدل تمريره فيختفي عند كل مستهلك صامتًا.
     if (!isValidDateString(row.date)) {
+      // تاريخ بساعة من استيراد جدول بيانات سقط في اللوج بس فالمالك
+      // شاف «؟» بلا سبب (تدريب 19:26): عدّاد يصل سطح المالك كاليتيم.
+      invalidRecordCount += 1;
       console.error('board record with invalid date dropped:', row.date, row.participant_id);
       continue;
     }
@@ -534,9 +570,12 @@ export async function getBoardData(env) {
     records,
     isolatedParticipantIds: [...conflictParticipantIds].filter((id) => isolatedIdSet.has(String(id))),
     isolatedCount: isolatedIdSet.size, // شاذ+متعارض لنفس الشخص عُدّ مرتين (مراجعة 17:26)
-    isolatedDiagnostics: isolatedDiagnostics.filter((d) => isolatedIdSet.has(String(d.id)) || d.id === 'non-numeric-id' || d.id === 'blob-id'),
+    isolatedDiagnostics: isolatedDiagnostics
+      .filter((d) => isolatedIdSet.has(d.rawKey) || d.id === 'non-numeric-id' || d.id === 'blob-id')
+      .map(({ id, reason }) => ({ id, reason })),
     orphanParticipantCount: orphanIds.size,
     orphanRecordCount,
+    invalidRecordCount,
     settings: publicSettings,
     startDate,
     startDateInvalid,
@@ -1166,15 +1205,9 @@ const adminDistributable = (env) => {
   const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
   if (!adminTok) return false;
   if (['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN'].some((k) => String(env[k] ?? '').trim() === adminTok)) return false;
-  // صيغة مكافئة لقيمة عامة وُزّعت كمشرف (مراجعة 18:56)
-  const forms = new Set();
-  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
-    const v = String(env[k] ?? '').trim(); if (!v) continue;
-    forms.add(v); forms.add(v.replace(/\/+$/, '')); forms.add(v + '/');
-    forms.add(v.replace(/^@/, '')); forms.add('@' + v.replace(/^@/, ''));
-    try { const u = new URL(v); forms.add(u.origin); forms.add(u.hostname); forms.add(u.host); } catch { /* ليست رابطًا */ }
-  }
-  return !forms.has(adminTok);
+  // صيغة مكافئة لقيمة عامة وُزّعت كمشرف (مراجعتا 18:56 و19:26):
+  // نفس مصدر صيغ مصادقة الويب فلا ينحرف سطح عن سطح.
+  return !publicSecretForms(env).some((f) => f.toLowerCase() === adminTok.toLowerCase());
 };
 
 function mainMenu(env, user) {
@@ -1275,7 +1308,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, settingsTypeInvalidKeys = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, settingsTypeInvalidKeys = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1325,6 +1358,9 @@ async function boardText(env, user) {
   if (isolatedDiagnostics.length && (isOwner(user) || canEdit(user))) {
     const reasonAr = { 'non-text-name': 'اسم غير نصي', 'invalid-active': 'active شاذ', 'invalid-id': 'معرّف فاسد', 'active-conflict': 'تعارض active', 'duplicate-conflict': 'صفوف متعارضة' };
     tail.push(`🔎 تشخيص المعزولين: ${isolatedDiagnostics.slice(0, 10).map((d) => `#${d.id} (${reasonAr[d.reason] ?? d.reason})`).join('، ')}${isolatedDiagnostics.length > 10 ? ` … و${isolatedDiagnostics.length - 10} تانيين` : ''}.`);
+  }
+  if (invalidRecordCount && (isOwner(user) || canEdit(user))) {
+    tail.push(`⚠️ ${invalidRecordCount} سجل بتاريخ غير صالح (زي تاريخ بساعة من استيراد) مش محسوب في اللوحة — صلّح صيغة التاريخ في القاعدة.`);
   }
   if (orphanRecordCount && (isOwner(user) || canEdit(user))) {
     tail.push(`⚠️ ${orphanRecordCount} سجل يتيم بلا صف مشارك (${orphanParticipantCount} معرّف شبح) — مش محسوب في اللوحة ومحتاج إصلاح يدوي.`);
@@ -1612,11 +1648,25 @@ const VISIBILITY_ITEMS = [
   ['showRecordCard', 'بطاقة التسجيل'],
 ];
 
-async function visibilityScreen(env) {
+async function visibilityScreen(env, initGen = true) {
   const settings = await getSettings(env);
   // أزرار vis كانت بلا جيل فزر قديم بعد دورة إخفاء/إظهار دهس القرار
   // الأحدث (مراجعة وتدريب 19:26 منفذان): جيل واحد لكل الشاشة.
-  const gen = await settingGen(env, 'visgen');
+  let gen = await settingGen(env, 'visgen');
+  if (gen === 0 && initGen) {
+    // صف visgen محذوف/مستعادة جزئية أعاد الجيل لصفر فزر أول شاشة قديم
+    // نفّذ قصدًا منسيًّا فوق قرار أحدث (تدريب 19:26 منفذ): الشاشة
+    // تهيّئ صفًّا بجيل زمني فلا تُصدر أزرار صفر أبدًا، وحذف الصف بعدها
+    // يجعل أي زر قديم (صفر أو زمني) يفشل CAS لا ينفّذ.
+    const rows0 = await settingGenRows(env, 'visgen').catch(() => null);
+    if (rows0 && rows0.length === 0) {
+      const seed = Math.floor(Date.now() / 1000);
+      const ins = await env.DB.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)')
+        .bind('visgen', String(seed)).run().catch(() => null);
+      if (ins && ins.success !== false && ins.meta?.changes === 1) gen = seed;
+      else gen = await settingGen(env, 'visgen');
+    }
+  }
   if (gen === null) {
     return {
       text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\n⚠️ جيل أزرار الإظهار فاسد في الإعدادات، فأزرار التغيير مقفولة لحد ما يتصلح يدويًا.',
@@ -2485,7 +2535,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           if (!VISIBILITY_ITEMS.some(([k]) => k === key)) {
             // زر قديم بمفتاح أعيدت تسميته كان يصمت تمامًا (مراجعة 08:56
             // بتنفيذ): شاشة حالية مع سبب صريح بدل لا شيء.
-            const screen0 = await visibilityScreen(env);
+            const screen0 = await visibilityScreen(env, false); // طلب مرفوض لا يكتب حتى تهيئة جيل
             await reply(env, ctx, `⚠️ الزر ده لإعداد قديم ما عادش موجود، فما اتغيّرش حاجة.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-setting' };
           }
@@ -2496,6 +2546,17 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const screen0 = await visibilityScreen(env);
             await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
             return { handled: true, reason: 'bad-setting' };
+          }
+          // زر صفر بلا صف visgen: إما قبل تهيئة الشاشة أو بعد حذف الصف
+          // فهو قصد قديم لا أول استعمال شرعي (تدريب 19:26): يُرفض
+          // كقديم وتُعرض شاشة مهيّأة بدل تنفيذه.
+          if (Number(args[2]) === 0) {
+            const existing = await settingGenRows(env, 'visgen').catch(() => null);
+            if (existing && existing.length === 0) {
+              const screen0 = await visibilityScreen(env);
+              await reply(env, ctx, `⚠️ الزر ده من شاشة قديمة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'stale-vis-button' };
+            }
           }
           const visClaim = await claimSettingGen(env, 'visgen', Number(args[2]));
           if (visClaim !== true) {
@@ -2511,10 +2572,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           )
             .bind(key, args[1])
             .run();
+          // صف variant ('showTable ' بقيمة معاكسة) بقي بعد كتابة القانوني
+          // فصار تعارضًا دائمًا يقفل الإظهار (مراجعة 19:26): الكتابة
+          // تنظّف صيغ مفتاحها في نفس العملية.
+          const visClean = visWrite && visWrite.success !== false
+            ? await env.DB.prepare(
+              `DELETE FROM settings WHERE key != ? AND lower(trim(key, ${SQL_WS})) = lower(?)`,
+            ).bind(key, key).run().catch(() => null)
+            : null;
           const screen = await visibilityScreen(env);
           // success:false كان يعيد عرض الشاشة القديمة بلا أي إشارة فشل
           // (مراجعة 08:56 بتنفيذ): الفشل يظهر بنفس وضوح النجاح.
-          await reply(env, ctx, !visWrite || visWrite.success === false || !(visWrite.meta?.changes >= 1)
+          await reply(env, ctx, !visWrite || visWrite.success === false || !(visWrite.meta?.changes >= 1) || !visClean || visClean.success === false
             ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
             : screen.text, screen.replyMarkup, fetchFn);
         } else {

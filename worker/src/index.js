@@ -22,6 +22,7 @@ import {
   getBoardData,
   allowedOrigin,
   handleUpdate,
+  publicSecretForms,
   INITIATIVE_START,
   isValidDateString,
   recordStatus,
@@ -37,21 +38,13 @@ import { runReminders } from './reminders.js';
 const envSecret = (v) => (typeof v === 'string' ? v.trim()
   : (typeof v === 'number' || typeof v === 'bigint') ? String(v) : v);
 
-// سر يساوي قيمة عامة منشورة لا سر أصلًا مهما طال (تدريب 16:26).
-// صيغة مكافئة لقيمة عامة (بلا شرطة أخيرة/@/المضيف وحده) عدّت مصادقة
-// (مراجعة 18:56): كل الصيغ العامة المطبّعة لا الحرفية بس.
-const publicForms = (env) => {
-  const forms = new Set();
-  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
-    const v = envSecret(env[k]);
-    if (typeof v !== 'string' || !v) continue;
-    forms.add(v); forms.add(v.replace(/\/+$/, '')); forms.add(v + '/');
-    forms.add(v.replace(/^@/, '')); forms.add('@' + v.replace(/^@/, ''));
-    try { const u = new URL(v); forms.add(u.origin); forms.add(u.hostname); forms.add(u.host); } catch { /* ليست رابطًا */ }
-  }
-  return [...forms];
-};
-const secretIsPublic = (env, secret) => !!secret && publicForms(env).some((f) => safeEqual(secret, f));
+// سر يساوي قيمة عامة منشورة لا سر أصلًا مهما طال (تدريب 16:26)،
+// وصيغه المكافئة دلاليًا (حروف كبيرة/نقطة أخيرة/مضيف+مسار/t.me)
+// عدّت مصادقة (مراجعتا 18:56 و19:26): مصدر صيغ واحد مشترك مع البوت.
+// مقارنة الصيغ العامة بلا حساسية حالة: سر بحروف كبيرة لمضيف عام عدّى
+// لأن القائمة خزّنت الصغيرة بس (مراجعة 19:26).
+const secretIsPublic = (env, secret) => !!secret
+  && publicSecretForms(env).some((f) => safeEqual(secret.toLowerCase(), f.toLowerCase()));
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   let diff = a.length ^ b.length;
@@ -223,7 +216,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount } = await getBoardData(env);
   const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -236,7 +229,7 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0 } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0 } : {}),
     serverDate: cairoNowParts().date,
   });
 }
@@ -407,7 +400,10 @@ async function handleWebhook(request, env) {
   // يُسمّى في اللوج والرد الخارجي موحّد ضد العرّافة.
   const secretParts = typeof secret === 'string' ? secret.split(',').map((s) => s.trim()) : [];
   const duplicated = secretParts.length > 1 && secretParts.every((s) => s === secretParts[0]);
-  const presented = duplicated ? secretParts[0] : secret;
+  // سر فيه فاصلة بمقاطع مكررة ('aa,aa') مات 403 بهيدره الصحيح الواحد
+  // لأن فك التكرار سبق المطابقة الحرفية (مراجعة 19:26): الحرفي أولًا.
+  const presented = secret && webhookSecret && safeEqual(secret, webhookSecret)
+    ? secret : duplicated ? secretParts[0] : secret;
   if (duplicated && !safeEqual(presented, webhookSecret)) console.error('webhook secret header duplicated');
   if (!webhookSecret || secretShared || !safeEqual(presented, webhookSecret)) {
     return new Response('forbidden', { status: 403 });
@@ -471,12 +467,23 @@ export default {
       // ومسار معروف بطريقة غلط لا يفرّق عن مسار غائب (تدريب 04:00
       // منفذ): HEAD يعكس حالة GET بلا جسم، والباقي 405 بـAllow.
       if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/') {
-        // ok ثابت أخضر واللوحة 500 أخفى العطل عن المراقب (تدريب 18:56):
-        // readiness تفحص الأسرار وقراءة DB رخيصة، والفشل 503 معلن.
-        let ready = Boolean(env.DB && envSecret(env.VIEW_TOKEN) && envSecret(env.ADMIN_TOKEN) && envSecret(env.BOT_TOKEN) && envSecret(env.WEBHOOK_SECRET));
+        // ok ثابت أخضر واللوحة 500 أخفى العطل عن المراقب (تدريب 18:56)،
+        // وreadiness الأولى بقيت خضراء فوق أسرار متساوية وجداول غائبة
+        // وتوكن بوت مشوّه (مراجعة 19:26 منفذة): فحص الأسرار تمييزًا
+        // وصيغة وعمومية، ووجود الجداول الأساسية، لا SELECT 1 وحده.
+        const secrets = ['VIEW_TOKEN', 'ADMIN_TOKEN', 'BOT_TOKEN', 'WEBHOOK_SECRET'].map((k) => envSecret(env[k]));
+        let ready = Boolean(env.DB && secrets.every((s) => typeof s === 'string' && s)
+          && new Set(secrets).size === secrets.length
+          && /^\d+:[A-Za-z0-9_-]+$/.test(secrets[2])
+          && !secrets.some((s) => secretIsPublic(env, s)));
         if (ready) {
-          try { const r = await env.DB.prepare('SELECT 1 AS ok').all(); ready = r?.success !== false && Array.isArray(r?.results); }
-          catch { ready = false; }
+          try {
+            const r = await env.DB.prepare(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('participants','records','telegram_users','settings','reminder_log')",
+            ).all();
+            ready = r?.success !== false && Array.isArray(r?.results)
+              && new Set(r.results.map((x) => x.name)).size === 5;
+          } catch { ready = false; }
         }
         const res = json(request, env, ready ? { ok: true, service: 'fajr-board' } : { ok: false, service: 'fajr-board', error: 'not-ready' }, ready ? 200 : 503);
         return request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;

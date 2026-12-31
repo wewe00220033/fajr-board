@@ -754,7 +754,7 @@ test('حارس الخطة: تبديل إظهار المالك يكتب عكس ا
       headers: { 'content-type': 'application/json' },
     });
   for (const [stored, expected] of [['1', '0'], ['0', '1']]) {
-    const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: stored }] });
+    const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: stored }, { key: 'visgen', value: '0' }] }); // زر صفر شرعي فقط بصف جيل موجود (19:26)
     await handleUpdate(
       { callback_query: { id: 'cb-vis', from: { id: 999 }, data: `vis:showStreaks:${expected}:0`,
         message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
@@ -1385,10 +1385,15 @@ test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis م�
   const edit = sent.find((m) => m.method === 'editMessageText');
   const pairs = edit.body.reply_markup.inline_keyboard.flat()
     .map((b) => [b.text.split(':')[0], b.callback_data]);
-  assert.deepEqual(pairs.slice(0, 3),
-    [['السلاسل', 'vis:showStreaks:0:0'], ['الجدول', 'vis:showTable:0:0'],
-      ['بطاقة التسجيل', 'vis:showRecordCard:0:0']],
+  // جيل الشاشة الأولى زمني مهيّأ لا صفر (تدريب 19:26): التسمية مربوطة
+  // بمفتاحها والجيل واحد موجب في الأزرار الثلاثة.
+  const gens = pairs.slice(0, 3).map(([, data]) => data.split(':')[3]);
+  assert.deepEqual(pairs.slice(0, 3).map(([label, data]) => [label, data.split(':').slice(0, 3).join(':')]),
+    [['السلاسل', 'vis:showStreaks:0'], ['الجدول', 'vis:showTable:0'],
+      ['بطاقة التسجيل', 'vis:showRecordCard:0']],
     'تسمية زر إظهار/إخفاء مش مربوطة بمفتاحها');
+  assert.ok(gens.every((g) => /^\d+$/.test(g) && Number(g) > 0) && new Set(gens).size === 1,
+    'جيل شاشة الإظهار صفر أو مختلف بين الأزرار');
 });
 
 test('حارس الخطة: توكن مزاح +128 لكل حرف مرفوض وتساوي توكني المشاهدة والمشرف يقفل التسجيل', async () => {
@@ -1798,7 +1803,7 @@ test('حارس الخطة: تعديل رسالة يرد صراحة وتكرار 
   // تدريب 23:56 منفذ: edited_message اتبتلع بصمت، ونفس تحديث vis اتسلم
   // مرتين فقلب مرتين وألغى ضغطة المالك. مراجعة 23:56: from.is_bot.
   const { handleUpdate } = await import('../src/bot.js');
-  const fake = fakeDb();
+  const fake = fakeDb({ settingsRows: [{ key: 'visgen', value: '0' }] });
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
@@ -2676,7 +2681,7 @@ test('حارس الخطة: أمر caption وزر vis قديم وفشل كتاب�
     return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
-  const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: '1' }] });
+  const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: '1' }, { key: 'visgen', value: '0' }] });
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const cap = await handleUpdate({ message: { from: { id: 999 },
     chat: { id: 999, type: 'private' }, caption: '/adduser 123456789 أحمد admin',
@@ -3934,7 +3939,7 @@ test('حارس الخطة: جيل vis وأزرار المستخدم يُحجز �
   // كاملة، وضغطتا إدارة متزامنتان بنفس الجيل نفّذتا معًا، وbump لجيل
   // فاسد صفّره إلى 1 فأحيا أقدم زر.
   const { handleUpdate } = await import('../src/bot.js');
-  const settings = new Map([['showTable', '1'], ['ugen:55555', 'corrupt']]);
+  const settings = new Map([['showTable', '1'], ['visgen', '0'], ['ugen:55555', 'corrupt']]);
   const user = { telegram_id: 55555, display_name: 'أحمد', role: 'viewer', can_view: 1, can_edit: 0, active: 1 };
   const DB = { prepare: (sql) => { let args = []; return {
     bind(...a) { args = a; return this; },
@@ -4832,7 +4837,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
 });
 
 test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
-  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: [{ ok: 1 }] }) }) } });
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log'].map((name) => ({ name })) }) }) } });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
@@ -6148,9 +6153,9 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
 test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق وإعدادات مطبّعة', async () => {
   const dead = await worker.fetch(new Request('https://x.test/'), {});
   assert.equal(dead.status, 503, 'صحة خضراء كاذبة بلا env/DB');
-  const db = { prepare: () => ({ all: async () => ({ success: true, results: [{ ok: 1 }] }), first: async () => null, run: async () => ({ success: true }) }) };
+  const db = { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
   const alive = await worker.fetch(new Request('https://x.test/'),
-    { DB: db, VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: 'b-1856', WEBHOOK_SECRET: 'w-1856' });
+    { DB: db, VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: '424242424:b1856', WEBHOOK_SECRET: 'w-1856' });
   assert.equal(alive.status, 200, 'readiness سليمة مرفوضة');
   // صيغة مكافئة لقيمة عامة لا تفتح التسجيل
   const pub = await worker.fetch(new Request('https://x.test/api/record', {
@@ -6182,4 +6187,95 @@ test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق �
     body: JSON.stringify({ update_id: 185601 }),
   }), { DB: hookDb, WEBHOOK_SECRET: 'hook-1856', OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x' });
   assert.equal(hook.status, 200, 'هيدر سر مكرر متطابق قتل الويبهوك');
+});
+
+test('حارس الخطة 19:26: readiness عميقة وصيغ عامة مكافئة وويبهوك بفاصلة وتشخيص خام', async () => {
+  const tables = ['participants', 'records', 'telegram_users', 'settings', 'reminder_log'];
+  const dbOf = (names) => ({ prepare: () => ({ bind() { return this; },
+    all: async () => ({ success: true, results: names.map((name) => ({ name })) }),
+    first: async () => null, run: async () => ({ success: true, meta: { changes: 1 } }) }) });
+  const good = { DB: dbOf(tables), VIEW_TOKEN: 'v-1926', ADMIN_TOKEN: 'a-1926', BOT_TOKEN: '424242424:b1926', WEBHOOK_SECRET: 'w-1926' };
+  assert.equal((await worker.fetch(new Request('https://x.test/'), good)).status, 200, 'readiness سليمة مرفوضة');
+  // أسرار متساوية / جداول غائبة / توكن بوت مشوّه: كانت 200 (مراجعة 19:26)
+  assert.equal((await worker.fetch(new Request('https://x.test/'),
+    { ...good, VIEW_TOKEN: 'same', ADMIN_TOKEN: 'same', BOT_TOKEN: 'same', WEBHOOK_SECRET: 'same' })).status, 503,
+    'readiness خضراء فوق أسرار متساوية');
+  assert.equal((await worker.fetch(new Request('https://x.test/'),
+    { ...good, DB: dbOf([]) })).status, 503, 'readiness خضراء بلا جداول');
+  assert.equal((await worker.fetch(new Request('https://x.test/'),
+    { ...good, BOT_TOKEN: 'not-a-token' })).status, 503, 'readiness خضراء بتوكن بوت مشوّه');
+  // صيغ عامة مكافئة لا تفتح التسجيل (مراجعة 19:26: الستة عدّت 404)
+  for (const admin of ['EXAMPLE.GITHUB.IO', 'example.github.io.', 'example.github.io/fajr-board',
+    'http://example.github.io', 't.me/fajr_board_bot', 'https://t.me/fajr_board_bot']) {
+    const r = await worker.fetch(new Request('https://x.test/api/record', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${admin}` },
+      body: JSON.stringify({ date: '2026-12-31', participantId: 1, status: 'present' }),
+    }), { DB: dbOf(tables), ADMIN_TOKEN: admin, BOARD_URL: 'https://example.github.io/fajr-board/',
+      BOT_USERNAME: 'fajr_board_bot', VIEW_TOKEN: 'v-1926' });
+    assert.equal(r.status, 401, `سر عام مكافئ عدّى المصادقة: ${admin}`);
+  }
+  // سر ويبهوك بفاصلة مكررة المقاطع بهيدره الصحيح الواحد لا يموت 403
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'aa,aa' },
+    body: JSON.stringify({ update_id: 192601 }),
+  }), { DB: dbOf(tables), WEBHOOK_SECRET: 'aa,aa', OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x' });
+  assert.equal(hook.status, 200, 'سر ويبهوك بفاصلة مات بهيدره الصحيح');
+  // تشخيص معزول: '007' لا يسقط وx1/y2 لا ينطويان (مراجعة 19:26)
+  const fake = { prepare: (sql) => ({ bind() { return this; }, async all() {
+    if (sql.includes('FROM settings')) return { success: true, results: [] };
+    if (sql.includes('FROM participants')) return { success: true, results: [
+      { id: '007', name: 'أ', base_streak: 0, sort: 1, active: 1 },
+      { id: 'x1', name: 'ب', base_streak: 0, sort: 2, active: 1 },
+      { id: 'y2', name: 'ج', base_streak: 0, sort: 3, active: 1 }] };
+    if (sql.includes('FROM records')) return { success: true, results: [
+      { date: '2026-12-30T00:00:00', participant_id: 1, raw_participant_id: 1, status: 'present' }] };
+    return { success: true, results: [] };
+  }, async first() { return null; }, async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const board = await getBoardData({ DB: fake });
+  assert.equal(board.isolatedCount, 3);
+  assert.equal(board.isolatedDiagnostics.length, 3, 'تشخيص المعزولين أقل من العدد المعلن');
+  assert.ok(board.isolatedDiagnostics.some((d) => d.id === 7), "تشخيص '007' سقط من المرشّح");
+  // تاريخ بساعة من استيراد: عدّاد مالك لا لوج فقط (تدريب 19:26)
+  assert.equal(board.invalidRecordCount, 1, 'سجل بتاريخ غير صالح بلا عدّاد مالك');
+});
+
+test('حارس الخطة 19:26: إعدادات ببياض غير مسافة وvariant لا يقفل الإظهار وجيل محذوف لا يُحيي زرًا', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  // فهرس تعبيري: استعلام الإعدادات المطوي SEARCH لا SCAN (مراجعة 19:26)
+  const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT key, value FROM settings
+    WHERE lower(trim(key, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)))
+    IN ('title','showstreaks','showtable','showrecordcard','start_date')`).all()
+    .map((r) => r.detail).join(' ');
+  assert.match(plan, /SEARCH.*idx_settings_folded_key/, `استعلام إعدادات بلا فهرس: ${plan}`);
+  db.prepare("INSERT INTO settings (key, value) VALUES ('\tshowStreaks', '0'), ('showTable ', '0'), ('visgen', '5')").run();
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const settings = await getSettings({ DB });
+  assert.equal(settings.showStreaks, false, 'مفتاح إعدادات بتاب ابتُلع');
+  assert.equal(settings.showTable, false, 'مفتاح إعدادات بمسافة أخيرة ابتُلع');
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const press = (data, id) => handleUpdate({ update_id: id, callback_query: { id: 'cb' + id, from: { id: 999 }, data,
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  // إظهار الجدول فوق variant=0: لا تعارض دائم بعد الكتابة
+  assert.equal((await press('vis:showTable:1:5', 192611)).handled, true);
+  const after = await getSettings({ DB });
+  assert.equal(after.showTable, true, 'variant قديم قفل الإظهار بعد كتابة المالك');
+  assert.ok(!after.settingsConflictKeys.includes('showTable'), 'تعارض variant باقٍ بعد التنظيف');
+  // حذف صف visgen لا يُحيي زر أول شاشة (جيل صفر) — تدريب 19:26
+  db.prepare("DELETE FROM settings WHERE key = 'visgen'").run();
+  const revived = await press('vis:showTable:0:0', 192612);
+  assert.equal(revived.reason, 'stale-vis-button', 'زر صفر بعد حذف الجيل نفّذ قصدًا قديمًا');
+  assert.equal((await getSettings({ DB })).showTable, true, 'زر محيي غيّر الإظهار');
+  db.close();
 });

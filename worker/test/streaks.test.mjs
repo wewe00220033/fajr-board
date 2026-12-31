@@ -223,3 +223,12 @@ test('حارس الخطة: حالة مؤنثة/مصدر لا تسقط ناقصً
   assert.equal(normalizeStatus('غياب'), STATUS.ABSENT);
   assert.equal(computeStreak(15, ['present', 'غائبة', 'present']).streak, 1, 'غياب مؤنث ضخّم السلسلة');
 });
+
+test('حارس الخطة 19:26: سنة كبيسة وحد سنة في السلسلة (تدريب منفذ)', () => {
+  // تدريب 19:26: 29 فبراير وقلب السنة حدّان لم يُختبرا صراحة؛ صمدا.
+  const rec = { '2028-02-28': { 1: 'present' }, '2028-02-29': { 1: 'present' },
+    '2028-03-01': { 1: 'present' }, '2028-12-31': { 1: 'present' }, '2029-01-01': { 1: 'present' } };
+  const out = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 10 }], rec, Object.keys(rec));
+  assert.equal(out['1'].streak, 15, 'كبيسة/حد سنة كسرا حساب السلسلة');
+  assert.equal(out['1'].provisional, false);
+});

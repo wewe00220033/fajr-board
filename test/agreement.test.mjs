@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 437, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 440, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -599,7 +599,7 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 739, `قواعد مرآة الحارس نقصت: ${rules.length} < 739`);
+  assert.ok(rules.length >= 745, `قواعد مرآة الحارس نقصت: ${rules.length} < 745`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1347,10 +1347,10 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 1057,
-    'worker/test/handlers.test.mjs': 922,
+    'test/agreement.test.mjs': 1059,
+    'worker/test/handlers.test.mjs': 941,
     'worker/test/reminders.test.mjs': 164,
-    'worker/test/streaks.test.mjs': 71,
+    'worker/test/streaks.test.mjs': 73,
   };
   for (const [file, floor] of Object.entries(floors)) {
     const count = (read(file).match(/assert[.]/g) ?? []).length;
@@ -2666,7 +2666,7 @@ test('حارس الخطة: جرد مغلق لعبارات schema وحد قصّ �
   const objects = [...schema.matchAll(/CREATE\s+(TABLE|INDEX|TRIGGER|VIEW)\s+IF NOT EXISTS\s+(\w+)/gi)]
     .map((m) => `${m[1].toUpperCase()}:${m[2]}`).sort();
   assert.deepEqual(objects, [
-    'INDEX:idx_records_date', 'TABLE:participants', 'TABLE:processed_updates',
+    'INDEX:idx_records_date', 'INDEX:idx_settings_folded_key', 'TABLE:participants', 'TABLE:processed_updates',
     'TABLE:records', 'TABLE:reminder_log', 'TABLE:settings', 'TABLE:telegram_users',
   ], 'كائن schema غير مجرود دخل صامتًا');
   const seeds = [...schema.matchAll(/INSERT(?: OR IGNORE)? INTO\s+(\w+)/gi)].map((m) => m[1]).sort();
@@ -4073,8 +4073,17 @@ test('حارس الخطة 18:56: هوية كاش التفعيل وشرطة apiBa
   // قلب مهمة مفتوحة لمقفول بلا إصلاح عدّى أخضر (طفرة 18:56 تسربت):
   // الإغلاق بدليل مسجل وحد مفتوح متقاطع في CI.
   for (const t of tasks.tasks.filter((x) => x.state === 'مقفول')) {
-    assert.ok(String(t.evidence ?? t.closedIn ?? '').trim(), `مهمة ${t.id} مقفولة بلا دليل`);
+    // دليل 'x' أو {} أو 0 عدّى String() (مراجعة 19:26): مرجع قابل
+    // للفحص فقط — hash أو اسم اختبار موجود فعلًا في المصادر.
+    const ev = t.evidence ?? t.closedIn;
+    assert.ok(typeof ev === 'string' && (/^[0-9a-f]{7,40}$/.test(ev.trim())
+      || allTestSources.includes(`test('${ev.trim()}'`)),
+      `مهمة ${t.id} مقفولة بدليل غير قابل للفحص: ${JSON.stringify(ev)}`);
   }
+  for (const t of tasks.tasks.filter((x) => x.state === 'متأجل')) {
+    assert.ok(typeof t.why === 'string' && t.why.trim(), `مهمة ${t.id} متأجلة بلا سبب`);
+  }
+  assert.match(read('سجل-الشغل/مفتوح.md'), /أرشيف حتى فحص/, 'مفتوح.md قديم بلا وسم أرشيف');
   const openFloor = Number(pagesWorkflow.match(/FAJR_MIN_OPEN_TASKS: "(\d+)"/)?.[1]);
   assert.equal(openFloor, 715, 'حد المفتوح في pages.yml اختلف');
   assert.ok(tasks.tasks.filter((x) => x.state === 'مفتوح').length >= openFloor, 'المفتوح نقص عن الحد المتقاطع');
