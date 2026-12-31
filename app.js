@@ -1,4 +1,4 @@
-/* fajr-ui v85
+/* fajr-ui v86
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -822,18 +822,21 @@ function renderRecord() {
       const actions = el('span', 'record-actions');
       const presentBtn = el('button', 'btn btn-present', 'حاضر ✓');
       presentBtn.type = 'button';
+      presentBtn.dataset.focusKey = 'present:' + p.id;
       presentBtn.setAttribute('aria-pressed', String(status === 'present'));
       presentBtn.disabled = future || state.busy;
       presentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'present' }]));
 
       const absentBtn = el('button', 'btn btn-absent', 'غائب #');
       absentBtn.type = 'button';
+      absentBtn.dataset.focusKey = 'absent:' + p.id;
       absentBtn.setAttribute('aria-pressed', String(status === 'absent'));
       absentBtn.disabled = future || state.busy;
       absentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'absent' }]));
 
       const clearBtn = el('button', 'btn btn-clear', 'مسح');
       clearBtn.type = 'button';
+      clearBtn.dataset.focusKey = 'clear:' + p.id;
       clearBtn.disabled = future || state.busy || !status;
       clearBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: null }]));
 
@@ -943,6 +946,7 @@ function renderTable() {
     th.scope = 'row';
     const dateBtn = el('button', 'date-cell-btn');
     dateBtn.type = 'button';
+    dateBtn.dataset.focusKey = 'date:' + date;
     dateBtn.append(formatDate(date, 'short'));
     dateBtn.appendChild(el('span', 'date-sub', date));
     dateBtn.setAttribute('aria-label', 'اختيار ' + formatDate(date));
@@ -1007,10 +1011,17 @@ function streakAt(date, p) {
 }
 
 function renderAll() {
+  // إعادة الرسم الدورية كانت تسرق تركيز الكيبورد كل دقيقة حتى بلا تغيير
+  // بيانات (تدريب 08:56 منفذ): حفظ مفتاح العنصر المركّز واستعادته.
+  const focusKey = document.activeElement?.dataset?.focusKey;
   renderHeader();
   renderStreaks();
   renderRecord();
   renderTable();
+  if (focusKey) {
+    const next = document.querySelector('[data-focus-key="' + focusKey + '"]');
+    if (next && !next.disabled) next.focus({ preventScroll: true });
+  }
 }
 
 /* ================= التسجيل ================= */
@@ -1066,7 +1077,7 @@ async function recordMany(entries) {
   // تسجيل تجريبي قبل مرساة البذرة كان يُحفظ ويُعلن نجاحه وهو خارج
   // الجدول والسلسلة للأبد (تدريب+مراجعة 08:56 منفذان): رفض صريح قبل
   // أي تطبيق متفائل، فلا نجاح معلن لبيانات مخفية.
-  if (state.mode === 'demo' && state.demoSeedDay && entries.some((e) => e.date < state.demoSeedDay)) {
+  if (state.mode === 'demo' && state.demoSeedDay && entries.some((e) => e.date < state.demoSeedDay && e.status !== null)) { // مسح تصحيحي قبل البذرة يعدّي كالـAPI (مراجعة 08:56)
     showMessage('اليوم ده قبل بداية الوضع التجريبي (' + state.demoSeedDay + ')، مفيش تسجيل قبله.', 'error');
     return;
   }
@@ -1132,7 +1143,28 @@ async function recordMany(entries) {
       throw conflictErr;
     }
     const savedDates = [...new Set(entries.map((e) => e.date))].join('، ');
-    showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
+    // «الكل حاضر» بلقطة قديمة أعلن نجاحًا ويوم الخادم ناقص لأن مسح سطح
+    // آخر لم يكن في entries أصلًا (تدريب 08:56 منفذ): ادعاء تجميعي
+    // يُتحقق منه بإعادة قراءة وتسمية الباقي، كإصلاح البوت الشقيق.
+    if (entries.length > 1 && entries.every((e) => e.status === 'present' && e.date === entries[0].date)) {
+      try {
+        const fresh = await fetchBoardData();
+        if (applyBoard(fresh.board, true)) {
+          const remaining = state.participants.filter((p) => statusOn(entries[0].date, p.id) !== 'present');
+          if (remaining.length) {
+            showMessage('اتحفظ اللي سجلته، بس اليوم لسه ناقص على الخادم: ' + remaining.map((p) => p.name).join('، ') + ' — كمّلهم.', 'error');
+          } else {
+            showMessage('اتسجل الكل حاضر واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
+          }
+        } else {
+          showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ') — ما قدرناش نتحقق إن اليوم اكتمل، حدّث الصفحة.', 'ok');
+        }
+      } catch (e) {
+        showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ') — ما قدرناش نتحقق إن اليوم اكتمل، حدّث الصفحة.', 'ok');
+      }
+    } else {
+      showMessage('اتسجل واتحفظ على الخادم ✓ (' + savedDates + ')', 'ok');
+    }
   } catch (err) {
     let genericError = null;
     if (err.status === 401) {

@@ -5361,3 +5361,28 @@ test('حارس الخطة: الكل حاضر يعدّ هويات لا صفوف �
   assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, longName), '«محجوب»', 'سر بعد بياض بادئ طويل فلت');
   assert.ok(scrubSecrets({ ADMIN_TOKEN: secret }, 'a'.repeat(1000000)).length <= 8192, 'حجب الاسم الطويل بلا سقف قبل التحويل');
 });
+
+test('حارس الخطة: حجب تركيب ترميز وفواصل ومعزول الكل حاضر يُسمّى (08:56)', async () => {
+  const secret = 'AbC123xYz9';
+  const pctDotted = [...secret].map((c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('.');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, pctDotted), '«محجوب»', 'تركيب percent وفواصل فلت من الحجب');
+  const entityDashed = [...secret].map((c) => '&#' + c.charCodeAt(0) + ';').join('-');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, entityDashed), '«محجوب»', 'تركيب كيانات وفواصل فلت من الحجب');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'سليم'), 'سليم', 'اسم سليم اتحجب');
+  const participants = [
+    { id: 1, name: 'سليم', base_streak: 1, sort: 1 },
+    { id: 2, name: 'أحمد', base_streak: 1, sort: 2 },
+    { id: 2, name: 'غيره', base_streak: 9, sort: 9 },
+  ];
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('WHERE id = ?')) return { results: participants.filter((p) => p.id === this.args[0]) };
+      return { results: participants };
+    },
+    async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const res = await recordAllPresent({ DB }, '2026-12-28', 'test');
+  assert.deepEqual(res.isolated, [2], 'معزول تعارض الهوية اختفى من نتيجة الكل حاضر');
+  assert.equal(res.recorded, 1, 'الكل حاضر سجّل معزولًا');
+});

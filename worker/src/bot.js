@@ -156,6 +156,9 @@ export const scrubSecrets = (env, text) => {
     const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
     const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
     const punctSquash = (s) => squash(s).replace(/[.\-_/\\|:;,]/g, '');
+    // تركيب ترميز+فواصل (%41.%62...) فلت لأن تجريد الفواصل على الخام بس
+    // لا على الصيغ المفكوكة (مراجعة 08:56): التجريد على كل صيغة.
+    const punctForms = forms.map(punctSquash);
     const reversed = derived ? [...v].reverse().join('') : '';
     const hexReversed = derived ? [...bytes].reverse().map((b) => b.toString(16).padStart(2, '0')).join('') : '';
     const hexOfReversed = derived && reversed ? [...new TextEncoder().encode(reversed)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
@@ -168,15 +171,15 @@ export const scrubSecrets = (env, text) => {
           || (hexReversed.length >= 8 && f.toLowerCase().includes(hexReversed))
           || (hexOfReversed.length >= 8 && f.toLowerCase().includes(hexOfReversed))
           || (b64OfReversed.length >= 8 && f.includes(b64OfReversed)))
-        || punctSquash(out).includes(punctSquash(v))
+        || punctForms.some((f) => f.includes(punctSquash(v)))
         // base64 مفصول بشرطات ومعكوس مرّا لأن تجريد الفواصل لم يطبق
         // عليهما (مراجعة 07:56): نفس التجريد على كل صيغة مشتقة.
-        || b64Forms.some((b) => b.length >= 8 && punctSquash(out).includes(punctSquash(b)))
-        || b64Reversed.some((b) => b.length >= 8 && punctSquash(out).includes(punctSquash(b)))
+        || b64Forms.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
+        || b64Reversed.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
         // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
         // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
-        || (hex.length >= 8 && punctSquash(out).toLowerCase().includes(hex))
-        || (reversed && punctSquash(out).includes(punctSquash(reversed)))))) {
+        || (hex.length >= 8 && punctForms.some((f) => f.toLowerCase().includes(hex)))
+        || (reversed && punctForms.some((f) => f.includes(punctSquash(reversed))))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
@@ -478,6 +481,9 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all(), 'participants');
   const validResults = dedupeParticipants(results);
+  // معزول متعارض الهوية كان يختفي من النتيجة فيُعلن «الكل حاضر» ويومه
+  // ناقص (مراجعة 08:56): يُعدّ ويُسمّى في الرد لا نجاح كامل.
+  const isolated = [...new Set(results.map((p) => p.id))].filter((id) => !validResults.some((p) => p.id === id));
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
@@ -521,7 +527,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
       .bind(date, x.id).first().catch(() => null);
     if (normalizeStatus(st?.status) !== 'present') late.push(x);
   }
-  return { recorded, skipped, failed, total: validResults.length, late };
+  return { recorded, skipped, failed, total: validResults.length, late, isolated };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -1934,7 +1940,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
               WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
-          const absentRows = [...new Map(absentRowsRaw.map((r) => [r.id, r])).values()]; // JOIN يضاعف الصف لكل نسخة مشارك (مراجعة 08:26)
+          const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
           // عن الغائبين الحاليين يعيد التأكيد بالأسماء الجديدة.
@@ -1964,7 +1970,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'confirm-all' };
           }
         }
-        const { recorded: count, skipped, failed, late = [] } = await recordAllPresent(
+        const { recorded: count, skipped, failed, late = [], isolated = [] } = await recordAllPresent(
           // لقطة غير مطابقة وغائبين صفر لحظة الفحص: تمرير معرّفاتها قلب
           // غائبًا ظهر أثناء الحلقة لم يُسمَّ في تأكيد (مراجعة 01:56 منفذة)
           env, date, `telegram:${fromId}`, snapshotMatches ? (snapshot ?? confirmedIds) : []);
@@ -1988,6 +1994,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           ...(notFound ? [`${notFound} مش موجود/معطّل`] : []),
           ...(skipped.length ? [`فضل غائب بلا تأكيد (${skipped.length})`] : []),
           ...(late.length ? [`اتضاف ${late.length} ولسه ناقص`] : []),
+          ...(isolated.length ? [`${isolated.length} معزول هوية`] : []),
         ];
         const allAnswered = await answerCallback(allParts.length
           ? `${failed.length ? '⚠️' : '✅'} اتسجل حاضر (${count}) — ${allParts.join('، و')}.`
