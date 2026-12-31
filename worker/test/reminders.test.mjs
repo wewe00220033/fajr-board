@@ -201,7 +201,7 @@ test('حارس الخطة: فشل التذكير للجميع يفك الحجز 
   ]);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   // رفض صريح 400 فشل مؤكد يفك الحجز؛ رمي الشبكة غامض (23:56)
-  const failingFetch = async () => new Response(
+  const failingFetch = async (url, init) => new Response(
     JSON.stringify({ ok: false, error_code: 400, description: 'bad request' }),
     { status: 400, headers: { 'content-type': 'application/json' } });
   // 09:00 UTC شتاءً = 11:00 القاهرة: آخر ساعة في النافذة الصباحية
@@ -234,7 +234,7 @@ test('حارس الخطة: ساعات التذكير تغطي النافذتين
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -280,7 +280,7 @@ test('حارس الخطة: فشل تذكير جزئي يبقي الحجز فلا
   const partialFetch = async (url, init) => {
     const body = JSON.parse(init.body);
     if (body.chat_id === 111) throw new Error('blocked');
-    return new Response(JSON.stringify({ ok: true, result: {} }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -302,7 +302,7 @@ test('حارس الخطة: نص كل زر تذكير مقترن بفعله مش 
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -326,7 +326,7 @@ test('حارس الخطة: زر فتح اللوحة في التذكير يظهر
     const sent = [];
     const fetchFn = async (url, init) => {
       sent.push(JSON.parse(init.body));
-      return new Response(JSON.stringify({ ok: true, result: {} }), {
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
         headers: { 'content-type': 'application/json' },
       });
     };
@@ -357,9 +357,9 @@ test('حارس الخطة: حجز تذكير خسره سباق تشغيلتين 
     return stmt;
   };
   let sends = 0;
-  const fetchFn = async () => {
+  const fetchFn = async (url, init) => {
     sends += 1;
-    return new Response(JSON.stringify({ ok: true, result: {} }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -390,7 +390,7 @@ test('حارس الخطة: نص التذكير المرسل يسمي اللي ل
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -424,9 +424,9 @@ test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء ال
     return stmt;
   };
   let sends = 0;
-  const fetchFn = async () => {
+  const fetchFn = async (url, init) => {
     sends += 1;
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const first = await runReminders(env, new Date('2027-10-28T20:00:00Z'), fetchFn);
@@ -521,7 +521,7 @@ test('حارس الخطة: اكتمال اليوم موصول في runReminders 
       };
     },
   });
-  const noFetch = async () => { throw new Error('ما يبعتش'); };
+  const noFetch = async (url, init) => { throw new Error('ما يبعتش'); };
   const complete = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: mkDb({
       participants: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }],
@@ -579,7 +579,7 @@ test('حارس الخطة: اكتمال أثناء التشغيلة يوقف ا�
     }) };
     return { DB, writes };
   };
-  const noFetch = async () => { throw new Error('fetch must not be called'); };
+  const noFetch = async (url, init) => { throw new Error('fetch must not be called'); };
   const a = mk({ completeAfterClaim: true, releaseThrows: false });
   const done = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: a.DB },
@@ -624,7 +624,7 @@ test('حارس الخطة: نص التذكير من القراءة الطازج�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const res = await runReminders(
@@ -658,7 +658,7 @@ test('حارس الخطة: صفر مشاركين في القراءة الطاز�
   const res = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'),
-    async () => { throw new Error('fetch must not be called'); });
+    async (url, init) => { throw new Error('fetch must not be called'); });
   assert.equal(res.reason, 'no-participants');
   assert.ok(writes.some((s) => s.startsWith('DELETE FROM reminder_log')), 'حجز خانة بلا مشاركين ما اتفكش');
 });
@@ -680,7 +680,7 @@ test('حارس الخطة: عطل D1 في القراءة الطازجة بعد �
       run: (...a) => stmt.run(...a) };
   } };
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: flakyDb };
-  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   await assert.rejects(
     runReminders(env, new Date('2026-12-29T09:00:00Z'), fetchFn), /D1 transient/);
@@ -725,7 +725,7 @@ test('حارس الخطة: 429 يوقف حلقة التذكير ونص النا�
   const { DB } = reminderDb(users);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   let attempts = 0;
-  const floodFetch = async () => {
+  const floodFetch = async (url, init) => {
     attempts += 1;
     return new Response(JSON.stringify({ ok: false, error_code: 429,
       description: 'Too Many Requests', parameters: { retry_after: 30 } }),
@@ -750,7 +750,7 @@ test('حارس الخطة: نص تذكير بناقصين كتير تحت حد T
     async run() { return { success: true, meta: { changes: 1 } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.sent, true);
@@ -778,7 +778,7 @@ test('حارس الخطة: اكتمال أثناء جلب المستلمين ي�
     async run() { return { success: true, meta: { changes: 1 } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-30T09:00:00Z'), fetchFn); // 11:00 القاهرة
   assert.equal(result.reason, 'complete', `تذكير اتبعت بعد الاكتمال: ${JSON.stringify(result)}`);
@@ -816,7 +816,7 @@ test('حارس الخطة: مهلة 429 محفوظة عبر تشغيلات ال�
     } }) };
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   let attempts = 0;
-  const floodFetch = async () => {
+  const floodFetch = async (url, init) => {
     attempts += 1;
     return new Response(JSON.stringify({ ok: false, error_code: 429,
       description: 'Too Many Requests', parameters: { retry_after: 7200 } }),
@@ -844,9 +844,9 @@ test('حارس الخطة: فشل إدراج حجز التذكير claim-failed 
     return stmt;
   };
   let sends = 0;
-  const fetchFn = async () => {
+  const fetchFn = async (url, init) => {
     sends += 1;
-    return new Response(JSON.stringify({ ok: true, result: {} }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const result = await runReminders(
@@ -869,9 +869,9 @@ test('حارس الخطة: tg_retry_until أبعد من السقف فساد لا
     return stmt;
   };
   let sends = 0;
-  const fetchFn = async () => {
+  const fetchFn = async (url, init) => {
     sends += 1;
-    return new Response(JSON.stringify({ ok: true, result: {} }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const result = await runReminders(
@@ -897,7 +897,7 @@ test('حارس الخطة: رد 200 فاسد الجسم غامض لا يكرر �
   const blocked = async (url, init) => {
     const body = JSON.parse(init.body); texts.push(body);
     if (body.chat_id === 111) return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403, headers: { 'content-type': 'application/json' } });
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const second = await runReminders({ ...env, DB: DB2 }, new Date('2026-12-29T09:00:00Z'), blocked);
   assert.equal(second.ownerNotified, true, 'المالك ما اتبلّغش بالمشرف المحظور');
@@ -922,8 +922,8 @@ test('حارس الخطة: مهلة 429 المسمومة فوق السقف تُ�
     } }) };
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   let sends = 0;
-  const fetchFn = async () => { sends += 1;
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const fetchFn = async (url, init) => { sends += 1;
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const first = await runReminders(env, new Date('2026-12-30T08:00:00Z'), fetchFn);
   assert.notEqual(first.reason, 'rate-limited');
   assert.equal(retryUntil, null, 'القيمة المسمومة ما اتمسحتش عند اكتشافها');
@@ -948,7 +948,7 @@ test('حارس الخطة: فوات مساء أمس يظهر بعد 9 ومالك
     },
     async run() { return { success: true, meta: { changes: 1 } }; },
   }) });
-  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   // 09:00Z = 11:00 القاهرة: خانة صباح مستحقة وأمس ناقص بلا مسائي
   const sent = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB: makeDb(false) },
@@ -1002,7 +1002,7 @@ test('حارس الخطة: فوات مساء أمس يُقرّ مرة واحدة
     },
   }) };
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB };
-  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const first = await runReminders(env, new Date('2026-12-30T09:00:00Z'), okFetch);
   assert.equal(first.reason, 'complete', `اكتمال طازج لم يُصنف: ${first.reason}`);
@@ -1016,7 +1016,7 @@ test('حارس الخطة: فوات مساء أمس يُقرّ مرة واحدة
 test('حارس الخطة: إقرار فوات أمس لا يوقف تذكير اليوم ولا يُبتلع بصفر مشاركين (23:26)', async () => {
   // مراجعة+تدريب 23:26 منفذان: رمي كتابة الإقرار أوقف خانة اليوم،
   // والإقرار المبكر اتاكل عند رمي لاحق، وصفر مشاركين ابتلع العلم.
-  const okFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const makeDb = ({ participants = [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }],
     ackThrows = false, recipientsThrow = false } = {}) => ({ prepare: (sql) => ({
@@ -1060,7 +1060,7 @@ test('حارس الخطة: مهلة شبكة بعد الإرسال غامضة و
     { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 },
   ]);
   const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
-  const timeoutFetch = async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; };
+  const timeoutFetch = async (url, init) => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; };
   const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), timeoutFetch);
   assert.equal(result.reason, 'ambiguous-delivery', 'مهلة الشبكة اتصنفت فشلًا مؤكدًا');
   assert.ok(!writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
@@ -1101,7 +1101,7 @@ test('حارس الخطة: اكتمال اليوم أثناء إرسال الت�
     if (sent.length === 1) {
       db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-29', 2, 'present'), ('2026-12-29', 3, 'present')").run();
     }
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const result = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
@@ -1134,7 +1134,7 @@ test('حارس الخطة: فشل إعادة فحص التذكير وصفر مش
   const okFetch = (sent, hook) => async (url, init) => {
     sent.push(JSON.parse(init.body));
     if (sent.length === 1) hook();
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
 
   const a = setup();
@@ -1167,7 +1167,7 @@ test('حارس الخطة: صفر مستلمي تذكير سبب مسمّى لا
   const env = { OWNER_TELEGRAM_ID: 'مش رقم', BOT_TOKEN: '424242424:x', DB };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), fetchFn);
   assert.equal(result.reason, 'no-recipients', `صفر مستلمين اتصنف ${result.reason}`);
   assert.deepEqual(result.failures, []);
@@ -1194,7 +1194,7 @@ test('حارس الخطة: سقف أسماء التذكير 3500 مثبّت سل
       return { success: true, meta: { changes: Number(r.changes) } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const result = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
@@ -1216,4 +1216,13 @@ test('حارس الخطة: أهلية أول مستلم تذكير تُعاد و
   const indexJs = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
   assert.match(indexJs, /delivered < \(result\.recipients\?\.length \?\? 0\) - \(result\.revokedDuringDelivery \?\? 0\)/,
     'إلغاء بقية المستلمين يحوّل cron أحمر كذبًا');
+});
+
+test('حارس الخطة: start_date مستقبلي لا تذكير وإلغاء أول مستلم لا يسقط إعادة الفحص (07:26)', async () => {
+  const remindersJs = await import('node:fs').then((fs) =>
+    fs.readFileSync(new URL('../src/reminders.js', import.meta.url), 'utf8'));
+  assert.match(remindersJs, /startDate && startDate > date[\s\S]{0,120}reason: 'not-started'/,
+    'تذكير يطالب بتسجيل قبل بداية مستقبلية أزراره مرفوضة');
+  assert.match(remindersJs, /if \(seenRecipients > 0\)/,
+    'إلغاء أول مستلم يسقط إعادة فحص الاكتمال عن الثاني');
 });

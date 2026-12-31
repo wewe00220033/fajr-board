@@ -188,7 +188,13 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   if (date < INITIATIVE_START) {
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
-  const { participants, records } = await getBoardData(env);
+  const { participants, records, startDate } = await getBoardData(env);
+  // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
+  // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
+  // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
+  if (startDate && startDate > date) {
+    return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
+  }
   const sentRows = assertD1Read(await env.DB.prepare(
     'SELECT slot FROM reminder_log WHERE date = ?',
   ).bind(date).all(), 'reminder-log');
@@ -389,13 +395,15 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   let completedDuringDelivery = false;
   let revokedDuringDelivery = 0;
   let attemptedRecipients = 0;
+  let seenRecipients = 0; // الملغي يُعدّ: إلغاء الأول أسقط إعادة فحص الثاني (مراجعة 07:26)
   let recheckFailed = false;
   let noParticipantsDuringDelivery = false;
   for (const chatId of recipients) {
     // نص لقطة واحدة تقادم أثناء الإرسال التسلسلي: اكتمال اليوم بعد
     // أول مستلم كان يبعت لباقيهم اتهامًا لمسجَّلين (تدريب 01:56 منفذ).
     // إعادة فحص قبل كل أثر خارجي، والنص يُبنى من أحدث ناقصين.
-    if (attemptedRecipients > 0) { // متخطّى ملغي لا يعيد فتح باب بلا فحص لمن بعده
+    if (seenRecipients > 0) { // متخطّى ملغي لا يعيد فتح باب بلا فحص لمن بعده
+      seenRecipients += 1;
       const nowFresh = await getBoardData(env).catch(() => null);
       if (!nowFresh) {
         // فشل قراءة إعادة الفحص كان fail-open: نص قديم يتهم مسجَّلين
@@ -415,6 +423,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
         break;
       }
       text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]));
+    } else {
+      seenRecipients += 1;
     }
     // أهلية المستلم لقطة واحدة: مشرف أُلغيت صلاحيته بعد أول إرسال وصله
     // التذكير (تدريب 06:26)، وإلغاء أول مستلم أثناء قراءة اللوحة

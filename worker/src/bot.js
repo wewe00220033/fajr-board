@@ -65,6 +65,15 @@ export function isValidDateString(value) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
+// تجريد التشكيل/التطويل داخل SQL بنفس مجموعة normalizeStatus
+// (U+0640، U+064B–U+065F، U+0670): مساعد واحد لكل استعلام حالة،
+// فاستعلام تأكيد «الكل حاضر» فاته التجريد وحده (مراجعة 07:26).
+export const statusNormSql = (col) => {
+  const stripMarks = [1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648]
+    .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
+  return `lower(trim(${stripMarks}, ${SQL_WS}))`;
+};
+
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
 
 const SETTING_DEFAULTS = {
@@ -101,10 +110,19 @@ export const scrubSecrets = (env, text) => {
     if (next === decoded) break;
     decoded = next;
   }
-  const entityDecoded = decoded.replace(/&#(x[0-9a-fA-F]+|\d+);/g, (m, code) => {
-    const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
-    return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
-  });
+  // كيانات مزدوجة/بلا فاصلة منقوطة وهروب \uXXXX مرّت بفكّ واحد
+  // (مراجعة 07:26 منفذة): فكّ متكرر بحدّ لكل صيغة قبل المطابقة.
+  let entityDecoded = decoded;
+  for (let i = 0; i < 3; i += 1) {
+    const next = entityDecoded
+      .replace(/&#(x[0-9a-fA-F]+|\d+);?/g, (m, code) => {
+        const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
+        return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+      })
+      .replace(/\\u([0-9a-fA-F]{4})/g, (m, code) => String.fromCharCode(parseInt(code, 16)));
+    if (next === entityDecoded) break;
+    entityDecoded = next;
+  }
   const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded)];
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
@@ -127,7 +145,11 @@ export const scrubSecrets = (env, text) => {
       || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(reversed)
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
           || (hex.length >= 8 && f.toLowerCase().includes(hex)))
-        || punctSquash(out).includes(punctSquash(v))))) {
+        || punctSquash(out).includes(punctSquash(v))
+        // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
+        // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
+        || (hex.length >= 8 && punctSquash(out).toLowerCase().includes(hex))
+        || punctSquash(out).includes(punctSquash(reversed))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
@@ -152,7 +174,13 @@ export async function getSettings(env) {
     showTable: bool('showTable'),
     showRecordCard: bool('showRecordCard'),
     // تاريخ بداية التسجيل على اللوحة: إعداد يضبطه المالك، فارغ = كل السجلات.
-    startDate: typeof raw.start_date === 'string' ? raw.start_date.trim() : '', // بياض لصق يدوي كان يفرّق سلسلة البوت عن الموقع (مراجعة 21:56)
+    // قيمة غير تاريخ (سر ملصوق) كانت تخرج خامًا في رد اللوحة لكل
+    // مشاهد (مراجعة 07:26 منفذة): تاريخ صالح فقط وإلا فارغ معلن.
+    startDate: (() => {
+      const sd = typeof raw.start_date === 'string' ? raw.start_date.trim() : '';
+      if (sd && !isValidDateString(sd)) { console.error('settings start_date invalid, ignored'); return ''; }
+      return sd;
+    })(),
   };
 }
 
@@ -176,11 +204,28 @@ export async function getBoardData(env) {
   // مشارك بمعرّف صفر/سالب (استيراد/استعادة) كان يمنع اكتمال اليوم
   // للأبد ولا يُسجَّل من أي باب (تدريب 20:26 منفذ): عزل عند حد القراءة
   // وإعلان في اللوج بدل تمريره لكل مستهلك مانعًا صامتًا.
-  const validParticipants = participantsRes.results.filter((p) => {
+  const idValid = participantsRes.results.filter((p) => {
     if (Number.isSafeInteger(p.id) && p.id > 0) return true;
     console.error('board participant with invalid id dropped:', p.id);
     return false;
   });
+  // صفّا مشارك بنفس المعرّف (قاعدة قديمة بلا PK): الواجهة ترفض اللوحة
+  // كلها للتجريبي والبوت يعدّ الشخص مرتين بسلسلة آخر نسخة (تدريب
+  // ومراجعة 07:26 منفذان). المتطابق يُطوى، والمتعارض يُعزل معلنًا
+  // كخلية سجل متعارضة لا حقيقة من ترتيب القراءة.
+  const byParticipantId = new Map();
+  const conflictParticipantIds = new Set();
+  for (const p of idValid) {
+    const prev = byParticipantId.get(p.id);
+    if (!prev) { byParticipantId.set(p.id, p); continue; }
+    if (String(prev.name) === String(p.name)
+      && String(prev.base_streak) === String(p.base_streak)
+      && String(prev.sort) === String(p.sort)) continue;
+    conflictParticipantIds.add(p.id);
+    console.error('board participant duplicate conflict dropped:', p.id);
+  }
+  const validParticipants = [...byParticipantId.values()]
+    .filter((p) => !conflictParticipantIds.has(p.id));
   const records = {};
   const conflictCells = new Set();
   for (const row of recordsRes.results) {
@@ -237,7 +282,13 @@ export async function getBoardData(env) {
         if (p.base_streak !== 0 && p.base_streak != null) console.error('board base_streak invalid, zeroed:', p.id);
         return 0;
       })(),
-      sort: p.sort,
+      // sort نصي (سر ملصوق) كان يخرج خامًا في الرد (مراجعة 07:26):
+      // رقم منتهٍ فقط وإلا صفر معلن.
+      sort: (() => {
+        if (typeof p.sort === 'number' && Number.isFinite(p.sort)) return p.sort;
+        if (p.sort != null) console.error('board participant sort invalid, zeroed:', p.id);
+        return 0;
+      })(),
     })),
     records,
     settings: publicSettings,
@@ -298,9 +349,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
   // بنفس مجموعة normalizeStatus (U+0640، U+064B–U+065F، U+0670).
-  const stripMarks = (col) => [1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648]
-    .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
-  const statusSql = (col) => `lower(trim(${stripMarks(col)}, ${SQL_WS}))`;
+  const statusSql = statusNormSql;
   const expectedClause = expected === undefined ? ''
     : expected === null
       ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND ${statusSql('status')} IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
@@ -508,9 +557,11 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
     // اتحسبت توصيلًا واستهلكت حجز التذكير (تدريب 06:56 منفذ): عقد
     // نتيجة لكل طريقة، والمخالف غامض لا نجاح مؤكد.
+    // كائن فارغ/بلا chat/message_id كان توصيلًا مؤكدًا يستهلك حجز
+    // التذكير (مراجعة 07:26 منفذة): الهوية شرط حضور لا غياب خطأ.
     const bad = !result || typeof result !== 'object' || Array.isArray(result)
-      || (result.chat?.id !== undefined && Number(result.chat.id) !== Number(chatId))
-      || (result.message_id !== undefined && !Number.isInteger(result.message_id));
+      || Number(result.chat?.id) !== Number(chatId)
+      || !Number.isSafeInteger(result.message_id) || result.message_id <= 0;
     if (bad) {
       const err = new Error('Telegram sendMessage result contract mismatch');
       err.ambiguous = true;
@@ -1827,7 +1878,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRows = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND lower(trim(r.status, ${SQL_WS})) IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // صيغة شاذة 'Absent ' غائب في كل سطح (مراجعة 16:56)
+              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف

@@ -1,4 +1,4 @@
-/* fajr-ui v82
+/* fajr-ui v83
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -156,7 +156,7 @@ function dayUnit(n) {
 
 /* ================= تطبيع بيانات اللوحة ================= */
 
-function normalizeBoard(data) {
+function normalizeBoard(data, demo = false) {
   if (!data || !Array.isArray(data.participants) || data.participants.length === 0) {
     throw new Error('الرد مش فيه مشاركين');
   }
@@ -174,7 +174,9 @@ function normalizeBoard(data) {
       const n = Number(text);
       return Number.isSafeInteger(n) && n > 0 ? String(n) : null;
     }
-    return text || null;
+    // نصي صريح للتجريبي بس: رد API بمعرّف salim قُبل عرضًا ثم أُرسل
+    // participantId:null فرفض عام بعد متفائل (مراجعة 07:26 منفذة).
+    return demo ? (text || null) : null;
   };
   // مشارك بمعرّف/اسم غير صالح كان يُسقط صامتًا فيكتمل اليوم بدونه
   // (مراجعة 06:26 منفذة): الرد كله يُرفض بصوت عالٍ كالهوية المكررة.
@@ -421,7 +423,7 @@ function loadDemoData() {
     const raw = localStorage.getItem(DEMO_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      const board = normalizeBoard(parsed); // بيتأكد إن الشكل سليم
+      const board = normalizeBoard(parsed, true); // بيتأكد إن الشكل سليم
       board.serverDate = todayLocalKey();   // النهاردة بيتحرك بالتاريخ دايمًا
       // ساعة جهاز متقدمة وقت الزرع ثم اتصححت: مرساة مستقبلية قفلت
       // التجريبي وادّعت الاكتمال (تدريب 10:26 منفذ). بذرة فاسدة تُزرع من جديد.
@@ -431,7 +433,7 @@ function loadDemoData() {
   } catch (e) { /* بيانات بايظة أو localStorage مقفول: نزرع من جديد */ }
   const seed = demoSeed();
   saveDemoData(seed);
-  return normalizeBoard(seed);
+  return normalizeBoard(seed, true);
 }
 
 function saveDemoData(data) {
@@ -439,11 +441,30 @@ function saveDemoData(data) {
   // «اتسجل محليًا» حتى لو التخزين مقفول/ممتلئ فيضيع عند إغلاق الصفحة.
   // قراءة راجعة تثبت الحفظ فعلًا زي باقي أسطح التخزين في الملف.
   try {
+    let records = state.records;
+    if (!data) {
+      // تبويبا تجريبي: حفظ اللقطة الكاملة دهس تسجيل التبويب الآخر
+      // ونجاح معلن للاتنين (تدريب 07:26 منفذ). دمج خلايا المحفوظ
+      // الغائبة عن لقطتنا قبل الكتابة، وحالتنا تكسب في الخلية نفسها.
+      try {
+        const stored = JSON.parse(localStorage.getItem(DEMO_KEY) || 'null');
+        if (stored?.records && typeof stored.records === 'object') {
+          records = JSON.parse(JSON.stringify(state.records));
+          for (const [day, cells] of Object.entries(stored.records)) {
+            if (!cells || typeof cells !== 'object') continue;
+            records[day] ??= {};
+            for (const [pid, status] of Object.entries(cells)) {
+              if (!(pid in records[day])) records[day][pid] = status;
+            }
+          }
+        }
+      } catch (e) { /* محفوظ فاسد: لقطتنا وحدها */ }
+    }
     const payload = JSON.stringify(data || {
       demo: true,
       seedDay: state.demoSeedDay || undefined,
       participants: state.participants,
-      records: state.records,
+      records,
       settings: state.settings,
     });
     localStorage.setItem(DEMO_KEY, payload);
@@ -1245,6 +1266,11 @@ function wireEvents() {
     paintThemeBtn();
   });
   $('refreshBtn').addEventListener('click', () => refresh(true));
+  // تبويب تجريبي آخر كتب: إعادة تحميل بدل حفظ لقطة قديمة تدهسه
+  // (تدريب 07:26 منفذ).
+  window.addEventListener('storage', (e) => {
+    if (e.key === DEMO_KEY && state.mode === 'demo') applyBoard(loadDemoData(), true);
+  });
 
   $('resetDemoBtn').addEventListener('click', () => {
     state.refreshSeq += 1; // رد رجوع API جارٍ كان يدهس إعادة تعيين أحدث (مراجعة 06:26)

@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 375, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 379, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -541,7 +541,7 @@ test('حارس الخطة: تعادل الترتيب بالمعرّف وصفر �
   // تعادل sort: الموقع كان بيكسره بالاسم والبوت بالمعرّف فالترتيب يختلف
   // بين السطحين؛ وصفر سجلات كان «أقدم ناقص» بيبدأ قبل 14 يومًا؛ ونص
   // الفجوة كان دائمًا «قبل الحضور» حتى لو بعدها (تدريب ومراجعة 04:56)
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const bound = appJs.match(/function searchLowerBound\(\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(bound, 'searchLowerBound مش موجودة');
@@ -561,7 +561,7 @@ test('حارس الخطة: تعادل الترتيب بالمعرّف وصفر �
     this.bound = searchLowerBound();
     this.byName = normalizeBoard({ participants: [
       { id: 'b', name: 'كارما', sort: 0 }, { id: 'a', name: 'أحمد', sort: 0 },
-    ], records: {}, settings: {} }).participants.map((p) => p.name);
+    ], records: {}, settings: {} }, true).participants.map((p) => p.name);
   `, sandbox);
   assert.deepEqual([...sandbox.result], ['1', '2', '3'], 'تعادل sort ما اتكسرش بالمعرّف زي البوت');
   assert.equal(sandbox.bound, '2026-12-29', 'صفر سجلات اخترع بداية قبل النهاردة');
@@ -593,8 +593,8 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 669, `عدد المهام نقص: ${tasks.tasks.length} < 669`);
-  assert.ok(Math.max(...ids) >= 669, 'أعلى رقم مهمة نقص عن 669: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 670, `عدد المهام نقص: ${tasks.tasks.length} < 670`);
+  assert.ok(Math.max(...ids) >= 670, 'أعلى رقم مهمة نقص عن 670: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=82') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=83') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -753,7 +753,7 @@ test('حارس الخطة: صلاحيات workflow العليا قراءة فق�
 
 test('حارس الخطة: normalizeBoard يسقط حالة missing ولا يبقيها سجلًا', () => {
   // طفرة 07:56: قبول missing أبقاها قيمة صادقة فاليوم الناقص بان مكتملًا.
-  const fn = section(appJs, 'function normalizeBoard(data)', 'function applyBoard');
+  const fn = section(appJs, 'function normalizeBoard(data, demo = false)', 'function applyBoard');
   const sandbox = { result: null };
   vm.createContext(sandbox);
   vm.runInContext(`
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
+      text: async () => '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1247,7 +1247,7 @@ test('حارس الخطة: أقرب ناقص من المستقبل وفترة ف
 test('حارس الخطة: افتراضيات normalizeBoard وSW عند خطأ HTTP ونهايات الأسطر', () => {
   // طفرة 12:56: showStreaks !== false ← === true عدّت؛ غياب الإعدادات
   // كان هيخفي السلاسل بدل الافتراضي «ظاهرة». تنفيذ فعلي للدالة المستخرجة.
-  const start = appJs.indexOf('function normalizeBoard(data)');
+  const start = appJs.indexOf('function normalizeBoard(data, demo = false)');
   const end = appJs.indexOf('function applyBoard', start);
   assert.ok(start >= 0 && end > start, 'normalizeBoard مش موجودة');
   const ctx = { isValidKey: (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) };
@@ -1342,9 +1342,9 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 856,
-    'worker/test/handlers.test.mjs': 729,
-    'worker/test/reminders.test.mjs': 146,
+    'test/agreement.test.mjs': 861,
+    'worker/test/handlers.test.mjs': 736,
+    'worker/test/reminders.test.mjs': 148,
     'worker/test/streaks.test.mjs': 52,
   };
   for (const [file, floor] of Object.entries(floors)) {
@@ -1492,7 +1492,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
+      text: async () => '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=82', 'index.html', 'styles.css?v=82'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=83', 'index.html', 'styles.css?v=83'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=82']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=83']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2309,7 +2309,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 669, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 670, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2748,7 +2748,7 @@ test('حارس الخطة: عرض الحاوية وreferrer الـ404 ومهلة
 test('حارس الخطة: هوية مكررة بعد التطبيع ترفض اللوحة وserverDate مستقبلي لا يسمّم الجلسة ونوع محتوى SW', () => {
   // تدريب 16:26 منفذ: مشاركان 1 و"1" صنعا شبحًا يرث الحضور ويكمل
   // اليوم كذبًا؛ ومراجعة 16:26: serverDate ‏9999 قفل الجلسة.
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const sandbox = { dup: null, names: null, title: null };
   vm.createContext(sandbox);
@@ -2783,7 +2783,7 @@ test('حارس الخطة: هوية مكررة بعد التطبيع ترفض ا
 test('حارس الخطة: تكرار أسماء بالبياض وبروتوتايب يتميّز وصفر مشاركين مش اكتمال ورفض أول تحميل معلن', () => {
   // تدريب+مراجعة 16:56 منفذان: أزواج تختلف بالبياض فقط وconstructor×2
   // بلا مميّز، ولوحة فارغة مرفوضة أعلنت اكتمالًا فراغيًا.
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const sandbox = { names: null };
   vm.createContext(sandbox);
@@ -2794,7 +2794,7 @@ test('حارس الخطة: تكرار أسماء بالبياض وبروتوتا
       { id: 1, name: 'أحمد محمد' }, { id: 2, name: 'أحمد  محمد' },
       { id: 3, name: 'constructor' }, { id: 4, name: 'constructor' },
       { id: 5, name: 'سليم ' }, { id: 6, name: 'سليم' },
-    ], records: {}, settings: {} }).participants.map((p) => p.name);
+    ], records: {}, settings: {} }, true).participants.map((p) => p.name);
   `, sandbox);
   assert.deepEqual([...sandbox.names],
     ['أحمد محمد (#1)', 'أحمد محمد (#2)', 'constructor (#3)', 'constructor (#4)', 'سليم (#5)', 'سليم (#6)'],
@@ -2822,7 +2822,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
+      '<link href="styles.css?v=83"><script src="app.js?v=83"></script> fajr-ui v83',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -2857,7 +2857,7 @@ test('حارس الخطة: نوع SW تام لا جزئي ورد محوّل مر
   assert.match(appJs, /savedCount > 0 \? ` ملحوظة: \$\{savedCount\} من \$\{entries\.length\} اتحفظوا قبل الرفض\.`/,
     'نجاح جزئي قبل 401/403 لا يُسمّى');
   // اسم يختلف بـZWSP فقط متطابق بصريًا (مراجعة 17:14): مميّز في الواجهة
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   const sandbox = { names: null };
   vm.createContext(sandbox);
   vm.runInContext(`
@@ -2865,7 +2865,7 @@ test('حارس الخطة: نوع SW تام لا جزئي ورد محوّل مر
     ${normalize}
     this.names = normalizeBoard({ participants: [
       { id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد\u200B' },
-    ], records: {}, settings: {} }).participants.map((p) => p.name);
+    ], records: {}, settings: {} }, true).participants.map((p) => p.name);
   `, sandbox);
   assert.deepEqual([...sandbox.names], ['أحمد (#1)', 'أحمد\u200B (#2)'],
     'تكرار بصري بـZWSP بلا مميّز في الواجهة');
@@ -2906,7 +2906,7 @@ test('حارس الخطة: ثابت بداية المبادرة واحد في ا
   assert.equal(botStart, appStart, 'بداية worker تختلف عن الواجهة');
   // تدريب 18:26: ثالث اسمه حرفيًا «أحمد (#1)» صارع المميَّز الأول في
   // الواجهة كمان؛ التسميات النهائية لازم فريدة كلها.
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   const sandbox = { names: null };
   vm.createContext(sandbox);
   vm.runInContext(`
@@ -2915,7 +2915,7 @@ test('حارس الخطة: ثابت بداية المبادرة واحد في ا
     this.names = normalizeBoard({ participants: [
       { id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد' }, { id: 3, name: 'أحمد (#1)' },
       { id: 5, name: 'سارة (#2)' }, { id: 6, name: 'سارة' },
-    ], records: {}, settings: {} }).participants.map((p) => p.name);
+    ], records: {}, settings: {} }, true).participants.map((p) => p.name);
   `, sandbox);
   assert.equal(new Set(sandbox.names).size, 5, `تسميات واجهة متصارعة: ${sandbox.names}`);
   assert.ok(!sandbox.names.includes('سارة (#2)'), 'اسم مزوّر المميّز عدّى كما هو');
@@ -3166,7 +3166,7 @@ test('حارس الخطة: حفظ تجريبي قبل التطبيق ونجاح 
 });
 
 test('حارس الخطة: هوية قانونية وسجلات غريبة مسقطة وCAS في الواجهة (00:56)', () => {
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const sandbox = {};
   vm.createContext(sandbox);
@@ -3288,7 +3288,7 @@ test('حارس الخطة: إظهار فاشل مغلق وعلامة نسخة د
 });
 
 test('حارس الخطة: أسماء حالة عربية وإعدادات مطبّعة وحدّا مستقبل وحزمة مثبّتان (05:56)', () => {
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const sandbox = {};
   vm.createContext(sandbox);
@@ -3314,7 +3314,7 @@ test('حارس الخطة: سجلات مصفوفة وتاريخ خادم قدي�
   // مراجعة 06:26: records بصيغة مصفوفة اخترعت حضورًا من فهرس، ومشارك
   // بلا اسم أُسقط صامتًا. تدريب 06:26: serverDate قديم أول تحميل قُبل
   // «النهاردة». ورسالة رجوع التجريبي سمّت كل رفض «أقدم».
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const sandbox = {};
   vm.createContext(sandbox);
@@ -3339,7 +3339,7 @@ test('حارس الخطة: سجلات مصفوفة وتاريخ خادم قدي�
 
 test('حارس الخطة: سجل مكرر الهوية بحالتين متعارضتين يُرفض في الواجهة وأسماء التأكيد محجوبة (06:56)', () => {
   const appJs = read('app.js');
-  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(normalize, 'normalizeBoard مش موجودة');
   const sandbox = { out: null };
   vm.createContext(sandbox);
@@ -3358,4 +3358,26 @@ test('حارس الخطة: سجل مكرر الهوية بحالتين متعا�
     'أسماء تأكيد الكل حاضر خام بلا حجب أسرار');
   assert.match(botJs, /اتضاف \$\{safeName\(scrubSecrets\(env, added\.name\)\)\}/,
     'اسم adduser في رسالة النجاح خام بلا حجب');
+});
+
+test('حارس الخطة: معرّف نصي في رد API مرفوض وتبويبا التجريبي لا يدهسا بعض (07:26)', () => {
+  const normalize = appJs.match(/function normalizeBoard\(data, demo = false\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const sandbox = { out: '' };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    try {
+      normalizeBoard({ participants: [{ id: 'salim', name: 'سليم' }], records: {}, settings: {} });
+      out = 'accepted';
+    } catch (e) { out = e.message; }
+    this.demoOk = normalizeBoard({ participants: [{ id: 'salim', name: 'سليم' }], records: {}, settings: {} }, true).participants[0].id;
+  `, sandbox);
+  assert.match(sandbox.out, /غير صالح الهوية/, 'معرّف نصي في رد API قُبل ثم يُرسل null');
+  assert.equal(sandbox.demoOk, 'salim', 'معرّف التجريبي النصي اتكسر');
+  assert.match(appJs, /stored\?\.records[\s\S]{0,400}if \(!\(pid in records\[day\]\)\) records\[day\]\[pid\] = status/,
+    'حفظ التجريبي يدهس تسجيل تبويب آخر بلقطة كاملة');
+  assert.match(appJs, /addEventListener\('storage'[\s\S]{0,160}state\.mode === 'demo'/,
+    'لا مزامنة تبويبات تجريبي عند كتابة تبويب آخر');
 });
