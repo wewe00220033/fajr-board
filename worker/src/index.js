@@ -147,8 +147,12 @@ async function handleBoard(request, env, url) {
   // VIEW المنشور مساوٍ BOT_TOKEN ينشر توكن البوت، وADMIN مساوٍ BOT/WEBHOOK
   // يسلّمه لكل مشرف: فشل مغلق بشكل الرفض العادي (مراجعة 16:56).
   const viewBad = envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.VIEW_TOKEN), envSecret(env.BOT_TOKEN));
+  // ADMIN مساوٍ VIEW المنشور أو قيمة عامة: حامل المعروف أخذ تشخيص
+  // المشرف من قراءة اللوحة رغم إغلاق الكتابة (مراجعة 17:26).
   const adminBad = envSecret(env.ADMIN_TOKEN) && (safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.BOT_TOKEN))
-    || safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.WEBHOOK_SECRET)));
+    || safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.WEBHOOK_SECRET))
+    || safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))
+    || secretIsPublic(env, envSecret(env.ADMIN_TOKEN)));
   const authorized =
     (!viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)))
     || (!adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN)));
@@ -156,7 +160,7 @@ async function handleBoard(request, env, url) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
   const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
-  const isAdmin = safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
+  const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
     records,
@@ -353,6 +357,9 @@ async function handleWebhook(request, env) {
     // admin فوق تخفيض أحدث (مراجعة 02:56 منفذة): 500 يدعو Telegram
     // لإعادة تسليم سريعة والحجز لسه جارٍ فيُختم كتكرار لا إعادة تنفيذ.
     if (result?.stampFailed) return new Response('stamp failed', { status: 500 });
+    // حجز جارٍ بائت بإقرار 200 ضاع نهائيًا (تدريب 17:26): 500 يبقي
+    // إعادة تسليم Telegram حية لحد استرداد الحجز بعد 21 دقيقة.
+    if (result?.reason === 'duplicate-in-progress-stale') return new Response('claim stale', { status: 500 });
   } catch (err) {
     console.error('webhook error:', err);
   }

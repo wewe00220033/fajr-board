@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, fitTelegramText, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
+import { displayLabels, fitTelegramText, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -5834,4 +5834,45 @@ test('حارس الخطة 16:56: أزواج أسرار BOT/WEBHOOK فشل مغل
   assert.deepEqual(all.isolated, [1], 'الكل حاضر لم يسمِّ المعزول');
   assert.equal(all.recorded, 1, 'الكل حاضر عدّ المعزول نجاحًا');
   assert.equal(writes.length, 1, 'كتابة وصلت لغير النشط الوحيد');
+});
+
+test('حارس الخطة 17:26: توأم ھ/أرقام واسم BLOB وعدّ معزول وتشخيص بتوكن معروف وحجز بائت', async () => {
+  assert.equal(nameKeyOf('محمد ھ'), nameKeyOf('محمد ه'), 'ھ بلا طيّ في مفتاح الاسم');
+  assert.equal(nameKeyOf('أحمد ١'), nameKeyOf('أحمد 1'), 'رقم عربي بلا طيّ في مفتاح الاسم');
+  const labels = displayLabels([{ id: 1, name: 'محمد ه' }, { id: 2, name: 'محمد ھ' }, { id: 3, name: 'أحمد ١' }, { id: 4, name: 'أحمد 1' }]);
+  assert.ok(labels.get('1').includes('(#1)') && labels.get('2').includes('(#2)'), 'توأم ھ بلا مميّز');
+  assert.ok(labels.get('3').includes('(#3)') && labels.get('4').includes('(#4)'), 'توأم أرقام بلا مميّز');
+  // اسم BLOB يُعزل، وشاذ+متعارض لنفس الشخص يُعدّ مرة واحدة
+  const rows = [
+    { id: 1, name: new ArrayBuffer(4), base_streak: 0, sort: 1, active: 1 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2, active: 1 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2, active: 2 },
+    { id: 3, name: 'كارما', base_streak: 0, sort: 3, active: 1 },
+  ];
+  const DB = { prepare(sql) { return { bind() { return this; },
+    async all() { return { results: sql.includes('FROM participants') ? rows : [] }; },
+    async first() { return null; }, async run() { return { success: true, meta: { changes: 1 } }; } }; } };
+  const board = await getBoardData({ DB });
+  assert.deepEqual(board.participants.map((x) => x.id), [3], 'اسم BLOB أو معزول ظهر في اللوحة');
+  assert.equal(board.isolatedCount, 2, 'معزولان (BLOB وشاذ/متعارض) عُدّا بغير عددهما');
+  // ADMIN=VIEW: قراءة المشاهدة تعمل وتشخيص المشرف لا يخرج
+  const same = 'same-token-1234567890abcdef';
+  const res = await worker.fetch(new Request('https://x.test/api/board?view=' + same,
+    { headers: { authorization: 'Bearer ' + same } }),
+    { VIEW_TOKEN: same, ADMIN_TOKEN: same, DB });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.ok(!('settingsConflictKeys' in body), 'تشخيص مشرف خرج بتوكن مشاهدة معروف');
+  // حجز جارٍ بائت: تصنيف منفصل يدعو لإعادة تسليم لا إقرار ضياع
+  const staleEnv = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({
+    bind() { return this; },
+    async first() { return sql.includes('FROM processed_updates') ? { done: 0, age_min: 20 } : null; },
+    async all() { return { results: [] }; },
+    async run() { return { success: true, meta: { changes: sql.includes('INSERT OR IGNORE') ? 0 : 1 } }; },
+  }) } };
+  const cap = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+    { headers: { 'content-type': 'application/json' } });
+  const dup = await handleUpdate({ update_id: 777, callback_query: { id: 'cb-stale', from: { id: 999 },
+    data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, staleEnv, cap);
+  assert.equal(dup.reason, 'duplicate-in-progress-stale', 'حجز بائت أُقرّ كجارٍ فضاع الأمر');
 });

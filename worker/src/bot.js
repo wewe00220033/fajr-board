@@ -315,6 +315,13 @@ export async function getBoardData(env) {
   const invalidIds = new Set(); // صفّان بنفس المعرّف الفاسد هوية شبح واحدة لا اثنتان (مراجعة 14:26)
   const idValid = participantsRes.results.filter((p) => {
     if (Number.isSafeInteger(p.id) && p.id > 0) {
+      // اسم BLOB من استيراد صار «[object ArrayBuffer]» لكل مشاهد بلا
+      // لوج (تدريب 17:26 منفذ): غير النصي يُعزل معلنًا لا يُحوَّل String.
+      if (typeof p.name !== 'string') {
+        invalidIds.add(String(p.id));
+        console.error('board participant with non-text name dropped:', p.id);
+        return false;
+      }
       if (p.active === 0) return false; // تعطيل مقصود: سلوكه الحالي (مهمة 267)
       if (p.active !== 1 && p.active !== undefined) {
         invalidIds.add(String(p.id));
@@ -430,7 +437,7 @@ export async function getBoardData(env) {
     })),
     records,
     isolatedParticipantIds: [...conflictParticipantIds],
-    isolatedCount: conflictParticipantIds.size + invalidIds.size,
+    isolatedCount: new Set([...conflictParticipantIds].map(String).concat([...invalidIds])).size, // شاذ+متعارض لنفس الشخص عُدّ مرتين (مراجعة 17:26)
     settings: publicSettings,
     startDate,
     startDateInvalid,
@@ -948,6 +955,8 @@ const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K',
 const normalizeNameKey = (s) => String(s).normalize('NFKC')
   .replace(/[\p{Default_Ignorable_Code_Point}\p{M}\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
+  .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه بلا مميّز (تدريب 17:26)
+  .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية في الاسم كاللاتينية (تدريب 17:26)
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
   .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4]/g, (c) => HOMOGLYPHS[c])
@@ -1055,7 +1064,12 @@ function mainMenu(env, user) {
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
   const adminBoardUrl = safeBoardUrl(env);
-  if (adminBoardUrl && String(env.ADMIN_TOKEN ?? '').trim() && canEdit(user) && canView(user)) { // مشرف تسجيل بلا مشاهدة أخذ توكنًا يفتح اللوحة كاملة (مراجعة 02:56، مهمتا 16/649) // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
+  // زر الرابط يوزّع ADMIN نفسه: مساواته لسر أعلى/منشور/عام كانت
+  // تسلّم BOT_TOKEN أو WEBHOOK_SECRET لمشرف رغم إغلاق API (مراجعة 17:26).
+  const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
+  const adminDistributable = adminTok && !['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN', 'BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']
+    .some((k) => String(env[k] ?? '').trim() === adminTok);
+  if (adminBoardUrl && adminDistributable && canEdit(user) && canView(user)) { // مشرف تسجيل بلا مشاهدة أخذ توكنًا يفتح اللوحة كاملة (مراجعة 02:56، مهمتا 16/649) // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
     rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(String(env.ADMIN_TOKEN).trim()) }]);
   }
   // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
@@ -1456,8 +1470,9 @@ async function visibilityScreen(env) {
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   // settingsConflictKeys كان حقلًا ميتًا بلا مستهلك فالمالك يدور في حلقة
   // إخفاء بلا تفسير (مراجعة 16:56): يُسمّى هنا في شاشة الإظهار نفسها.
-  const conflictNote = settings.settingsConflictKeys?.length
-    ? `\n⚠️ إعدادات متعارضة الصفوف (${settings.settingsConflictKeys.join('، ')}) فمخفية فشلًا مغلقًا لحد ما تتصلح الصفوف المكررة في قاعدة البيانات.`
+  const showConflictKeys = (settings.settingsConflictKeys ?? []).filter((k) => k.startsWith('show'));
+  const conflictNote = showConflictKeys.length
+    ? `\n⚠️ إعدادات إظهار متعارضة الصفوف (${showConflictKeys.join('، ')}) فمخفية فشلًا مغلقًا لحد ما تتصلح الصفوف المكررة في قاعدة البيانات.`
     : '';
   return {
     text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.' + conflictNote,
@@ -1771,9 +1786,14 @@ async function claimUpdate(env, updateId) {
   // مكرر متزامن رد «اتنفذ قبل كده ✅» على تنفيذ لسه جارٍ وسيفشل بلا أي
   // كتابة (تدريب 22:26 منفذ): «جارٍ» غير «تم»، وعمود done هو الفاصل.
   const row = await env.DB.prepare(
-    'SELECT done FROM processed_updates WHERE update_id = ?',
+    "SELECT done, (julianday('now') - julianday(seen_at)) * 1440 AS age_min FROM processed_updates WHERE update_id = ?",
   ).bind(updateId).first().catch(() => null);
-  return row?.done === 1 ? 'done' : 'in-progress';
+  if (row?.done === 1) return 'done';
+  // إقرار 200 لحجز ميت قبل استرداده (21 دقيقة) أوقف إعادة تسليم
+  // Telegram فضاع الأمر نهائيًا (تدريب 17:26 منفذ): الجارٍ البائت
+  // (>دقيقتين) يُصنّف منفصلًا فيرد الويبهوك 500 ويرجع المزوّد بعد
+  // الاسترداد، والطازج وحده «لسه بيتنفذ».
+  return typeof row?.age_min === 'number' && row.age_min > 2 ? 'in-progress-stale' : 'in-progress';
 }
 
 async function releaseUpdateClaim(env, updateId) {
@@ -1808,7 +1828,7 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   // أحدث (مراجعة 10:56): الملتزم يُختم كالمتمم، وفشل الختم نفسه يُعلن.
   // إعادة تسليم متزامنة كانت تختم حجزًا لسه جارٍ كأنه تم، فلو مات
   // المنفذ الأول ضاع الأمر نهائيًا (مراجعة 11:26 منفذة): المكرر لا يختم.
-  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && result?.reason !== 'duplicate-in-progress' && Number.isSafeInteger(update?.update_id) && update.update_id > 0) {
+  if ((result?.handled || result?.committed) && result?.reason !== 'duplicate-update' && result?.reason !== 'duplicate-in-progress' && result?.reason !== 'duplicate-in-progress-stale' && Number.isSafeInteger(update?.update_id) && update.update_id > 0) {
     // فشل الختم كان يُبتلع فيُعاد تنفيذ أمر متمم بعد الاسترداد (مراجعة
     // 13:26 منفذة): محاولة ثانية وعلم صريح في النتيجة عند الفشل النهائي.
     let stamped = false;
@@ -1874,7 +1894,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           return { handled: false, reason: 'edited-claim-error' };
         }
         if (editedClaimed !== true) {
-          return { handled: true, reason: editedClaimed === 'in-progress' ? 'duplicate-in-progress' : 'duplicate-update' };
+          return { handled: true, reason: editedClaimed === 'in-progress' ? 'duplicate-in-progress' : editedClaimed === 'in-progress-stale' ? 'duplicate-in-progress-stale' : 'duplicate-update' };
         }
         const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
           .then(() => true).catch(() => false);
@@ -1954,11 +1974,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       if (callback) {
         await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id,
           text: claimed === false ? 'حصل خطأ، جرّب تاني.'
-            : claimed === 'in-progress' ? 'الطلب ده لسه بيتنفذ — استنى لحظة وافتح القائمة للتأكد.' : 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
+            : claimed === 'in-progress' ? 'الطلب ده لسه بيتنفذ — استنى لحظة وافتح القائمة للتأكد.'
+            : claimed === 'in-progress-stale' ? 'الطلب ده معلّق وهيتعاد تلقائيًا — استنى لحظة.' : 'اتنفذ قبل كده ✅' }, fetchFn).catch(() => {});
       }
       return { handled: claimed === false ? false : true,
         reason: claimed === false ? 'claim-failed'
-          : claimed === 'in-progress' ? 'duplicate-in-progress' : 'duplicate-update' };
+          : claimed === 'in-progress' ? 'duplicate-in-progress' : claimed === 'in-progress-stale' ? 'duplicate-in-progress-stale' : 'duplicate-update' };
     }
     claimedUpdateId = update.update_id;
   }
@@ -2217,7 +2238,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
+              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
