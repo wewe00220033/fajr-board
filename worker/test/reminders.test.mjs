@@ -1237,3 +1237,25 @@ test('حارس الخطة: لحظة بدء التوقيت الصيفي المص�
     (({ date, hour }) => ({ date, hour }))(cairoNowParts(new Date('2026-04-23T22:00:00Z'))),
     { date: '2026-04-24', hour: 1 });
 });
+
+test('حارس الخطة: إشعار حظر دائم عند صفر توصيل وقائمة مقصوصة (10:26)', async () => {
+  // مراجعة 10:26: فرع delivered===0 رجع قبل إشعار الحظر فلا يصل أبدًا
+  // عند فشل الكل، وقائمة المعرّفات بلا سقف تتجاوز حد Telegram.
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
+  const texts = [];
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body); texts.push(body);
+    if (body.chat_id === 111) return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403, headers: { 'content-type': 'application/json' } });
+    // المالك مستلم تذكير نفسه: فشله العابر أولًا ثم نجاح الإشعار يصنع
+    // صفر توصيل مع إشعار ممكن (مراجعة 10:26).
+    if (body.chat_id === 999 && texts.filter((m) => m.chat_id === 999).length === 1) return new Response(JSON.stringify({ ok: false, error_code: 500, description: 'Internal' }), { status: 500, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: body.chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.reason, 'no-delivery');
+  assert.equal(result.ownerNotified, true, 'إشعار الحظر غائب عند صفر توصيل');
+  assert.ok(texts.some((m) => m.chat_id === 999 && String(m.text).includes('111')),
+    'إشعار حظر صفر التوصيل بلا معرّف');
+});

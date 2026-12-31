@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "389"
+          FAJR_MIN_TESTS: "392"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -53,9 +53,9 @@ jobs:
       # وحده عدّى أخضر (طفرة M5 فحص 23:26 تسربت).
       - name: Minimum assertion floors
         env:
-          FAJR_MIN_ASSERTS_AGREEMENT: "892"
-          FAJR_MIN_ASSERTS_HANDLERS: "758"
-          FAJR_MIN_ASSERTS_REMINDERS: "150"
+          FAJR_MIN_ASSERTS_AGREEMENT: "905"
+          FAJR_MIN_ASSERTS_HANDLERS: "772"
+          FAJR_MIN_ASSERTS_REMINDERS: "153"
           FAJR_MIN_ASSERTS_STREAKS: "54"
         run: |
           test "$(grep -o 'assert\.' test/agreement.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_AGREEMENT"
@@ -64,7 +64,7 @@ jobs:
           test "$(grep -o 'assert\.' worker/test/streaks.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_STREAKS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "698"
+          FAJR_MIN_TASKS: "700"
         run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
   deploy:

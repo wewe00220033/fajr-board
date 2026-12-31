@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v88';
+const CACHE = 'fajr-board-v89';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=88',
-  'app.js?v=88',
+  'styles.css?v=89',
+  'app.js?v=89',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -96,7 +96,15 @@ const precacheOne = async (cache, asset, generation) => {
     }
   }
   if (generation !== precacheGeneration) return;
-  await cache.put(asset, response);
+  try {
+    await cache.put(asset, response);
+  } catch (err) {
+    // امتلاء تخزين الجهاز قتل التثبيت كله صامتًا فلا نسخة جديدة ولا
+    // أوفلاين منها (تدريب 10:26 منفذ): الامتلاء تدهور معلن في اللوج
+    // والنسخة تتفعّل للشبكة، وباقي الأخطاء تفضل قاتلة للتثبيت.
+    if (err?.name === 'QuotaExceededError') { console.error('precache quota exceeded:', asset); return 'quota'; }
+    throw err;
+  }
 };
 // فحص علامة النسخة كان في التثبيت بس: أصل قديم وقت التشغيل دهس
 // السليم في الكاش (مراجعة 05:56). نفس الفحص قبل أي put وقت التشغيل،
@@ -127,7 +135,10 @@ self.addEventListener('install', (event) => {
         if (!cache) throw new Error('cache open timeout');
         // precache معلّق كان يعلّق التثبيت بلا مهلة (مراجعة 15:26)
         const generation = precacheGeneration;
-        await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a, generation))), 15000, null).then((r) => { if (r === null) { precacheGeneration += 1; throw new Error('precache timeout'); } });
+        const precached = await withTimeout(Promise.all(ASSETS.map((a) => precacheOne(cache, a, generation))), 15000, null).then((r) => { if (r === null) { precacheGeneration += 1; throw new Error('precache timeout'); } return r; });
+        // عند الامتلاء لا نستهلك الباقي في اختيارية: الحرجة أولى،
+        // والتفعيل يكمل بوضع شبكة معلن في اللوج لا موت صامت (10:26).
+        if (precached.includes('quota')) { precacheGeneration += 1; return; }
         // أصل اختياري معلّق كان يمنع skipWaiting فلا تتفعل النسخة
         // الجديدة رغم نجاح الحرجة (مراجعة 14:56): مهلة لكل اختياري.
         // مهلة الاختياري سباق وعد بلا قلب جيل، فجلب بطيء كتب في الكاش

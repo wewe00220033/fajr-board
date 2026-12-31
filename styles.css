@@ -1,4 +1,4 @@
-/* fajr-ui v88
+/* fajr-ui v89
   مبادرة رجال الفجر — هيكل ورقي: أبيض وحبر وخطوط فاصلة.
   من غير بطاقات، من غير ظلال، من غير زوايا دائرية. دفتر سجل مطبوع على الشاشة.
 */
@@ -89,6 +89,7 @@ code {
 
 .muted { color: var(--muted); }
 .note { color: var(--ink-soft); font-size: 0.94rem; margin: 10px 0 0; }
+.dialog-error { color: var(--absent-bg); font-weight: 700; }
 
 /* ---------- الترويسة ---------- */
 

@@ -462,6 +462,25 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     }
   }
 
+  // إشعار الحظر الدائم كان بعد فرع صفر التوصيل فلا يصل أبدًا عند فشل
+  // الكل، وقائمته بلا سقف تتجاوز 4096 فتُبتلع (مراجعة 10:26): الإشعار
+  // قبل الفرع وبقائمة مقصوصة معلنة العدد.
+  const permanent = failures.filter((f) => f.permanent);
+  let ownerNotified = false;
+  if (permanent.length) {
+    const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
+    const ownerId2 = /^[1-9]\d{0,14}$/.test(ownerRaw2) ? Number(ownerRaw2) : NaN;
+    if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {
+      try {
+        const shown = permanent.slice(0, 10).map((f) => f.chatId).join('، ');
+        await sendMessage(env, ownerId2,
+          `⚠️ التذكير ما وصلش لـ${shown}${permanent.length > 10 ? ` و${permanent.length - 10} تانيين` : ''}: غالبًا حظر البوت أو لسه ما بعتش /start. خليه يفك الحظر ويبعت /start.`,
+          undefined, fetchFn);
+        ownerNotified = true;
+      } catch { /* الإشعار أفضل جهد؛ الفشل نفسه في failures ويُرمى في scheduled */ }
+    }
+  }
+
   if (delivered === 0) {
     // نتيجة غامضة (200 بجسم فاسد) قد تكون وصلت: فك الحجز كرّر التذكير
     // في نفس الخانة (تدريب 19:56 منفذ) فالحجز يبقى والسبب معلن.
@@ -470,23 +489,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     }
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
-  }
-  // مشرف حظر البوت/لم يبدأه كان يفقد التذكير صامتًا كل يوم والمالك لا
-  // يعرف (تدريب 19:56 منفذ): إشعار مرة في الخانة باسم المعرّف والعلاج.
-  const permanent = failures.filter((f) => f.permanent);
-  let ownerNotified = false;
-  if (permanent.length) {
-    const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-    const ownerId2 = /^[1-9]\d{0,14}$/.test(ownerRaw2) ? Number(ownerRaw2) : NaN;
-    if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {
-      try {
-        await sendMessage(env, ownerId2,
-          `⚠️ التذكير ما وصلش لـ${permanent.map((f) => f.chatId).join('، ')}: غالبًا حظر البوت أو لسه ما بعتش /start. خليه يفك الحظر ويبعت /start.`,
-          undefined, fetchFn);
-        ownerNotified = true;
-      } catch { /* الإشعار أفضل جهد؛ الفشل نفسه في failures ويُرمى في scheduled */ }
-    }
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}), ...(ownerNotified ? { ownerNotified } : {}) };
   }
 
   return { sent: true, date, hour, slot, recipients, delivered, failures, ...(revokedDuringDelivery ? { revokedDuringDelivery } : {}), ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };

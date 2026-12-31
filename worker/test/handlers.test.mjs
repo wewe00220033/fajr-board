@@ -1207,7 +1207,11 @@ test('حارس الخطة: غياب chat.type رفض وشاشة تسجيل ال�
   const future = await handleUpdate(
     { callback_query: { id: 'cb-f', from: { id: 999 }, data: 'rec:2999-01-01',
       message: { message_id: 9, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
-  assert.equal(future.reason, 'bad-date', 'شاشة تسجيل مستقبلية اتفتحت');
+  // مستقبل البوت صار شاشة مسح تصحيحي فقط (مراجعة 10:26) لا رفضًا:
+  // السجل المستقبلي المسموم له مخرج، وأزرار حاضر/غائب غائبة.
+  assert.equal(future.handled, true, 'شاشة مسح مستقبلي في البوت مرفوضة');
+  assert.ok(!JSON.stringify(sent.at(-1).reply_markup ?? {}).includes('حاضر ✓'),
+    'شاشة المستقبل فيها زر حاضر');
 });
 
 test('حارس الخطة: تغيير يوم مسجل يكتب القيمة الجديدة وnormalizeStatus نصي فقط', async () => {
@@ -5385,4 +5389,77 @@ test('حارس الخطة: حجب تركيب ترميز وفواصل ومعزو�
   const res = await recordAllPresent({ DB }, '2026-12-28', 'test');
   assert.deepEqual(res.isolated, [2], 'معزول تعارض الهوية اختفى من نتيجة الكل حاضر');
   assert.equal(res.recorded, 1, 'الكل حاضر سجّل معزولًا');
+});
+
+test('حارس الخطة: دوران ومهلة حظر وحجز نصي ومسح مستقبلي وإعادة idempotent (10:26)', async () => {
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init?.body ?? '{}'));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text } });
+  const press = (data) => ({ callback_query: { id: 'cb-1026', from: { id: 999 }, data, message: { message_id: 9, chat: { id: 999, type: 'private' } } } });
+
+  // تدريب 10:26: دوران متعارضان ابتلع أولهما في الاسم ومنح الثاني.
+  const fake1 = fakeDb();
+  await handleUpdate(msg('/adduser 123456789 أحمد admin viewer'),
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake1.DB }, fetchFn);
+  assert.ok(sent.at(-1).text.includes('ملتبسة'), 'دوران في أمر واحد بلا توضيح');
+  assert.ok(!fake1.writes.some((w) => w.sql.includes('INSERT INTO telegram_users')),
+    'دوران في أمر واحد كتبا صلاحية');
+
+  // تدريب 10:26: إعادة نفس طلب CAS بعد التزامه رجعت تعارضًا مضللًا.
+  const fake2 = fakeDb();
+  const env2 = { DB: fake2.DB };
+  assert.equal(await recordStatus(env2, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: null }), true);
+  assert.equal(await recordStatus(env2, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: null }), true,
+    'إعادة نفس الطلب بعد التزامه ليست idempotent');
+  assert.equal(await recordStatus(env2, { date: '2026-12-28', participantId: 1, status: null, updatedBy: 'test', expected: 'present' }), true);
+  assert.equal(await recordStatus(env2, { date: '2026-12-28', participantId: 1, status: null, updatedBy: 'test', expected: 'present' }), true,
+    'إعادة نفس المسح بعد التزامه ليست idempotent');
+
+  // مراجعة 10:26: فشل حجز رسالة نصية كان صمتًا كاملًا.
+  const fake3 = fakeDb();
+  const orig3 = fake3.DB.prepare;
+  fake3.DB.prepare = (sql) => {
+    const stmt = orig3(sql);
+    if (sql.includes('INSERT OR IGNORE INTO processed_updates')) {
+      stmt.run = async () => ({ success: false, meta: { changes: 0 } });
+    }
+    return stmt;
+  };
+  const claimRes = await handleUpdate({ update_id: 777001, ...msg('/start') },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake3.DB }, fetchFn);
+  assert.equal(claimRes.reason, 'claim-failed');
+  assert.ok(sent.at(-1).text.includes('حصل خطأ'), 'فشل حجز نصي بلا رسالة للمستخدم');
+
+  // مراجعة 10:26: كتابة بوت أثناء flood-wait معروف التزمت بلا تأكيد.
+  const fake4 = fakeDb();
+  const orig4 = fake4.DB.prepare;
+  fake4.DB.prepare = (sql) => {
+    const stmt = orig4(sql);
+    if (sql.includes("key = 'tg_retry_until'")) {
+      stmt.first = async () => ({ value: String(Date.now() + 3600 * 1000) });
+    }
+    return stmt;
+  };
+  const floodRes = await handleUpdate(press('set:2026-12-28:1:present'),
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake4.DB }, fetchFn);
+  assert.equal(floodRes.reason, 'rate-limited', 'كتابة بوت أثناء مهلة حظر معروفة نفذت');
+  assert.ok(!fake4.writes.some((w) => w.sql.startsWith('INSERT INTO records')),
+    'كتابة بوت التزمت أثناء مهلة الحظر');
+
+  // مراجعة 10:26: شاشة مستقبل في البوت مسح تصحيحي فقط، وstart_date
+  // الفاسد يظهر للمالك في اللوحة لا اللوج بس.
+  const fake5 = fakeDb({ settingsRows: [{ key: 'start_date', value: '2026-13-01' }] });
+  const env5 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake5.DB };
+  const futureDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const recRes = await handleUpdate(press(`rec:${futureDate}`), env5, fetchFn);
+  assert.equal(recRes.handled, true, 'شاشة مسح مستقبلي في البوت مرفوضة');
+  const buttons = JSON.stringify(sent.at(-1).reply_markup ?? {});
+  assert.ok(buttons.includes('مسح ؟') && !buttons.includes('حاضر ✓') && !buttons.includes('الكل حاضر'),
+    'شاشة المستقبل ليست مسحًا تصحيحيًا فقط');
+  await handleUpdate(press('board'), env5, fetchFn);
+  assert.ok(sent.at(-1).text.includes('start_date'), 'start_date الفاسد صامت عن المالك');
 });

@@ -1,4 +1,4 @@
-/* fajr-ui v88
+/* fajr-ui v89
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -851,6 +851,11 @@ function renderRecord() {
     btn.hidden = !admin;
     btn.disabled = future || state.busy;
   });
+  // مسح اليوم التجميعي للمستقبل كان معطّلًا رغم سماح الخادم والمسح
+  // الفردي (مراجعة 10:26): التصحيح الجماعي مفعّل عند وجود سجل شاذ.
+  if (admin && future && !state.busy) {
+    $('clearDayBtn').disabled = state.participants.every((p) => !statusOn(state.selected, p.id));
+  }
   // زرارا الكل حاضر/مسح اليوم كانا يبقيان مفعّلين بلا حاجة والضغط رسالة
   // فقط (مراجعة 22:26): تعطيل عند اكتمال اليوم/فراغه زي مسح الفردي.
   if (admin && !future && !state.busy) {
@@ -1123,22 +1128,28 @@ async function recordMany(entries, aggregateKind) {
   let savedCount = 0;
   const savedEntries = [];
   let conflicts = 0;
+  const entryFailures = [];
   try {
     for (const entry of entries) {
       try {
         await postRecord(entry.date, entry.participantId, entry.status, token, entry.expected);
       } catch (entryErr) {
         // تعارض CAS لمشارك واحد كان يوقف باقي «الكل حاضر» رغم استقلالهم
-        // (مراجعة 01:56 منفذة): 409 وحده يكمل، وغيره يوقف كالمعتاد.
-        if (entryErr.status !== 409) throw entryErr;
-        conflicts += 1;
-        continue;
+        // (مراجعة 01:56 منفذة): 409 يكمل، وخطأ خاص بمشارك (400/404
+        // تعطيل/حذف بعد التحميل) يكمل ويسمّى، وغيره يوقف (10:26).
+        if (entryErr.status === 409) { conflicts += 1; continue; }
+        if (entryErr.status === 400 || entryErr.status === 404) {
+          entryFailures.push(state.participants.find((p) => p.id === entry.participantId)?.name ?? ('#' + entry.participantId));
+          continue;
+        }
+        throw entryErr;
       }
       savedCount += 1;
       savedEntries.push(entry);
     }
-    if (conflicts > 0) {
-      const conflictErr = new Error('تعارض مع تغيير من سطح تاني في ' + conflicts + ' من التسجيلات');
+    if (conflicts > 0 || entryFailures.length) {
+      const conflictErr = new Error((conflicts ? 'تعارض مع تغيير من سطح تاني في ' + conflicts + ' من التسجيلات' : '')
+        + (entryFailures.length ? (conflicts ? '، و' : '') + 'ما اتسجلش لـ' + entryFailures.join('، ') + ' (يمكن اتعطّل أو اتحذف)' : ''));
       conflictErr.status = 409;
       throw conflictErr;
     }
@@ -1418,6 +1429,7 @@ function wireEvents() {
       return;
     }
     dialogMode = state.mode;
+    $('adminDialogError').hidden = true;
     $('adminDialogNote').textContent = adminDialogNote();
     $('adminTokenInput').value = '';
     if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -1432,21 +1444,24 @@ function wireEvents() {
     if (dialogMode !== state.mode) {
       dialogMode = state.mode;
       $('adminDialogNote').textContent = adminDialogNote();
-      showMessage('الوضع اتغير أثناء فتح الحوار — اقرا النص الجديد ودوس دخول تاني للتأكيد.', 'error');
+      // رسالة الصفحة خلف الحوار المودال لا تُرى (مراجعة 10:26): الخطأ
+      // داخل الحوار نفسه في كل فروعه.
+      $('adminDialogError').textContent = 'الوضع اتغير أثناء فتح الحوار — اقرا النص الجديد ودوس دخول تاني للتأكيد.';
+      $('adminDialogError').hidden = false;
       return;
     }
     const token = $('adminTokenInput').value.trim();
     // توكن ملفوف بسطر/مسافة داخلية كان يتحفظ ويفشل بصورة مضللة (مراجعة 15:56)
     // هيدر Authorization لازم ASCII: توكن عربي/إيموجي يتخزن ثم كل تسجيل
     // يقع قبل الخادم بلا 401 يمسحه (تدريب+مراجعة 16:56)
-    if (!token || /[^\x21-\x7E]/.test(token)) { showMessage('التوكن لازم يكون حروفًا وأرقامًا إنجليزية ورموزًا بس، من غير مسافات أو عربي — انسخه من جديد.', 'error'); return; }
+    if (!token || /[^\x21-\x7E]/.test(token)) { $('adminDialogError').textContent = 'التوكن لازم يكون حروفًا وأرقامًا إنجليزية ورموزًا بس، من غير مسافات أو عربي — انسخه من جديد.'; $('adminDialogError').hidden = false; return; }
     // فشل الحفظ كان يُبتلع والرسالة تعلن التفعيل كذبًا (مراجعة 17:26، قاعدة 31)
     const tokenKey = state.mode === 'demo' ? DEMO_ADMIN_KEY : ADMIN_KEY;
     // القراءة الراجعة برّه try كانت ترمي في بيئة تخزين محظور بلا رسالة
     // (مراجعة 16:56): الحفظ والقراءة في نفس المحاولة.
     let savedToken = null;
     try { localStorage.setItem(tokenKey, token); savedToken = localStorage.getItem(tokenKey); } catch (err) { /* يتحقق تحت */ }
-    if (savedToken !== token) { showMessage('التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.', 'error'); return; }
+    if (savedToken !== token) { $('adminDialogError').textContent = 'التوكن ما اتحفظش على الجهاز (التخزين محظور أو ممتلئ) — وضع المشرف مش مفعّل.'; $('adminDialogError').hidden = false; return; }
     dialog.close();
     renderAll();
     showMessage(

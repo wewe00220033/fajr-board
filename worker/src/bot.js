@@ -211,6 +211,10 @@ export async function getSettings(env) {
       if (sd && !isValidDateString(sd)) { console.error('settings start_date invalid, ignored'); return ''; }
       return sd;
     })(),
+    // قيمة فاسدة ابتُلعت في اللوج بس فكل الأسطح سقطت للبداية الثابتة
+    // والمالك لا يعرف (مراجعة 10:26): علم صريح يصل لشاشة المالك.
+    startDateInvalid: typeof raw.start_date === 'string' && raw.start_date.trim() !== ''
+      && !isValidDateString(raw.start_date.trim()),
   };
 }
 
@@ -310,7 +314,7 @@ export async function getBoardData(env) {
     }
   }
 
-  const { startDate, ...publicSettings } = settings;
+  const { startDate, startDateInvalid, ...publicSettings } = settings;
   return {
     participants: validParticipants.map((p) => ({
       id: p.id,
@@ -342,6 +346,7 @@ export async function getBoardData(env) {
     records,
     settings: publicSettings,
     startDate,
+    startDateInvalid,
   };
 }
 
@@ -450,6 +455,10 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
       .bind(date, participantId).first();
     const curRaw = cur ? normalizeStatus(cur.status) : null;
     const curNorm = curRaw === 'present' || curRaw === 'absent' ? curRaw : null; // missing/غير معروف = ناقص كالعرض
+    // إعادة نفس الطلب بعد التزامه وضياع رده رجعت 409 «اتغيرت من سطح
+    // تاني» رغم أن الحالة المطلوبة حاصلة أصلًا (تدريب 10:26 منفذ):
+    // المطلوب حاصل = نجاح idempotent لا تعارض.
+    if (curNorm === status) return true;
     if (curNorm !== expected) return 'conflict';
     if (status !== null) return false;
   }
@@ -953,7 +962,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1000,6 +1009,9 @@ async function boardText(env, user) {
   if (!settings.showStreaks && isOwner(user)) {
     tail.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
   }
+  if (startDateInvalid && isOwner(user)) {
+    tail.push('⚠️ إعداد start_date في القاعدة مش تاريخ صالح فمتجاهل، والبداية شغالة بالثابتة 22/12 — صلّحه يدويًا لو قصدك بداية تانية.');
+  }
   return fitTelegramText([`🕌 ${settings.title}`, `📅 النهاردة: ${today}`, ''], itemLines, tail);
 }
 
@@ -1044,7 +1056,7 @@ async function recordScreen(env, date, page = 0) {
     // زر قديم قلب غيابًا أحدث صامتًا (تدريب 21:26 منفذ): الزر يحمل الحالة
     // اللي شافها وقت الرسم (p/a/n) والضغط عند اختلافها يعيد العرض بلا كتابة.
     const expected = status === 'present' ? 'p' : status === 'absent' ? 'a' : 'n';
-    if (date < INITIATIVE_START || (isValidDateString(startDate) && startDate >= INITIATIVE_START && date < startDate)) { // أزرار محكوم عليها بالرفض قبل start_date (مراجعة 05:26)
+    if (date < INITIATIVE_START || date > cairoNowParts().date || (isValidDateString(startDate) && startDate >= INITIATIVE_START && date < startDate)) { // أزرار محكوم عليها بالرفض قبل start_date (مراجعة 05:26)؛ والمستقبل مسح تصحيحي بس (مراجعة 10:26)
       // مسح تصحيحي قبل البداية مسموح خادميًا وغير قابل للوصول من أي سطح
       // (مراجعة 21:26): شاشة مسح فقط، لا حاضر/غائب قبل البداية.
       rows.push([btn(`${names.get(String(p.id))}: مسح ؟`, `set:${date}:${p.id}:none:${cur}:${expected}`)]);
@@ -1068,7 +1080,7 @@ async function recordScreen(env, date, page = 0) {
     if (cur < pages - 1) nav.push(btn('التالي ➡️', `rec:${date}:${cur + 1}`));
     rows.push(nav);
   }
-  if (date >= INITIATIVE_START && !(isValidDateString(startDate) && startDate >= INITIATIVE_START && date < startDate)) rows.push([btn('✅ الكل حاضر', `all:${date}`)]); // قبل start_date كل كتاباته مرفوضة (مراجعة 05:56)
+  if (date >= INITIATIVE_START && date <= cairoNowParts().date && !(isValidDateString(startDate) && startDate >= INITIATIVE_START && date < startDate)) rows.push([btn('✅ الكل حاضر', `all:${date}`)]); // قبل start_date كل كتاباته مرفوضة (مراجعة 05:56)
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: fitTelegramText([`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'], itemLines, tail), replyMarkup: inline(rows) };
 }
@@ -1297,6 +1309,18 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
   await sendMessage(env, ctx.chatId, text, replyMarkup, fetchFn, ctx.threadId);
 }
 
+// مهلة flood-wait المعروفة كانت توقف التذكير بس، وكتابات البوت تلتزم
+// بلا تأكيد لأن إجابتها 429 (مراجعة 10:26): قراءة المهلة قبل أي كتابة
+// بوت، وقيمة فوق السقف فساد يُتجاهل كمسار التذكير.
+async function floodWaitActive(env) {
+  try {
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'tg_retry_until'").first();
+    const until = Number(row?.value);
+    return Number.isFinite(until) && until > Date.now()
+      && until <= Date.now() + TG_RETRY_CAP_SECONDS * 1000;
+  } catch { return false; }
+}
+
 async function parseAddUser(env, text) {
   // سقف طول قبل أي مطابقة: سلسلة regex على نص مستخدم بلا سقف سطح
   // تعقيد أسي يكفيه عشرات الحروف قريبة المطابقة (بحث 06:56، OWASP).
@@ -1432,8 +1456,16 @@ async function parseAddUser(env, text) {
   // كلمة دور في غير آخر الأمر (أحمد admin شكرًا / admin أحمد) كانت
   // تُبتلع في الاسم ويُمنح viewer رغم قصد admin واضح (مراجعة 01:26):
   // توضيح ولا كتابة. الاسم «مشاهد» مع دور أخير صريح يفضل شغالًا.
+  // دوران متجاوران في آخر الأمر (أحمد admin viewer) ابتلع أولهما في
+  // الاسم ومنح الثاني صامتًا (تدريب 10:26 منفذ): كلمة دور ملاصقة
+  // للدور الأخير التباس، واسم يبدأ بدور (مشرف موقوف التسجيل) أو اسم
+  // «مشاهد» وحده مع دور صريح يفضلان شغالين.
   if (!roleMatch && rest.split(/\s+/).length > 1
     && rest.split(/\s+/).some((w) => /^(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(w))) {
+    return 'role-ambiguous';
+  }
+  if (roleMatch && rest.split(/\s+/).length > 1
+    && /^(admin|viewer|مشرف|مشرفة|مشاهد|مشاهدة|أدمن)$/i.test(rest.split(/\s+/).at(-1))) {
     return 'role-ambiguous';
   }
   // اسم علامات ترقيم فقط (--- admin) كان يُقبل ويمنح admin (مراجعة 01:26)
@@ -1696,6 +1728,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       return { handled: false, reason: 'claim-error' };
     }
     if (claimed !== true) {
+      // فشل الحجز للرسالة النصية كان صمتًا كاملًا والويبهوك 200 فلا
+      // إعادة تسليم (مراجعة 10:26): نفس رسالة فرع رمي الحجز.
+      if (!callback && claimed === false) {
+        await sendMessage(env, chatId, 'حصل خطأ، جرّب تاني.', undefined, fetchFn,
+          Number.isInteger(message.message_thread_id) ? message.message_thread_id : undefined).catch(() => {});
+      }
       if (callback) {
         await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id,
           text: claimed === false ? 'حصل خطأ، جرّب تاني.'
@@ -1793,6 +1831,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await answerCallback('طلب غير صالح.');
         return { handled: true, reason: 'bad-request' };
       }
+      // كتابة بوت أثناء flood-wait معروف تلتزم بلا تأكيد (مراجعة
+      // 10:26): أفعال الكتابة تقف قبل التنفيذ، والقراءة تكمل.
+      if (['set', 'all', 'vis', 'ustale', 'urole', 'uview', 'uedit', 'uactive', 'udel2'].includes(action)
+        && await floodWaitActive(env)) {
+        await answerCallback('البوت في مهلة حظر مؤقتة من Telegram — ما اتنفذش حاجة، جرّب بعد شوية.');
+        return { handled: true, reason: 'rate-limited' };
+      }
       if (action === 'menu') {
         if (!(await answerCallback())) return { handled: true, reason: 'rate-limited' };
         await reply(env, ctx, menuText(env, user, '🕌 مبادرة رجال الفجر\nاختار من القائمة:') + ownerHealthWarning(env, user), mainMenu(env, user), fetchFn);
@@ -1819,8 +1864,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         const date = args[0] === 'today' ? cairoNowParts().date : args[0];
         // شاشة تسجيل ليوم مستقبلي تعد بأزرار ترفض عند الضغط (مراجعة 14:26)
-        // وقبل البداية شاشة مسح تصحيحي فقط (مراجعة 21:26).
-        if (!isValidDateString(date) || date > cairoNowParts().date) {
+        // وقبل البداية شاشة مسح تصحيحي فقط (مراجعة 21:26)، والمستقبل
+        // زيها مسح تصحيحي فقط فالسجل المسموم له مخرج من البوت (10:26).
+        if (!isValidDateString(date)) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }
@@ -2369,6 +2415,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       if (ageSec > 900 || ageSec < -300) {
         await sendMessage(env, chatId, 'أمر إضافة المستخدمين ده قديم التوقيت فما اتنفذش عشان ما يدهسش قرار صلاحية أحدث — ابعته تاني دلوقتي لو لسه قصدك.', undefined, fetchFn, threadId);
         return { handled: true, reason: 'stale-command' };
+      }
+      // منح صلاحية أثناء flood-wait معروف يلتزم بلا تأكيد نجاح
+      // (مراجعة 10:26): وقوف قبل الكتابة وإعادة الإرسال بعد المهلة.
+      if (await floodWaitActive(env)) {
+        await sendMessage(env, chatId, 'البوت في مهلة حظر مؤقتة من Telegram — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.', undefined, fetchFn, threadId).catch(() => {});
+        return { handled: true, reason: 'rate-limited' };
       }
       const added = await parseAddUser(env, text);
       if (added === 'too-long') {
