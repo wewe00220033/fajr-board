@@ -187,7 +187,7 @@ test('الاتفاق: أزرار التسجيل والمسح موجودة للم
   assert.match(botJs, /غائب #', `set:\$\{date\}:\$\{p\.id\}:absent:\$\{cur\}:\$\{expected\}`/);
   assert.match(botJs, /مسح ؟', `set:\$\{date\}:\$\{p\.id\}:none:\$\{cur\}:\$\{expected\}`/);
   assert.match(botJs, /DELETE FROM records WHERE date = \? AND participant_id = \?/);
-  assert.ok((botJs.match(/if \(!canEdit\(user\)\)/g) ?? []).length >= 3, 'bot edit actions must stay permission-gated');
+  assert.ok((botJs.match(/if \(!canEdit\(user\)\)/g) ?? []).length >= 4, 'bot edit actions must stay permission-gated');
 });
 
 test('الاتفاق: الناقص يفضل ؟ ومش غياب', () => {
@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 349, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 351, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -1341,9 +1341,9 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 807,
-    'worker/test/handlers.test.mjs': 610,
-    'worker/test/reminders.test.mjs': 128,
+    'test/agreement.test.mjs': 811,
+    'worker/test/handlers.test.mjs': 640,
+    'worker/test/reminders.test.mjs': 137,
     'worker/test/streaks.test.mjs': 52,
   };
   for (const [file, floor] of Object.entries(floors)) {
@@ -2308,7 +2308,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 653, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 654, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 

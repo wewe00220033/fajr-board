@@ -1111,3 +1111,49 @@ test('حارس الخطة: اكتمال اليوم أثناء إرسال الت�
   assert.equal(sent.length, 1);
   db.close();
 });
+
+test('حارس الخطة: فشل إعادة فحص التذكير وصفر مشاركين أثناء الإرسال (02:26)', async () => {
+  // مراجعة 02:26 منفذة: فشل قراءة إعادة الفحص كان fail-open بنص قديم،
+  // وتعطيل الكل أثناء الإرسال اتصنف اكتمالًا فراغيًا.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const setup = () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+    db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (777, 'مشرف', 'admin', 1, 1, 1)").run();
+    db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-29', 1, 'present')").run();
+    const control = { failBoard: false };
+    const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+      async all() { if (control.failBoard && sql.includes('FROM participants')) throw new Error('D1 down');
+        return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+        return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+    return { db, DB, control };
+  };
+  const okFetch = (sent, hook) => async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    if (sent.length === 1) hook();
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } });
+  };
+
+  const a = setup();
+  const sentA = [];
+  const failResult = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: a.DB },
+    new Date('2026-12-29T09:00:00Z'), okFetch(sentA, () => { a.control.failBoard = true; }));
+  assert.equal(failResult.delivered, 1, 'نص قديم وصل بعد فشل إعادة الفحص');
+  assert.equal(failResult.recheckFailed, true, 'فشل إعادة الفحص بلا علم');
+  assert.equal(sentA.length, 1);
+  a.db.close();
+
+  const b = setup();
+  const sentB = [];
+  const zeroResult = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: b.DB },
+    new Date('2026-12-29T09:00:00Z'), okFetch(sentB, () => b.db.prepare('UPDATE participants SET active = 0').run()));
+  assert.equal(zeroResult.delivered, 1);
+  assert.equal(zeroResult.noParticipantsDuringDelivery, true, 'صفر مشاركين أثناء الإرسال بلا تصنيف');
+  assert.notEqual(zeroResult.completedDuringDelivery, true, 'صفر مشاركين اتصنف اكتمالًا');
+  b.db.close();
+});

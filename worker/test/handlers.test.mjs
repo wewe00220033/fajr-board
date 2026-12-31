@@ -4623,3 +4623,60 @@ test('حارس الخطة: لقطة قديمة وحجز تعديل واسم addu
     'صف جيل اتخلق لهدف غير موجود');
   db.close();
 });
+
+test('حارس الخطة: مشاهد والكل حاضر وustale وهمي وmeta غائبة وعلم شاذ وحجز تعديل رامٍ (02:26)', async () => {
+  // طفرة M5 تسربت ومراجعة 02:26 منفذة على SQLite حقيقي.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (555, 'مشاهد', 'viewer', 1, 0, 1), (123, 'هدف', 'viewer', 0, 0, 1), (777, 'محرر', 'admin', 1, 1, 1)").run();
+  let casNoMeta = false;
+  let claimThrows = false;
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() {
+      if (claimThrows && sql.includes('INSERT OR IGNORE INTO processed_updates')) throw new Error('claim down');
+      const r = db.prepare(sql).run(...(this.args ?? []));
+      if (casNoMeta && sql.startsWith('UPDATE telegram_users SET can_view')) return { success: true };
+      return { success: true, meta: { changes: Number(r.changes) } };
+    } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const pressAs = (id, data) => handleUpdate({ callback_query: { id: 'cb-' + data + id, from: { id }, data,
+    message: { message_id: 5, chat: { id, type: 'private' } } } }, envBot, fetchFn);
+
+  const viewerAll = await pressAs(555, 'all:2026-12-28');
+  assert.equal(viewerAll.reason, 'no-edit', 'مشاهد نفّذ الكل حاضر');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM records').get().n, 0, 'مشاهد كتب سجلات');
+
+  const ghost = await pressAs(999, 'ustale:424242:0');
+  assert.equal(ghost.reason, 'no-such-user');
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'ugen:424242'").get(), undefined,
+    'ustale خلق صف جيل لهدف وهمي');
+
+  casNoMeta = true;
+  const ambiguous = await pressAs(999, 'uview:123:1:0');
+  casNoMeta = false;
+  assert.equal(ambiguous.reason, 'write-ambiguous', 'غياب meta اتصنف قديمًا مؤكدًا');
+  assert.equal(db.prepare('SELECT can_view FROM telegram_users WHERE telegram_id = 123').get().can_view, 1);
+  assert.ok(sent.some((m) => /مش متأكد التغيير اتكتب/.test(m.text ?? '')), 'غموض meta بلا رسالة صريحة');
+
+  db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare('UPDATE telegram_users SET can_view = 2 WHERE telegram_id = 123').run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  const gen = Number(db.prepare("SELECT value FROM settings WHERE key = 'ugen:123'").get()?.value ?? 0);
+  const fixed = await pressAs(999, `uview:123:1:${gen}`);
+  assert.notEqual(fixed.reason, 'stale-user-button', 'علم شاذ 2 قفل الزر للأبد');
+  assert.equal(db.prepare('SELECT can_view FROM telegram_users WHERE telegram_id = 123').get().can_view, 1);
+
+  claimThrows = true;
+  const edited = await handleUpdate({ update_id: 9002, edited_message: {
+    from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/today' } }, envBot, fetchFn);
+  claimThrows = false;
+  assert.equal(edited.handled, false, 'رمي حجز التعديل اتختم تم');
+  db.close();
+});

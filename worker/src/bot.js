@@ -1333,7 +1333,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // رسالة خطأ صريحة كالمسار الرئيسي، وبلا تنفيذ أي أمر.
           await sendMessage(env, em.chat.id, 'حصل خطأ، جرّب تاني.', undefined, fetchFn,
             Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
-          return { handled: true, reason: 'edited-claim-error' };
+          return { handled: false, reason: 'edited-claim-error' };
         }
         if (editedClaimed === false) {
           // حجز بلا meta كان صامتًا ويُختم «تم» فيضيع الرد نهائيًا
@@ -1760,6 +1760,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, screen0.text, screen0.replyMarkup, fetchFn);
               return { handled: true, reason: 'bad-target' };
             }
+            // ustale لهدف وهمي كان يخلق صف ugen شاهدًا (مراجعة 02:26):
+            // فحص الوجود قبل حجز الجيل كأفعال الإدارة الأربعة.
+            const staleExists = await env.DB.prepare(
+              'SELECT telegram_id FROM telegram_users WHERE telegram_id = ?',
+            ).bind(targetId).first();
+            if (!staleExists) {
+              await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
+              return { handled: true, reason: 'no-such-user' };
+            }
             const staleClaim = await claimSettingGen(env, `ugen:${targetId}`, Number(args[1]));
             if (staleClaim !== true) {
               const screen0 = await userDetailScreen(env, targetId);
@@ -1819,9 +1828,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const sql = {
               urole: `UPDATE telegram_users SET role = ?, can_edit = ?
                 WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = ?`,
-              uview: `UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner' AND (COALESCE(can_view, 0) <> 0) = ?`,
-              uedit: `UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = 'admin' AND (COALESCE(can_edit, 0) <> 0) = ?`,
-              uactive: `UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner' AND (COALESCE(active, 0) <> 0) = ?`,
+              uview: `UPDATE telegram_users SET can_view = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner' AND (can_view IS 1) = ?`,
+              uedit: `UPDATE telegram_users SET can_edit = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) = 'admin' AND (can_edit IS 1) = ?`,
+              uactive: `UPDATE telegram_users SET active = ? WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner' AND (active IS 1) = ?`,
             }[action];
             const binds = action === 'urole'
               ? [args[1], args[1] === 'admin' ? 1 : 0, targetId, args[1] === 'admin' ? 'viewer' : 'admin']
@@ -1833,7 +1842,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, `⚠️ التغيير ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
               return { handled: true, reason: 'write-failed' };
             }
-            if (write.meta?.changes !== 1) {
+            if (!write.meta || typeof write.meta.changes !== 'number') {
+              // غياب meta غامض لا قديم مؤكد: الكتابة قد تكون التزمت
+              // فإعلان «ما اتغيّرش» يكذب فوق شاشة تقول العكس (مراجعة 02:26).
+              await reply(env, ctx, `⚠️ مش متأكد التغيير اتكتب ولا لا — راجع الحالة الحالية في الشاشة قبل ما تكرر.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+              return { handled: true, reason: 'write-ambiguous' };
+            }
+            if (write.meta.changes !== 1) {
               // صفر تغييرات = الحالة اتغيّرت من سطح/كتابة خارجية بعد رسم
               // الشاشة؛ إعلان نجاح هنا كذب (تدريب 01:56).
               await reply(env, ctx, `⚠️ المستخدم اتغيّر من وقت ما فتحت الشاشة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen.text}`, screen.replyMarkup, fetchFn);

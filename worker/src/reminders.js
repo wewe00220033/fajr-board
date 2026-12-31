@@ -374,17 +374,32 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
   let completedDuringDelivery = false;
+  let recheckFailed = false;
+  let noParticipantsDuringDelivery = false;
   for (const chatId of recipients) {
     // نص لقطة واحدة تقادم أثناء الإرسال التسلسلي: اكتمال اليوم بعد
     // أول مستلم كان يبعت لباقيهم اتهامًا لمسجَّلين (تدريب 01:56 منفذ).
     // إعادة فحص قبل كل أثر خارجي، والنص يُبنى من أحدث ناقصين.
     if (delivered > 0 || failures.length) {
       const nowFresh = await getBoardData(env).catch(() => null);
-      if (nowFresh && dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete) {
+      if (!nowFresh) {
+        // فشل قراءة إعادة الفحص كان fail-open: نص قديم يتهم مسجَّلين
+        // بعد اكتمال اليوم بلا علم (مراجعة 02:26). النص غير موثوق
+        // فالوقوف عن باقي المستلمين وعلم صريح في النتيجة.
+        recheckFailed = true;
+        break;
+      }
+      if (!nowFresh.participants.length) {
+        // صفر مشاركين أثناء الإرسال اكتمال فراغي يخفي انهيار القائمة
+        // (مراجعة 02:26): وقوف بتصنيفه الأحمر لا «اكتمل».
+        noParticipantsDuringDelivery = true;
+        break;
+      }
+      if (dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete) {
         completedDuringDelivery = true;
         break;
       }
-      if (nowFresh) text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]));
+      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]));
     }
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);
@@ -419,7 +434,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     }
     // محدش وصله حاجة: فك الحجز عشان الساعة الجاية جوه النافذة تحاول تاني.
     await releaseClaim();
-    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
+    return { sent: false, date, hour, slot, reason: 'no-delivery', recipients, failures, releaseFailed, ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
   }
   // مشرف حظر البوت/لم يبدأه كان يفقد التذكير صامتًا كل يوم والمالك لا
   // يعرف (تدريب 19:56 منفذ): إشعار مرة في الخانة باسم المعرّف والعلاج.
@@ -438,5 +453,5 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     }
   }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
 }
