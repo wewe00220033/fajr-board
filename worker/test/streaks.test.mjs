@@ -258,3 +258,11 @@ test('حارس الخطة 00:26: ✅/❌ وكاملة العرض حالات مع
   assert.equal(normalizeStatus('ＰＲＥＳＥＮＴ'), STATUS.PRESENT);
   assert.equal(dayCompleteness([{ id: 1 }], { 1: '✅' }).complete, true, 'يوم ✅ لم يكتمل فالتذكير ينقّ');
 });
+
+test('حارس الخطة 00:56: حالة بمحارف Cf/U+061D/U+034F معروفة لا ناقصة', () => {
+  assert.equal(normalizeStatus('غائب\u061D'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('غائب\u2064'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('present\u206A'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('حاضر\u034F'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('Ａｂｓｅｎｔ'), STATUS.ABSENT);
+});

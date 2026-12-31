@@ -1,4 +1,4 @@
-/* fajr-ui v116
+/* fajr-ui v117
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -310,7 +310,7 @@ function normalizeBoard(data, demo = false) {
         // نفس مجموعة shared/streaks بالضبط: نسخة الواجهة نقصت
         // LRM/RLM/WJ/SHY/ALM فسقط غياب حقيقي ناقصًا (تدريب 20:26 منفذ)
         const norm = typeof status === 'string'
-          ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061C\u00AD\u200B-\u200F\u2060\uFE0E\uFE0F]/g, '').trim() : '';
+          ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').trim() : '';
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy

@@ -6827,3 +6827,53 @@ test('حارس الخطة 00:26: توأم Cf وحراس أنواع وصيغ سر
     assert.equal(await res.text(), '', `HEAD ${path} حمل جسمًا`);
   }
 });
+
+test('حارس الخطة 00:56: غياب كامل العرض مختلط وCf ومفتاح إعدادات كامل العرض وسر مقسوم وsort نصي وHEAD 500', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  // غياب Ａｂｓｅｎｔ مختلط الحالة: preserveAbsent وCAS يريانه غيابًا
+  // (قاعدة قديمة بلا CHECK على status)
+  db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-31', 1, 'Ａｂｓｅｎｔ')").run();
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-31', participantId: 1, status: 'present', preserveAbsent: true }),
+    'skipped-absent', 'غياب كامل العرض مختلط انقلب بلا تأكيد');
+  assert.equal(db.prepare("SELECT status FROM records WHERE participant_id = 1").get().status, 'Ａｂｓｅｎｔ');
+  // غائب+U+061D (Cf-adjacent) نفس الحكم
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-31', 2, 'غائب\u061D')").run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-31', participantId: 2, status: 'present', preserveAbsent: true }),
+    'skipped-absent', 'غياب بمحرف U+061D انقلب بلا تأكيد');
+  // مفتاح إعدادات كامل العرض يطبق قصد الإخفاء لا يُبتلع
+  db.prepare("INSERT INTO settings (key, value) VALUES ('ｓｈｏｗＳｔｒｅａｋｓ', '0')").run();
+  assert.equal((await getSettings({ DB })).showStreaks, false, 'مفتاح كامل العرض ابتُلع ورجع الإظهار');
+  // sort نصي (قاعدة بلا affinity): ترتيب الحمولة كالويب، غير الرقمي
+  // أخيرًا بالمعرّف لا معجميًا ('10' قبل '2' في SQL)
+  const mockDb = { prepare: (sql) => ({ bind() { return this; }, async all() {
+    if (sql.includes('FROM participants')) return { results: [
+      { id: 1, name: 'أ', base_streak: 0, sort: '10', active: 1 },
+      { id: 2, name: 'ب', base_streak: 0, sort: '2', active: 1 },
+      { id: 3, name: 'ج', base_streak: 0, sort: 0, active: 1 }] };
+    return { results: [] }; } }) };
+  const board = await getBoardData({ DB: mockDb });
+  assert.deepEqual(board.participants.map((p) => p.id), [3, 1, 2], 'sort نصي رتّب البوت غير الويب');
+  // سر مقسوم 11+11+11 على الأسماء يُحجب مجمّعًا
+  const secret = 'Kx7Qm9Zp2LwRt4Vb8Ns3YdFg6Hj1Kc5Za';
+  db.prepare('UPDATE participants SET name = ? WHERE id = 1').run(secret.slice(0, 11));
+  db.prepare('UPDATE participants SET name = ? WHERE id = 2').run(secret.slice(11, 22));
+  db.prepare('UPDATE participants SET name = ? WHERE id = 3').run(secret.slice(22));
+  const board2 = await getBoardData({ DB, ADMIN_TOKEN: secret });
+  assert.ok(board2.participants.every((p) => p.name === '«محجوب»'), 'سر مقسوم على الحقول اتبث قابلًا للتركيب');
+  db.close();
+  // HEAD عند خطأ 500 بلا جسم كـ404/405
+  const res500 = await worker.fetch(new Request('https://x.test/api/board?view=v', { method: 'HEAD' }),
+    { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', DB: { prepare() { throw new Error('d1 down'); } } });
+  assert.equal(res500.status, 500);
+  assert.equal(await res500.text(), '', 'جسم على HEAD في رد 500');
+});

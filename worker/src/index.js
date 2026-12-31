@@ -585,7 +585,9 @@ export default {
       return stripHead(json(request, env, { error: nearMissPath(url.pathname) }, 404));
     } catch (err) {
       console.error('fetch error:', err);
-      return json(request, env, { error: 'حصل خطأ داخلي.' }, 500);
+      const res500 = json(request, env, { error: 'حصل خطأ داخلي.' }, 500);
+      // جسم على HEAD عند 500 وحده بعد تجريد 404/405 (مراجعة 00:56)
+      return request.method === 'HEAD' ? new Response(null, { status: res500.status, headers: res500.headers }) : res500;
     }
   },
 

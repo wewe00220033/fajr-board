@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v116';
+const CACHE = 'fajr-board-v117';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=116',
-  'app.js?v=116',
+  'styles.css?v=117',
+  'app.js?v=117',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -188,7 +188,10 @@ self.addEventListener('install', (event) => {
         // بعد حسم التثبيت وskipWaiting (مراجعة 22:26 منفذة في vm): جيل
         // خاص بالاختيارية يُقلب بعد حسمها فلا كتابة متأخرة تبدأ بعده.
         const optionalGeneration = precacheGeneration;
-        await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a, optionalGeneration), 5000, undefined)));
+        // فشل اختياري ابتُلع بلا أثر ثم مسح التفعيل السابق الحامل له
+        // (مراجعة 00:56): إعلان لكل أصل فاشل، والنسخ من السابق عند التفعيل.
+        const optionalResults = await Promise.allSettled(OPTIONAL_ASSETS.map((a) => withTimeout(precacheOne(cache, a, optionalGeneration), 5000, undefined)));
+        optionalResults.forEach((r, i) => { if (r.status === 'rejected' || r.value === undefined) console.error('optional precache failed:', OPTIONAL_ASSETS[i]); });
         precacheGeneration += 1;
       })
       .then(() => Promise.resolve(self.skipWaiting()).catch(() => {})) // رفض skipWaiting لا يفشل كاشًا سليمًا (مراجعة 15:26)
@@ -225,6 +228,19 @@ self.addEventListener('activate', (event) => {
         }));
         const complete = matched.length === ASSETS.length && identity.every(Boolean);
         if (!complete) { console.error('activate: current cache incomplete, keeping previous caches'); return; }
+        // اختياري غائب من الحالية وحاضر في سابقة كان يُمسح معها (مراجعة
+        // 00:56): نسخ الناقص من أحدث سابقة قبل حذف أي سابق، أفضل جهد.
+        const olderKeys = keys.filter((k) => /^fajr-board-v\d+$/.test(k) && Number(k.match(/v(\d+)$/)[1]) < Number(CACHE.match(/v(\d+)$/)[1]))
+          .sort((a, b) => Number(b.match(/v(\d+)$/)[1]) - Number(a.match(/v(\d+)$/)[1]));
+        for (const asset of OPTIONAL_ASSETS) {
+          try {
+            if (await withTimeout(cache.match(asset, { ignoreVary: true }), 1500, undefined).catch(() => undefined)) continue;
+            for (const k of olderKeys) {
+              const hit = await withTimeout(caches.open(k).then((c) => c.match(asset, { ignoreVary: true })).catch(() => undefined), 1500, undefined);
+              if (hit) { await withTimeout(cache.put(asset, hit.clone()), 1500, undefined).catch(() => {}); break; }
+            }
+          } catch { /* نسخ اختياري أفضل جهد */ }
+        }
         await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && Number(k.match(/v(\d+)$/)[1]) < Number(CACHE.match(/v(\d+)$/)[1])).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false))); // تفعيل نسخة أقدم مسح كاش أحدث منها (مراجعة 21:56)
       })
       .catch(() => {})

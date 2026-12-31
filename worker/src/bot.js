@@ -147,10 +147,29 @@ export function isValidDateString(value) {
 // تجريد التشكيل/التطويل داخل SQL بنفس مجموعة normalizeStatus
 // (U+0640، U+064B–U+065F، U+0670): مساعد واحد لكل استعلام حالة،
 // فاستعلام تأكيد «الكل حاضر» فاته التجريد وحده (مراجعة 07:26).
+// طي كامل العرض حرفًا حرفًا في SQL: تعداد الصيغ الطرفية (ａｂｓｅｎｔ/
+// ＡＢＳＥＮＴ) فاته المختلط Ａｂｓｅｎｔ فانقلب غياب بلا تأكيد (تدريب
+// 00:56)؛ التطبيع دالة لا قائمة صيغ.
+export const fullwidthFoldSql = (col) => {
+  let expr = col;
+  for (let i = 0; i < 26; i += 1) {
+    expr = `replace(${expr}, char(${0xFF21 + i}), '${String.fromCharCode(97 + i)}')`;
+    expr = `replace(${expr}, char(${0xFF41 + i}), '${String.fromCharCode(97 + i)}')`;
+  }
+  return expr;
+};
 export const statusNormSql = (col) => {
-  const stripMarks = [1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 1564, 173, 8203, 8204, 8205, 8206, 8207, 8288, 65038, 65039] // ZWSP/ZWNJ/ZWJ/FE0E/FE0F كـnormalizeStatus (تدريب 13:56)
+  // كل Cf في BMP + U+061D/U+034F كـnormalizeStatus: غائب+U+061D/U+2064
+  // سقط مجهولًا وانقلب بلا تأكيد (مراجعة 00:56)
+  const cf = [0x00AD,0x0600,0x0601,0x0602,0x0603,0x0604,0x0605,0x061C,0x06DD,0x070F,0x0890,0x0891,0x08E2,0x180E,
+    ...Array.from({ length: 16 }, (_, i) => 0x200B + i),
+    ...Array.from({ length: 5 }, (_, i) => 0x202A + i),
+    ...Array.from({ length: 5 }, (_, i) => 0x2060 + i),
+    ...Array.from({ length: 10 }, (_, i) => 0x2066 + i),
+    0xFEFF, 0xFFF9, 0xFFFA, 0xFFFB];
+  const stripMarks = [...new Set([1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 1565, 847, 65038, 65039, ...cf])]
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
-  return `lower(trim(${stripMarks}, ${SQL_WS}))`;
+  return `lower(trim(${fullwidthFoldSql(stripMarks)}, ${SQL_WS}))`;
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -317,6 +336,25 @@ export const scrubSecrets = (env, text) => {
   return out;
 };
 
+// سر مقسوم 11+11+11 على أسماء مشاركين مرّ كل مقطع تحت عتبة الحقل
+// الواحد واتبث قابلًا للتركيب (تدريب 00:56): الفحص على الحمولة
+// المجمّعة أيضًا، لا كل حقل وحده.
+export const containsJoinedSecret = (env, fields) => {
+  const core = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const joined = core(fields.join(''));
+  if (!joined) return false;
+  for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
+    const raw = env?.[k];
+    const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint') ? String(raw).trim() : '';
+    const cv = core(v);
+    if (cv.length >= 12 && joined.includes(cv)) {
+      console.error('display fields joined contained env secret, redacted:', k);
+      return true;
+    }
+  }
+  return false;
+};
+
 export async function getSettings(env) {
   // قراءة كل الصفوف كانت تجلب مفاتيح ugen:* المتراكمة بلا حذف في كل جلب
   // لوحة (مراجعة 21:26 منفذة بـ504 صفوف): المفاتيح المعروفة بس.
@@ -325,10 +363,10 @@ export async function getSettings(env) {
   const results = assertD1Read(await env.DB.prepare(
     // trim(key) وحده يقصّ المسافة فقط فمفتاح بتاب/NBSP ابتُلع قصد
     // إخفائه رغم SQL_WS الجاهزة (مراجعة 19:26): نفس مجموعة البياض.
-    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')`, // مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
+    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(${fullwidthFoldSql('key')}, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')`, // مفتاح كامل العرض ابتُلع بلا تشخيص (تدريب 00:56)؛ مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
   ).all(), 'settings').map((r) => ({
     ...r,
-    key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).trim().toLowerCase()] ?? r.key,
+    key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).normalize('NFKC').trim().toLowerCase()] ?? r.key, // كامل العرض لقانوني كالمسافة/الحالة (تدريب 00:56)
   }));
   // صفوف settings مكررة (قاعدة بلا PK): آخر-يكسب رهينة ترتيب الصفوف
   // (مراجعة 10:56 منفذة): المتطابق يُطوى والمتعارض يسقط للافتراضي معلنًا.
@@ -546,8 +584,13 @@ export async function getBoardData(env) {
     diagnose(p.id, 'duplicate-conflict');
     console.error('board participant duplicate conflict dropped:', p.id);
   }
+  // sort نصي رتّبه SQL معجميًا والويب أخّره كله فتباعد ترتيب البوت عن
+  // الموقع لنفس الأشخاص (مراجعة 00:56): إعادة فرز بمفتاح حمولة الويب.
+  const sortKey = (p) => (typeof p.sort === 'number' && Number.isFinite(p.sort)) ? p.sort
+    : p.sort === -Infinity ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
   const validParticipants = [...byParticipantId.values()]
-    .filter((p) => !conflictParticipantIds.has(p.id));
+    .filter((p) => !conflictParticipantIds.has(p.id))
+    .sort((a, b) => (sortKey(a) - sortKey(b)) || (a.id - b.id));
   const validIds = new Set(validParticipants.map((p) => p.id));
   const records = {};
   const conflictCells = new Set();
@@ -611,10 +654,12 @@ export async function getBoardData(env) {
   // مرئي صالح لا يُعدّ معزولًا ولو له صف شاذ مطوي/مرافق (مراجعة 17:56)
   const isolatedIdSet = new Set([...conflictParticipantIds].map(String).concat([...invalidIds]));
   for (const p of validParticipants) isolatedIdSet.delete(String(p.id));
+  const displayNames = validParticipants.map((p) => safeName(scrubSecrets(env, p.name)));
+  const joinedSecret = containsJoinedSecret(env, [publicSettings.title, ...displayNames]);
   return {
-    participants: validParticipants.map((p) => ({
+    participants: validParticipants.map((p, i) => ({
       id: p.id,
-      name: safeName(scrubSecrets(env, p.name)), // سقف/تعقيم وحجب سر ملصوق عند حد القراءة (17:56، تدريب 05:26)
+      name: joinedSecret ? '«محجوب»' : displayNames[i], // سر مقسوم على الحقول (تدريب 00:56)
       // base_streak نصي بأرقام عربية (١٧) أو كسري من استيراد كان يصفّر
       // السلسلة صامتًا (تدريب 04:00 منفذ): تطبيع أرقام عربية عند حد
       // القراءة، وغير الصالح صفر معلن في اللوج لا تمرير خام.
@@ -654,7 +699,7 @@ export async function getBoardData(env) {
     orphanRecordCount,
     invalidRecordCount,
     unknownStatusCount,
-    settings: publicSettings,
+    settings: joinedSecret ? { ...publicSettings, title: '«محجوب»' } : publicSettings,
     startDate,
     startDateInvalid,
     startDateOutOfRange,
