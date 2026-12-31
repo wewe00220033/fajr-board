@@ -652,7 +652,16 @@ export async function tg(env, method, payload, fetchFn = fetch) {
       ? rawRetry
       : typeof rawRetry === 'string' && /^\d+$/.test(rawRetry) ? Number(rawRetry) : NaN;
     if (retryAfter >= 0) err.retryAfter = retryAfter;
-    else { const hs = res.headers?.get?.('retry-after'); if (typeof hs === 'string' && /^\d+$/.test(hs.trim())) err.retryAfter = Number(hs.trim()); }
+    else {
+      const hs = res.headers?.get?.('retry-after');
+      if (typeof hs === 'string' && /^\d+$/.test(hs.trim())) err.retryAfter = Number(hs.trim());
+      // صيغة HTTP-date الثانية المشروعة لـRetry-After ضاعت مهلتها فلم
+      // تُحفظ tg_retry_until وأُعيد الضرب داخل الحظر (تدريب 15:56).
+      else if (typeof hs === 'string' && /GMT\s*$/i.test(hs.trim())) {
+        const t = Date.parse(hs.trim());
+        if (Number.isFinite(t)) err.retryAfter = Math.max(0, Math.ceil((t - Date.now()) / 1000));
+      }
+    }
     // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
     // رد بوت لم يوقف التذكير و429 التذكير لم يوقف الردود، وقيمة شاذة
     // (315360000) قفلت التذكيرات لسنين. الحفظ مركزي هنا بسقف معلن،
@@ -918,7 +927,9 @@ export const displayLabels = (items) => {
     for (const l of labels) counts.set(labelKeyOf(l.label), (counts.get(labelKeyOf(l.label)) ?? 0) + 1);
     let changed = false;
     for (const l of labels) {
-      const forged = l.label.match(/\(#(\d+)\)$/);
+      // مميّز مزوّر بأرقام عربية/مشرقية/كاملة العرض فلت من \d ASCII
+      // فبدا مميَّزًا بمعرّف غيره (تدريب 15:56): طيّ الأرقام قبل الفحص.
+      const forged = l.label.replace(/[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g, (c) => { const n = c.codePointAt(0); return String(n >= 0xFF10 ? n - 0xFF10 : n >= 0x06F0 ? n - 0x06F0 : n - 0x0660); }).match(/\(#(\d+)\)$/);
       if (counts.get(labelKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
         if (!l.label.endsWith(`(#${l.id})`)) { l.label = `${l.label} (#${l.id})`; changed = true; }
       }
@@ -1040,6 +1051,23 @@ function ownerHealthWarning(env, user) {
   // (مراجعة 15:26): الزر يظهر والكتابة تُرفض أو الرابط يموت.
   const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
   if (adminTok && adminTok === String(env.VIEW_TOKEN ?? '').trim()) parts.push('ADMIN_TOKEN يساوي VIEW_TOKEN فكل كتابة من الموقع مرفوضة — بدّل واحدًا منهما فورًا');
+  // تساوي أي سرين عبر الأسطح كان بلا تحذير إلا ADMIN=VIEW: VIEW منشور
+  // في config.js فمساواته WEBHOOK_SECRET تفتح تزوير ويبهوك باسم المالك
+  // (مراجعة 15:56).
+  const secretNames = ['ADMIN_TOKEN', 'VIEW_TOKEN', 'WEBHOOK_SECRET', 'BOT_TOKEN'];
+  for (let i = 0; i < secretNames.length; i += 1) {
+    for (let j = i + 1; j < secretNames.length; j += 1) {
+      if (secretNames[i] === 'ADMIN_TOKEN' && secretNames[j] === 'VIEW_TOKEN') continue;
+      const a = String(env[secretNames[i]] ?? '').trim();
+      const b = String(env[secretNames[j]] ?? '').trim();
+      if (a && a === b) parts.push(`${secretNames[i]} يساوي ${secretNames[j]} فتسريب أحدهما يكشف الآخر — بدّل واحدًا منهما فورًا`);
+    }
+  }
+  // غياب إعداد كامل كان صامتًا في سطح المالك فبدا عطل صلاحية/رابط
+  // (مراجعة 15:56).
+  if (!String(env.VIEW_TOKEN ?? '').trim()) parts.push('VIEW_TOKEN غير مضبوط فالمشاهدون ينزّلون للوضع التجريبي');
+  if (!String(env.BOARD_URL ?? '').trim()) parts.push('BOARD_URL غير مضبوط فزرارا فتح اللوحة والمشرف مخفيين');
+  if (!String(env.ALLOWED_ORIGIN ?? '').trim()) parts.push('ALLOWED_ORIGIN غير مضبوط فالموقع لا يقدر يكلم الـAPI من المتصفح');
   if (adminTok && /[^\x21-\x7E]/.test(adminTok)) parts.push('ADMIN_TOKEN فيه مسافات/محارف غير ASCII فرابط المشرف قد لا يقبله الموقع — بدّله بسر ASCII بلا مسافات');
   // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
   // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.

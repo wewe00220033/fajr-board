@@ -1,4 +1,4 @@
-/* fajr-ui v99
+/* fajr-ui v100
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -254,7 +254,7 @@ function normalizeBoard(data, demo = false) {
     for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
     let changed = false;
     for (const p of participants) {
-      const forged = p.name.match(/\(#(\d+)\)$/);
+      const forged = p.name.replace(/[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g, (c) => { const n = c.codePointAt(0); return String(n >= 0xFF10 ? n - 0xFF10 : n >= 0x06F0 ? n - 0x06F0 : n - 0x0660); }).match(/\(#(\d+)\)$/); // أرقام عربية/كاملة العرض في مميّز مزوّر (تدريب 15:56)
       if ((nameCounts.get(nameKey(p.name)) > 1 || (forged && forged[1] !== String(p.id)))
         && !p.name.endsWith(`(#${p.id})`)) { p.name = `${p.name} (#${p.id})`; changed = true; }
     }
@@ -1469,7 +1469,7 @@ function wireEvents() {
     if (e.key === null) {
       document.documentElement.dataset.theme = 'dark'; paintThemeBtn();
       state.period = loadPeriod(); state.showAll = false;
-      if (state.mode === 'demo' && !state.demoUnsaved && applyBoard(loadDemoData(), true)) renderAll(); else renderTable();
+      if (state.mode === 'demo' && !state.demoUnsaved && applyBoard(loadDemoData(), true)) renderAll(); else renderAll(); // المسح الكلي يطفي واجهة المشرف كمان لا الجدول بس (مراجعة 15:56)
       return;
     }
     // تفضيلات تبويب آخر (ثيم/فترة/عرض الكل) كانت تُقرأ عند التحميل بس
@@ -1479,6 +1479,9 @@ function wireEvents() {
       paintThemeBtn();
       return;
     }
+    // دخول/خروج مشرف في تبويب آخر كان لا يظهر هنا فتبقى حالة صلاحية
+    // معروضة كاذبة في الاتجاهين (مراجعة 15:56).
+    if (e.key === ADMIN_KEY || e.key === DEMO_ADMIN_KEY) { renderAll(); return; }
     if (e.key === PERIOD_KEY) { state.period = loadPeriod(); renderTable(); return; }
     if (e.key === SHOW_ALL_KEY) { state.showAll = e.newValue === '1'; renderTable(); return; }
     if (e.key === DEMO_KEY && state.mode === 'demo') {

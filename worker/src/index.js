@@ -305,7 +305,12 @@ async function handleWebhook(request, env) {
   // من غير WEBHOOK_SECRET مضبوط في env نرفض: webhook مفتوح يعني أي حد يقدر
   // يزوّر تحديثات باسم المالك.
   const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-  if (!envSecret(env.WEBHOOK_SECRET) || !safeEqual(secret, envSecret(env.WEBHOOK_SECRET))) {
+  // WEBHOOK_SECRET مساوٍ لتوكن منشور/موزّع (VIEW في config.js أو ADMIN
+  // في روابط المشرفين) يحوّل حامله لمزوّر ويبهوك: فشل مغلق (مراجعة 15:56).
+  const webhookSecret = envSecret(env.WEBHOOK_SECRET);
+  const secretShared = webhookSecret && (safeEqual(webhookSecret, envSecret(env.VIEW_TOKEN))
+    || safeEqual(webhookSecret, envSecret(env.ADMIN_TOKEN)));
+  if (!webhookSecret || secretShared || !safeEqual(secret, webhookSecret)) {
     return new Response('forbidden', { status: 403 });
   }
   let update;

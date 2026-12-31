@@ -35,6 +35,11 @@
 | `WEBHOOK_SECRET` | سر التحقق من webhook البوت | تولّده أنت عشوائيًا وطويلًا |
 | `BOARD_URL` | رابط اللوحة المنشورة | رابط GitHub Pages (خطوة 4) |
 | `ALLOWED_ORIGIN` | أصل الموقع المسموح له يكلم الـ Worker | نفس أصل رابط GitHub Pages |
+| `BOT_USERNAME` | اسم مستخدم البوت من غير `@` لقبول الأوامر الموجّهة له (`/start@اسم_البوت`) | من BotFather (خطوة 1) |
+
+`BOARD_URL` و`ALLOWED_ORIGIN` و`BOT_USERNAME` ليست أسرارًا: مصدرها الواحد
+بلوك `[vars]` في `worker/wrangler.toml`، عدّلها هناك وأعد النشر — لا تضبطها
+بـ`wrangler secret put` فيصير للاسم مصدران لا يُعرف أيّهما يكسب.
 
 توليد توكن عشوائي طويل (مثال): `openssl rand -hex 32`
 
@@ -76,7 +81,7 @@
 
 4. حط معرّف القاعدة اللي هيظهر لك في إعدادات الـ Worker
    (`wrangler.toml` داخل `worker/`) في مكان ربط D1 المخصص له.
-5. طبّق مخطط القاعدة من `worker/schema.sql` (الأمر جاهز في `worker/package.json`: `npm run db:apply:remote`)
+5. طبّق مخطط القاعدة من `worker/schema.sql` (الأمر جاهز في `worker/package.json`: `npm run db:schema:remote`)
    بأمر `wrangler d1 execute` على القاعدة اللي أنشأتها، حسب اسم الملف
    الموجود فعليًا في المجلد.
 
@@ -91,13 +96,11 @@
    wrangler secret put VIEW_TOKEN
    wrangler secret put OWNER_TELEGRAM_ID
    wrangler secret put WEBHOOK_SECRET
-   wrangler secret put BOARD_URL
-   wrangler secret put ALLOWED_ORIGIN
    ```
 
-   ملحوظة: `BOARD_URL` و`ALLOWED_ORIGIN` قيمتهما النهائية تتحدد بعد
-   خطوة GitHub Pages (خطوة 4)؛ لو نشرت الـ Worker قبلها، ارجع حدّثهما
-   بنفس الأوامر بعد ما تعرف رابط الصفحة، ثم أعد النشر.
+   ملحوظة: `BOARD_URL` و`ALLOWED_ORIGIN` و`BOT_USERNAME` في بلوك `[vars]`
+   بملف `worker/wrangler.toml` (قيمتها النهائية تتحدد بعد خطوة GitHub
+   Pages)؛ حدّثها هناك ثم أعد النشر.
 
 2. انشر الـ Worker (من مجلد `worker/`؛ الأمر ده بيشغّل اختبارات
    الـworker والاتفاق الأول، والنشر بيقف لو أي اختبار وقع — ما تستخدمش
@@ -172,8 +175,17 @@
 
 - رابط اللوحة خاص بالمجموعة؛ لا تنشره علنًا، لأن المشاهدة من غير حساب
   للزائر تعتمد على سرية الرابط وتوكن المشاهدة.
-- لو أي توكن اتسرب: غيّره فورًا (`wrangler secret put` من جديد، وتوكن
-  البوت من BotFather بأمر `/revoke`) وأعد النشر وربط الـ webhook.
+- لو أي توكن اتسرب: غيّره فورًا وأكمل خطوات سطحه كلها، لا خطوة واحدة:
+  - `BOT_TOKEN`: `/revoke` في BotFather ثم `wrangler secret put BOT_TOKEN`
+    وإعادة نشر وربط الـ webhook بالتوكن الجديد.
+  - `WEBHOOK_SECRET`: `wrangler secret put WEBHOOK_SECRET` ثم إعادة ربط
+    الـ webhook بنفس القيمة الجديدة.
+  - `ADMIN_TOKEN`: `wrangler secret put ADMIN_TOKEN` ثم رابط مشرف جديد
+    لكل مشرف (القديم يموت فورًا).
+  - `VIEW_TOKEN`: `wrangler secret put VIEW_TOKEN` **و** تحديث سرّ
+    GitHub Actions الذي يولّد `config.js` وقت النشر ثم إعادة نشر Pages —
+    تدوير سرّ الـworker وحده يترك الموقع المنشور بالتوكن القديم المرفوض
+    والمشاهدين في التجريبي.
 - التذكير شغال تلقائيًا مرتين يوميًا في نوافذ 9–11 و21–23
   `Africa/Cairo` بوقت مختلف كل يوم، وبيقف لو اليوم اتسجّل؛ لا يحتاج
   أي تشغيل يدوي منك.

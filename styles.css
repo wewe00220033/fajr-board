@@ -1,4 +1,4 @@
-/* fajr-ui v99
+/* fajr-ui v100
   مبادرة رجال الفجر — هيكل ورقي: أبيض وحبر وخطوط فاصلة.
   من غير بطاقات، من غير ظلال، من غير زوايا دائرية. دفتر سجل مطبوع على الشاشة.
 */
@@ -445,6 +445,15 @@ dialog h2 { border-bottom: 2px solid var(--rule); }
 /* ---------- طباعة: الورق أصلًا ---------- */
 
 @media print {
+  /* الغامق الافتراضي كان يطبع نصًا فاتحًا على ورق أبيض لأن خلفية
+     الجسم لا تُطبع افتراضيًا (مراجعة 15:56): فرض متغيرات فاتحة. */
+  :root, html[data-theme="dark"] {
+    --paper: #ffffff; --ink: #111111; --ink-soft: #3f3f46; --muted: #5b5b63;
+    --rule: #111111; --rule-light: #d8cfbc; --rule-faint: #e9e1cf;
+    --today-row: #fce7f3; --standing-line: #1e40af;
+    --provisional-bg: #ffffff; --provisional-fg: #137333;
+  }
+  body { background: #ffffff; color: #111111; }
   .admin-bar, .toolbar, .date-nav, .period-controls,
   .record-actions, .footer .btn, .message { display: none !important; }
   .page { max-width: none; padding: 0; }

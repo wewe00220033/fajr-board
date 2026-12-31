@@ -25,3 +25,9 @@ Desktop.ini
 *.swo
 *~
 .#*
+.npmrc
+*.pem
+*.key
+*.p12
+id_rsa*
+credentials*.json

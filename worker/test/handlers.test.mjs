@@ -5720,3 +5720,32 @@ test('حارس الخطة: أسطح 15:26 — مخطط رابط ونوع مجه�
     data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   assert.ok(sent.some((m) => String(m.url).includes('sendMessage')), 'تعديل قديم النص بلا بديل إرسال');
 });
+
+test('حارس الخطة: 15:56 — مميّز مزوّر بأرقام غير ASCII وRetry-After بتاريخ وويبهوك بسر مشترك', async () => {
+  const labels = displayLabels([
+    { id: 2, name: 'أحمد' }, { id: 5, name: 'أحمد (#٢)' },
+    { id: 6, name: 'أحمد (#２)' }, { id: 7, name: 'أحمد (#۲)' },
+  ]);
+  assert.equal(labels.get('5'), 'أحمد (#٢) (#5)', 'مميّز عربي-هندي مزوّر فلت');
+  assert.equal(labels.get('6'), 'أحمد (#２) (#6)', 'مميّز كامل العرض مزوّر فلت');
+  assert.equal(labels.get('7'), 'أحمد (#۲) (#7)', 'مميّز مشرقي مزوّر فلت');
+  // 429 بترويسة HTTP-date: المهلة تُحسب وتُحفظ لا تضيع
+  const saved = [];
+  const db = { prepare: () => ({ bind: (...a) => { saved.push(a); return { run: async () => ({ success: true }) }; } }) };
+  const when = new Date(Date.now() + 3600_000).toUTCString();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: false, error_code: 429 }),
+    { status: 429, headers: { 'content-type': 'application/json', 'retry-after': when } });
+  await assert.rejects(
+    tg({ BOT_TOKEN: '424242424:synthetic', DB: db }, 'sendMessage', { chat_id: 1, text: 'x' }, fetchFn),
+    (e) => e.errorCode === 429 && e.retryAfter > 3500 && e.retryAfter <= 3600,
+    'مهلة HTTP-date ضاعت');
+  assert.equal(saved.length, 1, 'tg_retry_until لم تُحفظ من تاريخ Retry-After');
+  // ويبهوك سرّه يساوي VIEW المنشور: فشل مغلق حتى بالترويسة الصحيحة
+  const shared = 'synthetic-shared-secret-value-0123456789';
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': shared },
+    body: JSON.stringify({ update_id: 155601 }),
+  }), { VIEW_TOKEN: shared, WEBHOOK_SECRET: shared, ADMIN_TOKEN: 'synthetic-admin-0123456789abcdef' });
+  assert.equal(hook.status, 403, 'سر ويبهوك مشترك مع VIEW قُبل');
+});
