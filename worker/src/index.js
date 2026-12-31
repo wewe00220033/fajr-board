@@ -38,8 +38,20 @@ const envSecret = (v) => (typeof v === 'string' ? v.trim()
   : (typeof v === 'number' || typeof v === 'bigint') ? String(v) : v);
 
 // سر يساوي قيمة عامة منشورة لا سر أصلًا مهما طال (تدريب 16:26).
-const secretIsPublic = (env, secret) => !!secret && ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']
-  .some((k) => safeEqual(secret, envSecret(env[k]) ?? ''));
+// صيغة مكافئة لقيمة عامة (بلا شرطة أخيرة/@/المضيف وحده) عدّت مصادقة
+// (مراجعة 18:56): كل الصيغ العامة المطبّعة لا الحرفية بس.
+const publicForms = (env) => {
+  const forms = new Set();
+  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
+    const v = envSecret(env[k]);
+    if (typeof v !== 'string' || !v) continue;
+    forms.add(v); forms.add(v.replace(/\/+$/, '')); forms.add(v + '/');
+    forms.add(v.replace(/^@/, '')); forms.add('@' + v.replace(/^@/, ''));
+    try { const u = new URL(v); forms.add(u.origin); forms.add(u.hostname); forms.add(u.host); } catch { /* ليست رابطًا */ }
+  }
+  return [...forms];
+};
+const secretIsPublic = (env, secret) => !!secret && publicForms(env).some((f) => safeEqual(secret, f));
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   let diff = a.length ^ b.length;
@@ -65,14 +77,14 @@ function corsHeaders(request, env) {
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
-    Vary: 'Origin',
+    Vary: 'Origin, Authorization',
   };
 }
 
 function json(request, env, body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...corsHeaders(request, env) },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', Vary: 'Authorization', ...corsHeaders(request, env) }, // رد المشرف يختلف لنفس الرابط (مراجعة 18:56)
   });
 }
 
@@ -390,7 +402,14 @@ async function handleWebhook(request, env) {
   const webhookSecret = envSecret(env.WEBHOOK_SECRET);
   const secretShared = webhookSecret && (safeEqual(webhookSecret, envSecret(env.VIEW_TOKEN))
     || safeEqual(webhookSecret, envSecret(env.ADMIN_TOKEN)) || safeEqual(webhookSecret, envSecret(env.BOT_TOKEN)) || secretIsPublic(env, webhookSecret));
-  if (!webhookSecret || secretShared || !safeEqual(secret, webhookSecret)) {
+  // وسيط كرّر هيدر السر فجمعه Fetch بفاصلة وقتل البوت 403 بلا تمييز
+  // (تدريب 18:56): تكرار متطابق للقيمة الصحيحة نفس الاعتماد، وغيره
+  // يُسمّى في اللوج والرد الخارجي موحّد ضد العرّافة.
+  const secretParts = typeof secret === 'string' ? secret.split(',').map((s) => s.trim()) : [];
+  const duplicated = secretParts.length > 1 && secretParts.every((s) => s === secretParts[0]);
+  const presented = duplicated ? secretParts[0] : secret;
+  if (duplicated && !safeEqual(presented, webhookSecret)) console.error('webhook secret header duplicated');
+  if (!webhookSecret || secretShared || !safeEqual(presented, webhookSecret)) {
     return new Response('forbidden', { status: 403 });
   }
   let update;
@@ -452,7 +471,14 @@ export default {
       // ومسار معروف بطريقة غلط لا يفرّق عن مسار غائب (تدريب 04:00
       // منفذ): HEAD يعكس حالة GET بلا جسم، والباقي 405 بـAllow.
       if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/') {
-        const res = json(request, env, { ok: true, service: 'fajr-board' });
+        // ok ثابت أخضر واللوحة 500 أخفى العطل عن المراقب (تدريب 18:56):
+        // readiness تفحص الأسرار وقراءة DB رخيصة، والفشل 503 معلن.
+        let ready = Boolean(env.DB && envSecret(env.VIEW_TOKEN) && envSecret(env.ADMIN_TOKEN) && envSecret(env.BOT_TOKEN) && envSecret(env.WEBHOOK_SECRET));
+        if (ready) {
+          try { const r = await env.DB.prepare('SELECT 1 AS ok').all(); ready = r?.success !== false && Array.isArray(r?.results); }
+          catch { ready = false; }
+        }
+        const res = json(request, env, ready ? { ok: true, service: 'fajr-board' } : { ok: false, service: 'fajr-board', error: 'not-ready' }, ready ? 200 : 503);
         return request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
       if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/api/board') {

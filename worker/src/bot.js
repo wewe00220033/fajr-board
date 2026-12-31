@@ -189,9 +189,14 @@ export const scrubSecrets = (env, text) => {
     const b32 = (() => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; })();
     const qp = [...bytes].map((b) => '=' + b.toString(16).toUpperCase().padStart(2, '0')).join('');
     const utf16 = (le) => { const bs = []; for (let i = 0; i < v.length; i += 1) { const c = v.charCodeAt(i); if (le) bs.push(c & 255, c >> 8); else bs.push(c >> 8, c & 255); } return derived && v.length >= 4 ? b64Of(new Uint8Array(bs)) : ''; };
+    // ROT13/Atbash/base64 مزدوج قياسية قابلة للفك مرّت (مراجعة 18:56)
+    const rot13 = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
+    const atbash = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) - (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97))));
+    const dblB64 = b64std ? b64Of(new TextEncoder().encode(b64std)) : '';
     const derivedForms = derived && v.length >= 4
       ? [b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
-         utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, '')].filter((x) => x.length >= 8)
+         utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
+         rot13, atbash, dblB64, dblB64.replace(/=+$/, '')].filter((x) => x.length >= 8)
       : [];
     // نصفا سر في حقلين اتبثا قابلين للتركيب (مراجعة 14:56): أي حقل
     // مقطع متصل طويل من سر يُحجب وحده.
@@ -229,9 +234,14 @@ export const scrubSecrets = (env, text) => {
 export async function getSettings(env) {
   // قراءة كل الصفوف كانت تجلب مفاتيح ugen:* المتراكمة بلا حذف في كل جلب
   // لوحة (مراجعة 21:26 منفذة بـ504 صفوف): المفاتيح المعروفة بس.
+  // مفتاح بمسافة أخيرة/حالة مختلفة ابتُلع قصد إخفائه (تدريب 18:56):
+  // الترشيح نفسه متسامح والمفتاح يُطبَّع لقانوني قبل أي تشخيص.
   const results = assertD1Read(await env.DB.prepare(
-    "SELECT key, value FROM settings WHERE key IN ('title','showStreaks','showTable','showRecordCard','start_date')",
-  ).all(), 'settings');
+    "SELECT key, value FROM settings WHERE lower(trim(key)) IN ('title','showstreaks','showtable','showrecordcard','start_date')",
+  ).all(), 'settings').map((r) => ({
+    ...r,
+    key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).trim().toLowerCase()] ?? r.key,
+  }));
   // صفوف settings مكررة (قاعدة بلا PK): آخر-يكسب رهينة ترتيب الصفوف
   // (مراجعة 10:56 منفذة): المتطابق يُطوى والمتعارض يسقط للافتراضي معلنًا.
   const raw = {}; const conflictKeys = new Set();
@@ -347,8 +357,13 @@ export async function getBoardData(env) {
   // وحده بلا id/سبب خلّى الإصلاح تخمينًا. لا يخرج للمشاهد (index.js).
   const isolatedDiagnostics = []; const diagSeen = new Set();
   const diagnose = (id, reason) => {
-    const k = `${String(id)}|${reason}`;
-    if (!diagSeen.has(k)) { diagSeen.add(k); isolatedDiagnostics.push({ id, reason }); }
+    // معرّف خام بسطر جديد/سر/BLOB خرج في تشخيص المالك (مراجعة 18:56):
+    // رقمي آمن بس، وغيره وصف نوع ثابت بلا محتوى.
+    const safeId = Number.isSafeInteger(id) ? id
+      : (typeof id === 'string' && /^-?\d{1,15}$/.test(id.trim())) ? Number(id.trim())
+      : (id && typeof id === 'object') ? 'blob-id' : 'non-numeric-id';
+    const k = `${String(safeId)}|${reason}`;
+    if (!diagSeen.has(k)) { diagSeen.add(k); isolatedDiagnostics.push({ id: safeId, reason }); }
   };
   // دلالة BLOB واحدة (مراجعة 17:56): معطّل لا يُعزل ولو اسمه BLOB،
   // وBLOB جنب نصي نشط لنفس id يُطوى للصالح بلا عدّ معزول، وBLOB وحده
@@ -507,6 +522,9 @@ export async function getBoardData(env) {
       // رقم منتهٍ فقط وإلا صفر معلن.
       sort: (() => {
         if (typeof p.sort === 'number' && Number.isFinite(p.sort)) return p.sort;
+        // -Infinity أول SQL وأخير ويب (مراجعة 18:56): طرفاه يحفظان جهتهما
+        if (p.sort === -Infinity) return -Number.MAX_SAFE_INTEGER;
+        if (p.sort === Infinity) return Number.MAX_SAFE_INTEGER;
         // صفر وضع غير الصالح أولًا في الويب وSQL أخّره في البوت
         // (مراجعة 10:56 منفذة): حارس أخير يطابق ترتيب SQL.
         if (p.sort != null) console.error('board participant sort invalid, sent last:', p.id);
@@ -516,7 +534,7 @@ export async function getBoardData(env) {
     records,
     isolatedParticipantIds: [...conflictParticipantIds].filter((id) => isolatedIdSet.has(String(id))),
     isolatedCount: isolatedIdSet.size, // شاذ+متعارض لنفس الشخص عُدّ مرتين (مراجعة 17:26)
-    isolatedDiagnostics: isolatedDiagnostics.filter((d) => isolatedIdSet.has(String(d.id))),
+    isolatedDiagnostics: isolatedDiagnostics.filter((d) => isolatedIdSet.has(String(d.id)) || d.id === 'non-numeric-id' || d.id === 'blob-id'),
     orphanParticipantCount: orphanIds.size,
     orphanRecordCount,
     settings: publicSettings,
@@ -1146,8 +1164,17 @@ export const fitTelegramText = (head, itemLines, tail) => {
 // واختفاؤه بلا تفسير لغير المالك بدا عطل صلاحية (مراجعة 17:56).
 const adminDistributable = (env) => {
   const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
-  return Boolean(adminTok) && !['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN', 'BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']
-    .some((k) => String(env[k] ?? '').trim() === adminTok);
+  if (!adminTok) return false;
+  if (['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN'].some((k) => String(env[k] ?? '').trim() === adminTok)) return false;
+  // صيغة مكافئة لقيمة عامة وُزّعت كمشرف (مراجعة 18:56)
+  const forms = new Set();
+  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
+    const v = String(env[k] ?? '').trim(); if (!v) continue;
+    forms.add(v); forms.add(v.replace(/\/+$/, '')); forms.add(v + '/');
+    forms.add(v.replace(/^@/, '')); forms.add('@' + v.replace(/^@/, ''));
+    try { const u = new URL(v); forms.add(u.origin); forms.add(u.hostname); forms.add(u.host); } catch { /* ليست رابطًا */ }
+  }
+  return !forms.has(adminTok);
 };
 
 function mainMenu(env, user) {

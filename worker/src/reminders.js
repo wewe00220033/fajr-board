@@ -433,6 +433,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
+  let saw429 = false; // 429 بلا retry_after حظر قائم برضه (مراجعة 18:56)
   let completedDuringDelivery = false;
   let revokedDuringDelivery = 0;
   let seenRecipients = 0; // الملغي يُعدّ: إلغاء الأول أسقط إعادة فحص الثاني (مراجعة 07:26)
@@ -497,6 +498,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       // 429 حظر على البوت كله لا مستلم واحد: الوقوف فورًا بدل تفاقمه
       // بباقي المحاولات (تدريب 17:14 منفذ)، والمهلة تظهر في النتيجة.
       if (err?.errorCode === 429) {
+        saw429 = true;
         retryAfter = err.retryAfter ?? null;
         if (retryAfter !== null && Number.isFinite(Number(retryAfter))) {
           // سقف وفحص نجاح: قيمة شاذة قفلت سنين وsuccess:false ابتُلع
@@ -520,7 +522,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   let ownerNotified = false;
   // إشعار مالك بعد 429 رسالة إضافية أثناء flood-wait تفاقم الحظر
   // (مراجعة 18:26 منفذة): يُتخطى في نفس التشغيلة والفشل باقٍ بالنتيجة.
-  if (permanent.length && retryAfter === null && !failures.some((f) => f.retryAfter !== undefined)) {
+  if (permanent.length && !saw429 && retryAfter === null && !failures.some((f) => f.retryAfter !== undefined)) {
     const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
     const ownerId2 = /^[1-9]\d{0,14}$/.test(ownerRaw2) ? Number(ownerRaw2) : NaN;
     if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {

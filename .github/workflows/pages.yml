@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "434"
+          FAJR_MIN_TESTS: "437"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -53,9 +53,9 @@ jobs:
       # وحده عدّى أخضر (طفرة M5 فحص 23:26 تسربت).
       - name: Minimum assertion floors
         env:
-          FAJR_MIN_ASSERTS_AGREEMENT: "1050"
-          FAJR_MIN_ASSERTS_HANDLERS: "913"
-          FAJR_MIN_ASSERTS_REMINDERS: "162"
+          FAJR_MIN_ASSERTS_AGREEMENT: "1057"
+          FAJR_MIN_ASSERTS_HANDLERS: "922"
+          FAJR_MIN_ASSERTS_REMINDERS: "164"
           FAJR_MIN_ASSERTS_STREAKS: "71"
         run: |
           test "$(grep -o 'assert\.' test/agreement.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_AGREEMENT"
@@ -64,8 +64,11 @@ jobs:
           test "$(grep -o 'assert\.' worker/test/streaks.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_STREAKS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "730"
-        run: test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
+          FAJR_MIN_TASKS: "731"
+          FAJR_MIN_OPEN_TASKS: "715"
+        run: |
+          test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
+          test "$(python3 -c 'import json;print(sum(t["state"]=="مفتوح" for t in json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_OPEN_TASKS"
 
   # مصفوفة مناطق زمنية (بحث 13:56): منطق القاهرة فوق cron UTC، وأخضر
   # CI بلا TZ لا يثبت صراحة المنطقة. إثبات تطبيق TZ قبل الاختبارات
@@ -197,7 +200,7 @@ jobs:
           let ok = false;
           try {
             const u = new URL(apiBase);
-            ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !/[?#]/.test(apiBase) && !/\s/.test(apiBase)
+            ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !/[?#\\]/.test(apiBase) && !/\s/.test(apiBase)
               && !u.username && !u.password
               && typeof viewToken === 'string' && viewToken.length > 0 && !/\s/.test(viewToken) && viewToken.isWellFormed();
           } catch { ok = false; }

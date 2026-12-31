@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v105';
+const CACHE = 'fajr-board-v106';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=105',
-  'app.js?v=105',
+  'styles.css?v=106',
+  'app.js?v=106',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -210,8 +210,18 @@ self.addEventListener('activate', (event) => {
         const matched = cache && typeof cache.match === 'function'
           ? await Promise.all(ASSETS.map((a) => withTimeout(cache.match(a, { ignoreVary: true }), 1500, undefined).catch(() => undefined))) // ignoreVary وإلا بقيت الكاشات القديمة للأبد (مراجعة 16:56)
           : [];
-        const complete = matched.length === ASSETS.length && matched.every((hit, i) => hit
-          && typeMatches({ url: new URL(ASSETS[i], self.registration.scope).href }, hit));
+        const version = CACHE.match(/v(\d+)$/)?.[1];
+        const identity = await Promise.all(matched.map(async (hit, i) => {
+          if (!hit || !typeMatches({ url: new URL(ASSETS[i], self.registration.scope).href }, hit)) return false;
+          // نوع صحيح بمحتوى نسخة أقدم حذف الملاذ السابق (مراجعة 18:56):
+          // هوية المحتوى كالتثبيت قبل حذف أي سابق.
+          try {
+            const text = await withTimeout(hit.clone().text(), 1500, '');
+            if (ASSETS[i] === './' || ASSETS[i] === 'index.html') return bundleVersionOk(text, version);
+            return text.includes(`fajr-ui v${version}`);
+          } catch { return false; }
+        }));
+        const complete = matched.length === ASSETS.length && identity.every(Boolean);
         if (!complete) { console.error('activate: current cache incomplete, keeping previous caches'); return; }
         await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false)));
       })

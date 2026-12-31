@@ -1,4 +1,4 @@
-/* fajr-ui v105
+/* fajr-ui v106
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1803,7 +1803,8 @@ async function init() {
     try {
       const u = new URL(rawApiBase);
       // ?/# فارغة search/hash فاضيين في URL وتكسر لصق المسار (مراجعة 20:56)
-      if (/\s/.test(rawApiBase)) apiBaseError = 'إعداد apiBase غلط: فيه مسافة — شيلها من config.js.'; // مسافة أخيرة عدّت URL وكسرت لصق المسار (مراجعة 06:26)
+      if (/\\/.test(rawApiBase)) apiBaseError = 'إعداد apiBase غلط: فيه شرطة خلفية — استخدم / في config.js.'; // شرطة خلفية عدّت URL وكسرت لصق المسار (مراجعة 18:56)
+      else if (/\s/.test(rawApiBase)) apiBaseError = 'إعداد apiBase غلط: فيه مسافة — شيلها من config.js.'; // مسافة أخيرة عدّت URL وكسرت لصق المسار (مراجعة 06:26)
       else if (u.search || u.hash || /[?#]/.test(rawApiBase) || u.username || u.password) apiBaseError = 'إعداد apiBase غلط: فيه query أو fragment أو بيانات دخول — شيلهم من config.js.';
       else if (u.pathname !== '/') apiBaseError = 'إعداد apiBase غلط: فيه مسار بعد اسم المضيف والـworker يقبل الجذر فقط — شيل المسار من config.js.';
       else if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'))) apiBaseError = 'إعداد apiBase غلط: لازم https (أو http على localhost للتطوير).'; // ftp/ws على localhost كانا يعدّيان (مراجعة 18:56)

@@ -679,7 +679,7 @@ test('حارس الخطة: Bearer بلا مسافة مرفوض وخطأ webhook 
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization },
       body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
-    }), { ...env, DB: fakeDb().DB });
+    }), { ...env, BOT_TOKEN: '424242424:x', DB: fakeDb().DB });
     assert.equal(res.status, authorization === 'Bearer admin-secret' ? 200 : 401,
       `صيغة Authorization بره العقد عدّت أو الصحيحة اترفضت: ${authorization}`);
   }
@@ -899,7 +899,7 @@ test('حارس الخطة: رد CORS المسموح يحمل Vary Origin', async
     headers: { Origin: 'https://example.test' },
   }), { VIEW_TOKEN: 'v', ADMIN_TOKEN: 'a', ALLOWED_ORIGIN: 'https://example.test' });
   assert.equal(res.headers.get('access-control-allow-origin'), 'https://example.test');
-  assert.equal(res.headers.get('vary'), 'Origin', 'Vary: Origin غائب من رد CORS');
+  assert.equal(res.headers.get('vary'), 'Origin, Authorization', 'Vary غائب من رد CORS');
 });
 
 test('حارس الخطة: أصل CORS يبدأ بالمسموح ويلحقه نطاق غريب مرفوض', async () => {
@@ -2851,7 +2851,7 @@ test('حارس الخطة: tg يرفض 500 بـok:true وبمهلة وCORS مث�
     'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
     'access-control-allow-headers': 'Authorization, Content-Type',
     'access-control-max-age': '86400',
-    vary: 'Origin',
+    vary: 'Origin, Authorization',
   }, 'مجموعة هيدرز CORS اتوسعت صامتًا');
   // إعادة adduser بدور صريح تحفظ can_edit الموقوف، وزر القائمة يحذّر المالك
   const fake = fakeDb();
@@ -4832,7 +4832,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
 });
 
 test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
-  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), env);
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: [{ ok: 1 }] }) }) } });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
@@ -6143,4 +6143,43 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake2.DB ?? fake2 }, cap);
   assert.ok(sent.some((m) => String(m.text ?? '').includes('غير معروف وما اتنفذش')),
     'أمر مجهول رجع قائمة بلا تنبيه عدم تنفيذ');
+});
+
+test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق وإعدادات مطبّعة', async () => {
+  const dead = await worker.fetch(new Request('https://x.test/'), {});
+  assert.equal(dead.status, 503, 'صحة خضراء كاذبة بلا env/DB');
+  const db = { prepare: () => ({ all: async () => ({ success: true, results: [{ ok: 1 }] }), first: async () => null, run: async () => ({ success: true }) }) };
+  const alive = await worker.fetch(new Request('https://x.test/'),
+    { DB: db, VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: 'b-1856', WEBHOOK_SECRET: 'w-1856' });
+  assert.equal(alive.status, 200, 'readiness سليمة مرفوضة');
+  // صيغة مكافئة لقيمة عامة لا تفتح التسجيل
+  const pub = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer <redacted>' },
+    body: JSON.stringify({ date: '2026-12-31', participantId: 1, status: 'present' }),
+  }), { DB: db, ADMIN_TOKEN: 'example.github.io', BOARD_URL: 'https://example.github.io/fajr-board/', VIEW_TOKEN: 'v-1856' });
+  assert.equal(pub.status, 401, 'سر يساوي مضيف قيمة عامة عدّى المصادقة');
+  // ROT13 وbase64 مزدوج يُحجبان
+  const secret = 'Abcdefghij1234567890XYZ';
+  const rot13 = secret.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, rot13), '«محجوب»', 'ROT13 للسر مرّ');
+  const dbl = btoa(btoa(secret));
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, dbl), '«محجوب»', 'base64 مزدوج للسر مرّ');
+  // مفتاح إعدادات بمسافة/حالة مختلفة يصل لقصده
+  const settingsDb = { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('settings')
+    ? [{ key: 'showStreaks ', value: '0' }, { key: 'ShowTable', value: '0' }] : [] }) }) };
+  const settings = await getSettings({ DB: settingsDb });
+  assert.equal(settings.showStreaks, false, 'مفتاح بمسافة أخيرة ابتُلع');
+  assert.equal(settings.showTable, false, 'مفتاح بحالة مختلفة ابتُلع');
+  // Vary Authorization على رد JSON
+  const board = await worker.fetch(new Request('https://x.test/api/board'), { VIEW_TOKEN: 'v-1856' });
+  assert.match(board.headers.get('vary') ?? '', /Authorization/, 'Vary Authorization غائب');
+  // هيدر ويبهوك مكرر متطابق صحيح لا يقتل البوت
+  const hookDb = { prepare: () => ({ bind() { return this; }, first: async () => null,
+    all: async () => ({ success: true, results: [] }), run: async () => ({ success: true, meta: { changes: 1 } }) }) };
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-1856, hook-1856' },
+    body: JSON.stringify({ update_id: 185601 }),
+  }), { DB: hookDb, WEBHOOK_SECRET: 'hook-1856', OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x' });
+  assert.equal(hook.status, 200, 'هيدر سر مكرر متطابق قتل الويبهوك');
 });
