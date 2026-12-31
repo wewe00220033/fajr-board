@@ -803,7 +803,10 @@ export const safeName = (name) => {
   const inert = flat.replace(/@(?=[\w])/g, '@\u200c')
     .replace(/(^|\s)\/(?=[A-Za-z])/g, '$1/\u200c')
     .replace(/([\w])\.([\w])/g, '$1.\u200c$2')
-    .replace(/\+(?=\d)/g, '+\u200c');
+    .replace(/\+(?=\d)/g, '+\u200c')
+    // هاشتاج/كاش تاج في الاسم صار رابطًا نشطًا في Telegram (مراجعة
+    // 11:56): كسر #/$ قبل حرف كلمة ك باقي الأنماط الخاملة.
+    .replace(/([#$])(?=[A-Za-z_])/g, '$1\u200c');
   if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(inert)) return 'بدون اسم';
   // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
   // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
@@ -911,7 +914,10 @@ export const fitTelegramText = (head, itemLines, tail) => {
   let used = [...head, ...tailLines].join('\n').length;
   let shown = 0;
   for (const line of itemLines) {
-    if (used + line.length + 1 > budget) break;
+    // علامة القصّ أُلحقت بعد الحلقة خارج الميزانية فبقي الهامش ضمنيًا
+    // 19 حرفًا (تدريب 11:56 منفذ): احجز طولها ما دام فيه بنود بعد.
+    const reserve = shown < itemLines.length - 1 ? 96 : 0;
+    if (used + line.length + 1 > budget - reserve) break;
     lines.push(line); used += line.length + 1; shown++;
   }
   if (shown < itemLines.length) {
@@ -1350,7 +1356,10 @@ async function floodWaitActive(env) {
     // صفوف مكررة بلا PK قُرئت بترتيب الصفوف فمهلة سارية ثانية ضاعت
     // (مراجعة 11:26): أكبر قيمة صالحة ضمن السقف من كل الصفوف.
     const rows = assertD1Read(await env.DB.prepare("SELECT value FROM settings WHERE key = 'tg_retry_until'").all(), 'tg-retry-until');
-    const vals = rows.map((r) => Number(r?.value)).filter(Number.isFinite);
+    // صف مسموم بعد سنة عطّل مهلة صالحة لأن max قبل الترشيح رفض الكل
+    // لتجاوز السقف (مراجعة 11:56 منفذة): رشّح ضمن السقف قبل max كالتذكير.
+    const vals = rows.map((r) => Number(r?.value))
+      .filter((v) => Number.isFinite(v) && v <= Date.now() + TG_RETRY_CAP_SECONDS * 1000);
     const until = vals.length ? Math.max(...vals) : NaN;
     return Number.isFinite(until) && until > Date.now()
       && until <= Date.now() + TG_RETRY_CAP_SECONDS * 1000;

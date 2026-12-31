@@ -300,19 +300,20 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   const retryRow = retryRows.find((r) => Number(r?.value) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000);
   // قيمة أبعد من سقف الحفظ فساد/قيمة شاذة قبل السقف: تجاهلها بدل قفل
   // التذكيرات لسنين (مراجعة 18:26).
-  if (Number.isFinite(retryUntil) && retryUntil > now.getTime()
-    && retryUntil <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
-    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
-  }
   // قيمة فوق السقف تُتجاهل لكنها بقيت في settings فدخلت النطاق بعد
   // يوم وحجبت خانة كأنها حظر حقيقي (مراجعة 20:56 منفذة بتشغيلتين):
-  // الفاسد يُمسح عند اكتشافه أفضل-جهد قبل الحجز.
+  // الفاسد يُمسح عند اكتشافه أفضل-جهد قبل الحجز — وقبل رجوع
+  // rate-limited أيضًا، فالرجوع المبكر كان يتجاوز التنظيف (مراجعة 11:56).
   if (retryRow) {
     try {
       // مسح غير مشروط قد يمسح مهلة 429 صالحة حُفظت بين القراءة
       // والمسح (مراجعة 03:26): المسح مقيد بالقيمة المسمومة المقروءة.
       await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until' AND value = ?").bind(retryRow.value).run();
     } catch { console.error('tg_retry_until poisoned cleanup failed'); }
+  }
+  if (Number.isFinite(retryUntil) && retryUntil > now.getTime()
+    && retryUntil <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
+    return { sent: false, date, hour, slot, reason: 'rate-limited', retryUntil, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
 
   // حجز التذكير في السجل قبل الإرسال عشان تشغيلتين متزامنتين ما يكرروش.

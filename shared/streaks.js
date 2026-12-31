@@ -100,7 +100,15 @@ export function computeStreak(baseStreak, statuses) {
  *   خريطة بمفتاح id المشارك (كنص).
  */
 export function computeStreaks(participants, records, dates) {
-  const orderedDates = (dates ? [...dates] : Object.keys(records ?? {})).sort();
+  // دمج مصدرين بيوم مشترك ضخّم السلسلة ومفتاح فاسد حاضر زادها
+  // (تدريب 11:56 منفذ): الدالة تفرّد وتتحقق بنفسها لا بانضباط المستدعي.
+  const isDateKey = (d) => {
+    if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+    const t = Date.parse(d + 'T00:00:00Z');
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+  };
+  const orderedDates = [...new Set(dates ? [...dates] : Object.keys(records ?? {}))]
+    .filter(isDateKey).sort();
   const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
     const statuses = orderedDates.map(

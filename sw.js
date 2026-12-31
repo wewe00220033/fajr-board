@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v91';
+const CACHE = 'fajr-board-v92';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=91',
-  'app.js?v=91',
+  'styles.css?v=92',
+  'app.js?v=92',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -69,10 +69,18 @@ const typeMatches = (request, response) => {
 // التثبيت فيعبّي نسخة فاشلة (مراجعة 18:56 منفذة). رمز جيل يُفحص قبل
 // put، والمهلة تقلبه فلا كتابات متأخرة.
 let precacheGeneration = 0;
+// قابلية التخزين وصلت فرع cache-first بس وبقي التخزين المسبق والفرع
+// الرئيسي يخزّنان no-store/private (مراجعة 11:56 منفذة بـvm): دالة
+// واحدة لكل فروع الكاش، وطلب بمصادقة لا يُخزَّن ولا يُقدَّم من الكاش.
+const storable = (request, response) => {
+  if (request?.headers?.get?.('authorization') || request?.headers?.get?.('cookie')) return false;
+  const cc = (response.headers?.get?.('cache-control') ?? '').toLowerCase();
+  return !/(?:^|,)\s*(?:no-store|private)\b/.test(cc);
+};
 const precacheOne = async (cache, asset, generation) => {
   const url = new URL(asset, self.registration.scope).href;
   const response = await fetch(url);
-  if (!response.ok || !typeMatches({ url }, response)) {
+  if (!response.ok || !typeMatches({ url }, response) || !storable(null, response)) {
     throw new Error('precache type mismatch: ' + asset);
   }
   // حزمة مختلطة النسخ: HTML قديم من كاش HTTP مع JS جديد خُزّنا معًا
@@ -234,7 +242,7 @@ self.addEventListener('fetch', (event) => {
           if (response.ok) {
             const copy = response.clone();
             runtimeVersionOk(request, copy, isNavigate)
-              .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
+              .then((ok) => ok && storable(request, response) && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
               .catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا (تدريب 12:56)
             return response;
           }
@@ -293,8 +301,7 @@ self.addEventListener('fetch', (event) => {
       const hangTimer = setTimeout(() => hangGuard.abort(), 12000);
       const network = fetch(request, { signal: hangGuard.signal })
         .then((response) => {
-          const cc = (response.headers?.get?.('cache-control') ?? '').toLowerCase();
-          if (response.ok && !requestPrivate && !/(?:^|,)\s*(?:no-store|private)\b/.test(cc) && typeMatches(request, response)) {
+          if (response.ok && storable(request, response) && typeMatches(request, response)) {
             const copy = response.clone();
             runtimeVersionOk(request, copy, false)
               .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(request, copy)))

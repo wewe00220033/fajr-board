@@ -1,4 +1,4 @@
-/* fajr-ui v91
+/* fajr-ui v92
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -276,6 +276,9 @@ function normalizeBoard(data, demo = false) {
     throw new Error('الرد فيه إعدادات بصيغة غلط');
   }
   const records = {};
+  // فحص العضوية خطيًا لكل خلية جعل التطبيع تربيعيًا (مراجعة 11:56
+  // مقاسة: 365 ألف خلية 4.3 ثانية): مجموعة معرّفات مرة واحدة.
+  const participantIds = new Set(participants.map((p) => p.id));
   if (data.records && typeof data.records === 'object') {
     for (const [date, day] of Object.entries(data.records)) {
       if (!isValidKey(date)) continue;
@@ -285,7 +288,7 @@ function normalizeBoard(data, demo = false) {
         const pid = canonId(rawPid);
         // سجل لمعرّف غريب مدّد الجدول لنهاية الزمن وأخفى النهاردة
         // (مراجعة 00:56 منفذة): السجلات لأعضاء اللوحة فقط.
-        if (!pid || !participants.some((p) => p.id === pid)) continue;
+        if (!pid || !participantIds.has(pid)) continue;
         // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
         const norm = typeof status === 'string'
@@ -316,7 +319,11 @@ function normalizeBoard(data, demo = false) {
     // grapheme وبديل افتراضي عند فراغ ما بعد التنظيف.
     title: (() => {
       if (typeof s.title !== 'string' || !s.title.trim()) return 'مبادرة رجال الفجر';
-      const clean = s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
+      // عنوان بمليون حرف قُطّع grapheme كاملًا قبل قصّ 64 (مراجعة
+      // 11:56 مقاسة): قصّ خام بعد البياض البادئ كالاسم قبل المعالجة.
+      const leadSkip = s.title.search(/\S/);
+      const rawTitle = leadSkip > 0 ? s.title.slice(leadSkip, leadSkip + 4096) : s.title.slice(0, 4096);
+      const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
       if (!clean) return 'مبادرة رجال الفجر';
       const seg = typeof Intl !== 'undefined' && Intl.Segmenter
         ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(clean)].map((x) => x.segment)
@@ -810,6 +817,7 @@ function renderRecord() {
   const future = date > state.today;
 
   $('dateInput').min = state.mode === 'demo' ? (knownStart() || date) : INITIATIVE_START;
+  $('dateInput').max = '9999-12-31';
   // إعادة رسم دورية كانت تدهس إدخالًا جارٍ لم يُحسم (مراجعة 16:56)
   if (document.activeElement !== $('dateInput')) $('dateInput').value = date;
   $('recordHeading').textContent = admin ? 'تسجيل يوم' : 'اليوم المختار';
@@ -897,6 +905,12 @@ function renderRecord() {
     hint.textContent = 'اليوم ده مكتمل ✓ — تقدر تعدل أي حالة أو تمسح اليوم كله وترجع تسجله.';
   } else {
     hint.textContent = '';
+  }
+  // المعزول غير مرئي في الأسطح السلبية: بطاقة بلا hint و«أقرب ناقص»
+  // يعلن ✓ رغم عدم الاكتمال (مراجعة 11:56 منفذة): تسمية ثابتة هنا.
+  if (state.isolatedParticipantIds?.length && !future) {
+    hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
+      + '⚠ فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.';
   }
 }
 
@@ -1048,7 +1062,8 @@ function renderAll() {
 /* ================= التسجيل ================= */
 
 function selectDate(date, scrollToRecord) {
-  if (!isValidKey(date)) return;
+  // تنقّل عند حدّي 0000/9999 مات صامتًا (مراجعة 11:56 منفذة): رفض مسمّى.
+  if (!isValidKey(date)) { showMessage('التاريخ ده برّه النطاق المسموح — التنقل وقف عند الحد.', 'error'); return; }
   state.selected = date;
   renderRecord();
   renderTable();
@@ -1311,6 +1326,8 @@ function wireEvents() {
       // واقف على النهاردة/بكرة وفيه ناقص قبله: «مفيش ناقص» كانت
       // بتتقرأ اكتمالًا والسجل ناقص فعلًا (مراجعة 11:56)
       showMessage('فيه يوم ناقص لحد النهاردة قبل اليوم اللي واقف عليه — استخدم «البدء من أقدم ناقص».', 'error');
+    } else if (state.isolatedParticipantIds?.length) {
+      showMessage('فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — الاكتمال مش محسوب لحد ما يتصلح.', 'error');
     } else {
       showMessage('مفيش يوم ناقص بعد اليوم ده لحد النهاردة ✓', 'ok');
     }
@@ -1460,6 +1477,9 @@ function wireEvents() {
     $('adminTokenInput').focus();
   });
   $('adminCancelBtn').addEventListener('click', () => dialog.close());
+  // قيمة حقل التوكن بقيت في DOM بعد الإلغاء/Esc (مراجعة 11:56):
+  // الإفراغ عند الإغلاق يغطي نجاح/إلغاء/Esc معًا.
+  dialog.addEventListener('close', () => { $('adminTokenInput').value = ''; });
   $('adminForm').addEventListener('submit', (e) => {
     e.preventDefault();
     // الوضع اتغير والحوار مفتوح (تجريبي بقى API): الوعد اللي اتقرا عند

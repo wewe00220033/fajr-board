@@ -5490,3 +5490,20 @@ test('حارس الخطة: نتيجة editMessageText المشوّهة تشغّ�
   assert.equal(res.handled, true);
   assert.ok(calls.includes('sendMessage'), 'نتيجة تعديل مشوّهة اتحسبت نجاحًا بلا بديل');
 });
+
+test('حارس الخطة: علامة قصّ fitTelegramText داخل الميزانية وسلاسل بلا تكرار (11:56)', async () => {
+  // تدريب 11:56 منفذ: ملء الميزانية بالبنود ثم علامة خارجها.
+  const items = Array.from({ length: 60 }, (_, i) => 'بند ' + i + ' ' + 'x'.repeat(90));
+  const out = fitTelegramText(['head'], items, ['tail']);
+  assert.ok(out.length <= 4000, `ناتج fitTelegramText ${out.length} فوق الميزانية مع العلامة`);
+  assert.ok(out.includes('مش معروضين'), 'علامة القصّ غائبة رغم حذف بنود');
+  // تدريب 11:56 منفذ: تكرار النهاردة/مفتاح فاسد ضخّم السلسلة.
+  const { computeStreaks } = await import('../../shared/streaks.js');
+  const records = { '2026-12-30': { 1: 'present' }, '2026-12-31': { 1: 'present' }, '2026-13-40': { 1: 'present' }, garbage: { 1: 'present' } };
+  const clean = computeStreaks([{ id: 1, baseStreak: 17 }], records, ['2026-12-30', '2026-12-31']);
+  const dup = computeStreaks([{ id: 1, baseStreak: 17 }], records, ['2026-12-30', '2026-12-31', '2026-12-31', '2026-12-30']);
+  assert.equal(clean['1'].streak, 19, 'سلسلة نظيفة غلط');
+  assert.equal(dup['1'].streak, 19, 'تواريخ مكررة ضخّمت السلسلة');
+  const implicit = computeStreaks([{ id: 1, baseStreak: 17 }], records);
+  assert.equal(implicit['1'].streak, 19, 'مفاتيح فاسدة ضخّمت السلسلة');
+});
