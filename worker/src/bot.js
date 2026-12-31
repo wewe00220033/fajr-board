@@ -118,7 +118,11 @@ export const scrubSecrets = (env, text) => {
   let decoded = out;
   for (let i = 0; i < 4; i += 1) {
     let next = decoded;
-    try { next = decodeURIComponent(next); } catch { /* percent فاسد: الكيانات لسه */ }
+    // % شاردة واحدة كانت توقف فك percent كله فيمر السر المرمّز قابلًا
+    // للفك (مراجعة 15:26): فك التسلسلات الصالحة فقط واترك الشاردة.
+    next = next.replace(/%[0-9a-fA-F]{2}/g, (m) => {
+      try { return decodeURIComponent(m); } catch { return m; }
+    });
     next = next
       .replace(/&#(x[0-9a-fA-F]+|\d+);?/g, (m, code) => {
         const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
@@ -861,7 +865,10 @@ export const safeName = (name) => {
     .replace(/\+(?=\d)/g, '+\u200c')
     // هاشتاج/كاش تاج في الاسم صار رابطًا نشطًا في Telegram (مراجعة
     // 11:56): كسر #/$ قبل حرف كلمة ك باقي الأنماط الخاملة.
-    .replace(/#(?=[\p{L}_]|[\p{N}_]*[\p{L}])/gu, '#\u200c').replace(/\$(?=[A-Za-z_])/g, '$\u200c'); // هاشتاج عربي نشط في Telegram كاللاتيني (مراجعة 12:26)
+    .replace(/#(?=[\p{L}_]|[\p{N}_]*[\p{L}])/gu, '#\u200c').replace(/\$(?=[A-Za-z_])/g, '$\u200c') // هاشتاج عربي نشط في Telegram كاللاتيني (مراجعة 12:26)
+    // روابط المخططات (tg://resolve) فلتت من تعداد الأنماط النشطة
+    // (تدريب 15:26): كسر صنف scheme:// كله لا أمثلة معروفة.
+    .replace(/:\/\//g, ':\u200c//');
   if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(inert)) return 'بدون اسم';
   // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
   // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
@@ -1029,6 +1036,11 @@ function ownerHealthWarning(env, user) {
   const parts = [];
   if (env.BOARD_URL && !safeBoardUrl(env)) parts.push('BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN');
   if (!String(env.ADMIN_TOKEN ?? '').trim()) parts.push('ADMIN_TOKEN غير مضبوط (أو بياض فقط) فزرار فتح الموقع كمشرف مخفي');
+  // تساوي التوكنين أو صيغة لا يقبلها رابط الويب بلا تحذير صحة
+  // (مراجعة 15:26): الزر يظهر والكتابة تُرفض أو الرابط يموت.
+  const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
+  if (adminTok && adminTok === String(env.VIEW_TOKEN ?? '').trim()) parts.push('ADMIN_TOKEN يساوي VIEW_TOKEN فكل كتابة من الموقع مرفوضة — بدّل واحدًا منهما فورًا');
+  if (adminTok && /[^\x21-\x7E]/.test(adminTok)) parts.push('ADMIN_TOKEN فيه مسافات/محارف غير ASCII فرابط المشرف قد لا يقبله الموقع — بدّله بسر ASCII بلا مسافات');
   // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
   // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.
   for (const k of ['ADMIN_TOKEN', 'VIEW_TOKEN', 'WEBHOOK_SECRET']) {
@@ -1391,9 +1403,15 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
       // ok:true بنتيجة مشوّهة (false/رسالة لchat آخر) اتحسبت نجاحًا ففضلت
       // شاشة قديمة حية فوق كتابة ملتزمة بلا بديل (تدريب 11:26 منفذ):
       // عقد هوية editMessageText كعقد sendMessage، والمخالف يشغّل البديل.
+      const expectedCbs = (replyMarkup?.inline_keyboard ?? []).flat().map((b) => b.callback_data).filter(Boolean);
+      const gotCbs = (edited?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data);
       if (!edited || typeof edited !== 'object' || Array.isArray(edited)
         || Number(edited.chat?.id) !== Number(ctx.chatId)
-        || Number(edited.message_id) !== Number(ctx.messageId)) {
+        || Number(edited.message_id) !== Number(ctx.messageId)
+        // هوية صحيحة بنص/أزرار قديمة اتحسبت تعديلًا ناجحًا (مراجعة 15:26)
+        || (typeof edited.text === 'string' && edited.text !== text)
+        || (expectedCbs.length > 0 && edited.reply_markup !== undefined
+          && !expectedCbs.every((c) => gotCbs.includes(c)))) {
         throw new Error('Telegram editMessageText result contract mismatch');
       }
       return;
@@ -1420,8 +1438,8 @@ async function floodWaitActive(env) {
       .filter((v) => Number.isFinite(v) && v <= Date.now() + TG_RETRY_CAP_SECONDS * 1000);
     const until = vals.length ? Math.max(...vals) : NaN;
     return Number.isFinite(until) && until > Date.now()
-      && until <= Date.now() + TG_RETRY_CAP_SECONDS * 1000;
-  } catch { return false; }
+      && until <= Date.now() + TG_RETRY_CAP_SECONDS * 1000 ? 'active' : 'inactive';
+  } catch { return 'unknown'; } // فشل قراءة المهلة كان يفتح الكتابة (مراجعة 15:26)
 }
 
 async function parseAddUser(env, text) {
@@ -1611,7 +1629,7 @@ async function parseAddUser(env, text) {
     .run();
   // success:false من D1 كان يُعلن «اتضاف ✅» والقائمة بعده فاضية
   // (مراجعة 08:26 بتنفيذ): نجاح الكتابة يُثبت لا يُفترض.
-  if (!upsert || upsert.success === false) return 'write-failed'; // غياب النتيجة ليس نجاحًا (مراجعة 14:56)
+  if (!upsert || upsert.success === false || !(upsert.meta?.changes >= 1)) return 'write-failed'; // غياب النتيجة/دليل التغيير ليس نجاحًا (مراجعة 14:56 و15:26)
   // إعادة إضافة مشرف مشاهدته مقفولة نجحت ظاهريًا بلا إعلان القيد
   // المحفوظ (تدريب 17:56 منفذ): كل قيد محفوظ يُسمّى في رسالة النجاح.
   const genBumped = await bumpUserGen(env, telegramId); // أزرار شاشات قبل الإضافة تبطل (تدريب 18:26) وفشلها يُعلن (18:56)
@@ -1949,10 +1967,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       }
       // كتابة بوت أثناء flood-wait معروف تلتزم بلا تأكيد (مراجعة
       // 10:26): أفعال الكتابة تقف قبل التنفيذ، والقراءة تكمل.
-      if (['set', 'all', 'vis', 'ustale', 'urole', 'uview', 'uedit', 'uactive', 'udel2'].includes(action)
-        && await floodWaitActive(env)) {
-        await answerCallback('البوت في مهلة حظر مؤقتة من Telegram — ما اتنفذش حاجة، جرّب بعد شوية.');
-        return { handled: true, reason: 'rate-limited' };
+      const floodState = ['set', 'all', 'vis', 'ustale', 'urole', 'uview', 'uedit', 'uactive', 'udel2'].includes(action)
+        ? await floodWaitActive(env) : 'inactive';
+      if (floodState !== 'inactive') {
+        await answerCallback(floodState === 'unknown'
+          ? 'مش قادر أتأكد من حالة البوت في قاعدة البيانات — ما اتنفذش حاجة، جرّب بعد شوية.'
+          : 'البوت في مهلة حظر مؤقتة من Telegram — ما اتنفذش حاجة، جرّب بعد شوية.');
+        return { handled: true, reason: floodState === 'unknown' ? 'write-failed' : 'rate-limited' };
       }
       if (action === 'menu') {
         if (!(await answerCallback())) return { handled: true, reason: 'rate-limited' };
@@ -2111,7 +2132,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
+              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
@@ -2225,7 +2246,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           const screen = await visibilityScreen(env);
           // success:false كان يعيد عرض الشاشة القديمة بلا أي إشارة فشل
           // (مراجعة 08:56 بتنفيذ): الفشل يظهر بنفس وضوح النجاح.
-          await reply(env, ctx, !visWrite || visWrite.success === false
+          await reply(env, ctx, !visWrite || visWrite.success === false || !(visWrite.meta?.changes >= 1)
             ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
             : screen.text, screen.replyMarkup, fetchFn);
         } else {
@@ -2488,6 +2509,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       'write_access_allowed', 'proximity_alert_triggered', 'boost_added']
       .find((kind) => update.message?.[kind]);
     if (!text && serviceKind) return { handled: true, reason: 'service-message' };
+    // نوع محتوى مستقبلي (gift/unique_gift) سقط للقائمة العامة بزر
+    // توكن المشرف بلا «ما اتسجلش» (تدريب 15:26): المجهول غير النصي
+    // افتراضيه الرفض الصريح، والقوائم لتسمية السبب بس.
+    if (!text) {
+      await sendMessage(env, chatId, 'أنا ما بفهمش النوع ده من الرسائل — ما اتسجلش حاجة. سجّل من الزراير أو ابعت /today كنص.', mainMenu(env, user), fetchFn, threadId);
+      return { handled: true, reason: 'non-text-message' };
+    }
     // حارس المخاطَب كان على /adduser بس وباقي الأوامر تنفذ بلاحقة بوت
     // آخر و/start@OtherBot يبعت قائمة رابط المشرف (تدريب 18:26 منفذ):
     // الفحص مركزي قبل التفرع لكل الأوامر المعروفة.
@@ -2545,9 +2573,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       }
       // منح صلاحية أثناء flood-wait معروف يلتزم بلا تأكيد نجاح
       // (مراجعة 10:26): وقوف قبل الكتابة وإعادة الإرسال بعد المهلة.
-      if (await floodWaitActive(env)) {
-        await sendMessage(env, chatId, 'البوت في مهلة حظر مؤقتة من Telegram — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.', undefined, fetchFn, threadId).catch(() => {});
-        return { handled: true, reason: 'rate-limited' };
+      const addFlood = await floodWaitActive(env);
+      if (addFlood !== 'inactive') {
+        await sendMessage(env, chatId, addFlood === 'unknown'
+          ? 'مش قادر أتأكد من حالة البوت في قاعدة البيانات — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.'
+          : 'البوت في مهلة حظر مؤقتة من Telegram — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.', undefined, fetchFn, threadId).catch(() => {});
+        return { handled: true, reason: addFlood === 'unknown' ? 'write-failed' : 'rate-limited' };
       }
       const added = await parseAddUser(env, text);
       if (added === 'too-long') {

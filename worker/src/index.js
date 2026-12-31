@@ -146,7 +146,8 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
+  const isAdmin = safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
     records,
@@ -156,20 +157,14 @@ async function handleBoard(request, env, url) {
     startDate,
     isolatedParticipantIds,
     isolatedCount,
+    // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
+    // للمشرف فقط لا لكل مشاهد.
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null } : {}),
     serverDate: cairoNowParts().date,
   });
 }
 
 async function handleRecord(request, env, url) {
-  // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
-  // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
-  if (envSecret(env.ADMIN_TOKEN) && envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))) {
-    // الرد الخارجي لازم يطابق رفض أي توكن غلط حرفيًا: رسالة 503 صريحة
-    // قبل المصادقة كانت عرّافًا يؤكد لأي غريب أن التوكن المنشور هو
-    // توكن التسجيل (تدريب 22:56). التشخيص في السجل الداخلي فقط.
-    console.error('token config error: VIEW_TOKEN equals ADMIN_TOKEN; record blocked');
-    return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
-  }
   if (hasDuplicateAuth(request)) {
     return json(request, env, { error: 'هيدر Authorization مكرر أو مشوّه — ابعت واحدًا بس.' }, 400);
   }
@@ -181,6 +176,15 @@ async function handleRecord(request, env, url) {
   }
   if (!safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN))) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401);
+  }
+  // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
+  // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
+  if (envSecret(env.ADMIN_TOKEN) && envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))) {
+    // الرد الخارجي لازم يطابق رفض أي توكن غلط حرفيًا: رسالة 503 صريحة
+    // قبل المصادقة كانت عرّافًا يؤكد لأي غريب أن التوكن المنشور هو
+    // توكن التسجيل (تدريب 22:56). التشخيص في السجل الداخلي فقط.
+    console.error('token config error: VIEW_TOKEN equals ADMIN_TOKEN; record blocked');
+    return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401); // نفس شكل الرفض العادي (مراجعة 15:26)
   }
   // ترميز معلن غير UTF-8 (UTF-16) كان يُقرأ UTF-8 فيُرفض JSON سليم
   // برسالة «مش JSON صالح» المضللة (تدريب 08:26 منفذ): عقد الترميز

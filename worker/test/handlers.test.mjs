@@ -5676,3 +5676,47 @@ test('حارس الخطة: حدود 14:56 — مالك 15 رقمًا وcharset �
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x' }, async () => { throw new Error('no call'); });
   assert.equal(unknown.reason, 'unsupported-update:my_chat_member');
 });
+
+test('حارس الخطة: أسطح 15:26 — مخطط رابط ونوع مجهول وpercent شاردة وتساوي توكنين وflood مجهول ودليل تغيير وتعديل قديم', async () => {
+  const { safeName } = await import('../src/bot.js');
+  assert.ok(safeName('tg://resolve?domain=attacker').includes(':\u200c//'), 'رابط tg:// نشط في الاسم');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'Abcdef123456' }, '%41bcdef123456%'), '«محجوب»', 'سر مرمّز مع % شاردة اتبث');
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init?.body ?? '{}'); sent.push({ url, body });
+    const isEdit = String(url).includes('editMessageText');
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 5, chat: { id: 999 },
+      ...(isEdit ? { text: 'نص قديم' } : {}) } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const fake = fakeDb();
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
+  const gift = await handleUpdate({ update_id: 152601, message: { from: { id: 999 },
+    chat: { id: 999, type: 'private' }, gift: { id: 'g1' } } }, envBot, fetchFn);
+  assert.equal(gift.reason, 'non-text-message', 'هدية وقعت في القائمة العامة');
+  assert.ok(sent.some((m) => String(m.body.text ?? '').includes('ما اتسجلش حاجة')), 'هدية بلا رد صريح');
+  // تساوي التوكنين لا يتكشف من شكل الرد قبل المصادقة
+  const eqEnv = { VIEW_TOKEN: 'same-token-123', ADMIN_TOKEN: 'same-token-123' };
+  const noTok = await worker.fetch(new Request('https://x.test/api/record', { method: 'POST',
+    headers: { 'content-type': 'application/json' }, body: '{}' }), eqEnv);
+  assert.equal((await noTok.json()).code, 'auth-missing', 'غياب التوكن كشف تساوي التوكنين');
+  const eqTok = await worker.fetch(new Request('https://x.test/api/record', { method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer same-token-123' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }) }), eqEnv);
+  assert.equal(eqTok.status, 401); assert.equal((await eqTok.json()).code, 'auth-rejected', 'شكل رفض التساوي مختلف');
+  // flood مجهول (قراءة الإعدادات ترمي) يقفل إضافة مستخدم
+  const dbThrow = { prepare: (sql) => { const stmt = fake.DB.prepare(sql);
+    return { bind(...a) { stmt.bind(...a); return this; }, run: () => stmt.run(),
+      first: () => stmt.first(),
+      all: async () => { if (sql.includes('tg_retry_until')) throw new Error('settings down'); return stmt.all(); } }; } };
+  const before = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length;
+  const add = await handleUpdate({ update_id: 152602, message: { from: { id: 999 },
+    chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000),
+    text: '/adduser 555123 أحمد viewer' } }, { ...envBot, DB: dbThrow }, fetchFn);
+  assert.equal(add.reason, 'write-failed', 'flood مجهول فتح الكتابة');
+  assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO telegram_users')).length, before, 'إضافة اتكتبت رغم flood مجهول');
+  // تعديل بنص قديم يشغّل بديل الإرسال
+  sent.length = 0;
+  await handleUpdate({ update_id: 152603, callback_query: { id: 'cb1526', from: { id: 999 },
+    data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.ok(sent.some((m) => String(m.url).includes('sendMessage')), 'تعديل قديم النص بلا بديل إرسال');
+});

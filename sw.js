@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v98';
+const CACHE = 'fajr-board-v99';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=98',
-  'app.js?v=98',
+  'styles.css?v=99',
+  'app.js?v=99',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -144,6 +144,21 @@ const safeCacheMatch = (...args) => withTimeout(
   caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined),
   1500, undefined,
 );
+// كاش قديم كامل محفوظ عند امتلاء الحالي بلا مسار قراءة فالأوفلاين مات
+// والنسخة السليمة على الجهاز (تدريب 15:26): ملاذ أخير عند فشل الشبكة
+// وغياب الأصل من الحالي، أحدث سابق أولًا.
+const previousCacheMatch = async (...args) => {
+  try {
+    const keys = (await withTimeout(caches.keys(), 3000, []))
+      .filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE)
+      .sort((a, b) => Number(b.slice(11)) - Number(a.slice(11)));
+    for (const k of keys) {
+      const hit = await withTimeout(caches.open(k).then((c) => c.match(...args)).catch(() => undefined), 1500, undefined);
+      if (hit) return hit;
+    }
+  } catch { /* ملاذ أخير: فشله كغيابه */ }
+  return undefined;
+};
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -274,6 +289,10 @@ self.addEventListener('fetch', (event) => {
         // المتصفح (مراجعة 11:26 منفذة): بديل 404/لوحة مخزن صريح.
         .catch(async () => {
           if (cached) return cached;
+          if (!requestPrivate) {
+            const prev = await previousCacheMatch(isNavigate ? 'index.html' : request, { ignoreSearch: true });
+            if (prev && typeMatches(request, prev)) return prev;
+          }
           if (request.mode !== 'navigate') return undefined;
           // بديلا الأوفلاين بلا فحص نوع قدّما مخزّنًا مسمومًا كصفحة
           // (مراجعة 20:56 منفذة في vm): المخالف كأنه غير موجود.

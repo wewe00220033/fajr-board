@@ -1,4 +1,4 @@
-/* fajr-ui v98
+/* fajr-ui v99
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -111,6 +111,8 @@ const state = {
   pendingRefreshManual: false,
   demoSeedDay: null, // مرساة بداية الوضع التجريبي الثابتة
   startDate: null, // مرساة start_date من الخادم (نفس مرساة البوت)
+  startDateInvalid: false,
+  startDateOutOfRange: null,
   refreshSeq: 0, // آخر رد وصولًا مش أحدث بيانات (تدريب 20:56)
   refreshInFlight: 0,
   lastServerDate: null, // serverDate أحادي الاتجاه داخل الجلسة (تدريب 12:56)
@@ -299,8 +301,8 @@ function normalizeBoard(data, demo = false) {
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
         // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
-        const alias = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', '✓': 'present', '✔': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent' })[norm];
+        const alias = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', '✓': 'present', '✔': 'present',
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent' })[norm]; // نفس قائمة shared/streaks (مراجعة 15:26)
         if (alias) {
           // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
           // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية
@@ -358,6 +360,8 @@ function normalizeBoard(data, demo = false) {
     settings,
     serverDate: isValidKey(data.serverDate) ? data.serverDate : null,
     startDate: isValidKey(data.startDate) ? data.startDate : null,
+    startDateInvalid: data.startDateInvalid === true,
+    startDateOutOfRange: isValidKey(data.startDateOutOfRange) ? data.startDateOutOfRange : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
@@ -415,6 +419,8 @@ function applyBoard(board, keepSelected) {
   state.settings = board.settings;
   state.demoSeedDay = board.seedDay || null;
   state.startDate = board.startDate || null;
+  state.startDateInvalid = board.startDateInvalid === true;
+  state.startDateOutOfRange = board.startDateOutOfRange || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
     // السريع كتب على امبارح وهو فاكره النهاردة (تدريب 12:56 منفذ):
@@ -938,6 +944,10 @@ function renderRecord() {
   }
   // المعزول غير مرئي في الأسطح السلبية: بطاقة بلا hint و«أقرب ناقص»
   // يعلن ✓ رغم عدم الاكتمال (مراجعة 11:56 منفذة): تسمية ثابتة هنا.
+  if (state.startDateInvalid || state.startDateOutOfRange) { // تحذير start_date وصل الويب (مراجعة 15:26)
+    hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
+      + '⚠ إعداد بداية التسجيل (start_date) ' + (state.startDateInvalid ? 'مش تاريخ صالح ومتجاهل' : 'برّه النطاق: ' + state.startDateOutOfRange) + ' — راجعه، يمكن غلطة سنة.';
+  }
   if (state.isolatedCount) { // حتى على يوم مستقبلي/بطاقة مخفية الشارة في الجدول (مراجعة 12:26)
     hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
       + '⚠ فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.';

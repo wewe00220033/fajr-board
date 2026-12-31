@@ -299,7 +299,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // صباح النهاردة ما دام اليوم لسه ناقصًا وخانته ما اتبعتتش.
     // فوات الصباح كان يختفي داخل نافذة المساء قبل خانته (مراجعة
     // 17:26 منفذة): التصنيف لآخر اليوم لا لبداية المساء.
-    const missedMorning = !complete && hour > REMINDER_WINDOWS.morning.endHour
+    const missedMorning = !complete && Math.max(hour, actualHour) > REMINDER_WINDOWS.morning.endHour // جدولة متأخرة التنفيذ فاتتها النافذة فعليًا (مراجعة 15:26)
       && !sentSlots.includes('morning');
     const missedEvening = missedEveningFlag;
     return {
