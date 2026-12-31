@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v103';
+const CACHE = 'fajr-board-v104';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=103',
-  'app.js?v=103',
+  'styles.css?v=104',
+  'app.js?v=104',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -269,7 +269,23 @@ self.addEventListener('fetch', (event) => {
           : new Request(request, { signal: hangGuard.signal }))
         : request;
       const network = (() => { try { return fetch(networkRequest, { cache: 'reload' }); } catch { return fetch(networkRequest); } })() // network-first كانت تُشبَع من كاش HTTP (تدريب 14:56)
-        .then((response) => {
+        .then(async (response) => {
+          // جسم علّق بعد الترويسات: مهلة hangGuard/سباق البطء تحسم عند
+          // وصول الترويسات فالصفحة تعلّق رغم كاش أقدم (تدريب 17:56).
+          // عند وجود بديل كاش يُقرأ الجسم بسباق مهلة والتعليق/الخطأ
+          // يرجع للكاش كفشل شبكة، لا ردًا معلّقًا بلا نهاية.
+          const bodyFallback = exactCached || cached;
+          if (response.ok && bodyFallback && typeMatches(request, response)
+            && typeof response.clone === 'function') {
+            const probe = response.clone();
+            if (typeof probe?.text === 'function') {
+              const bodyOk = await withTimeout(
+                Promise.resolve().then(() => probe.text()).then(() => true, () => false),
+                exactCached ? 3500 : 12000, false,
+              );
+              if (!bodyOk) return bodyFallback;
+            }
+          }
           if (response.ok && !typeMatches(request, response)) {
             // محتوى غلط النوع (صيانة/SPA fallback): النسخة السليمة أولى
             return (isNavigate ? cached : exactCached) || response;

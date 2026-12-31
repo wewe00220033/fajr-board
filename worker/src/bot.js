@@ -21,6 +21,10 @@ export const INITIATIVE_START = '2026-12-22';
 // من دورة التذكير اليومية، وقيمة محفوظة أبعد من السقف فساد يُتجاهل.
 export const TG_RETRY_CAP_SECONDS = 6 * 3600;
 
+// مهلة نداء Telegram مثبّتة بقيمة مسمّاة قابلة للحقن في اختبار التأخير
+// (بحث chaos 17:56): قيمة عارية 10000 بلا اختبار بطء كانت تتغير صامتًا.
+export const TG_TIMEOUT_MS = 10000;
+
 // trim في SQLite يزيل المسافة بس، بينما String.trim في JS يزيل كل البياض:
 // 'absent\t' غائب في الواجهة ومجهول في SQL فلا يدخل تأكيد «الكل حاضر»
 // و'owner\t' يفلت من حراس SQL (مراجعة 21:26 منفذة بـSQLite فعلي):
@@ -96,6 +100,9 @@ export function assertD1Read(res, what) {
 // مشاهد ويفتح التسجيل (تدريب 05:26 منفذ): كل حقل عرض قناة خروج،
 // والمطابق لقيمة سر بيئة معروف يُحجب عند حد القراءة ويُعلن في اللوج.
 export const scrubSecrets = (env, text) => {
+  // display_name BLOB صار «[object ArrayBuffer]» في كل شاشة (مراجعة
+  // 17:56): غير النصي/الرقمي فراغ، وsafeName يحوّله «بدون اسم».
+  if (typeof text !== 'string' && typeof text !== 'number' && typeof text !== 'bigint') return '';
   // اسم مليون حرف كان يحوّل كله قبل قصّ safeName فيكلّف ثواني كل جلب
   // (تدريب 08:26 منفذ): سقف قبل التحويلات، والسر بعد منطقة العرض لا
   // يُعرض أصلًا لأن الناتج نفسه مقصوص، وبياض بادئ طويل لا يخفي سرًا.
@@ -228,7 +235,15 @@ export async function getSettings(env) {
   // صفوف settings مكررة (قاعدة بلا PK): آخر-يكسب رهينة ترتيب الصفوف
   // (مراجعة 10:56 منفذة): المتطابق يُطوى والمتعارض يسقط للافتراضي معلنًا.
   const raw = {}; const conflictKeys = new Set();
+  // قيمة غير نصية (BLOB/رقم من قاعدة بلا affinity) كانت تسقط أو
+  // تتحول String() صامتًا فالعنوان يرجع افتراضيًا وshow* ينطفئ بلا
+  // تفسير (مراجعة 17:56): علم نوع فاسد صريح يصل المشرف/المالك.
+  const typeInvalidKeys = new Set();
   for (const r of results) {
+    if (typeof r.value !== 'string') {
+      typeInvalidKeys.add(r.key);
+      console.error('settings value non-text type:', r.key);
+    }
     if (conflictKeys.has(r.key)) continue;
     if (r.key in raw && String(raw[r.key]) !== String(r.value)) {
       conflictKeys.add(r.key); delete raw[r.key];
@@ -266,6 +281,7 @@ export async function getSettings(env) {
     // صالح الصيغة خارج النطاق (قبل البداية أو مستقبلي بخطأ سنة) ابتُلع
     // بلا تحذير والتذكيرات وقفت خضراء (تدريب 13:26): علم نطاق صريح.
     settingsConflictKeys: [...conflictKeys],
+    settingsTypeInvalidKeys: [...typeInvalidKeys],
     startDateOutOfRange: (() => {
       const sd = typeof raw.start_date === 'string' ? raw.start_date.trim() : '';
       return isValidDateString(sd) && (sd < INITIATIVE_START || sd > cairoNowParts().date) ? sd : '';
@@ -282,10 +298,20 @@ export const dedupeParticipants = (rows) => {
     if (!Number.isSafeInteger(p.id) || p.id <= 0) continue;
     const prev = byId.get(p.id);
     if (!prev) { byId.set(p.id, p); continue; }
-    const same = ['name', 'base_streak', 'sort'].every((k) => !(k in prev && k in p) || String(prev[k]) === String(p[k]));
-    if (!same) { conflicts.add(p.id); console.error('participant duplicate conflict dropped:', p.id); }
+    // دلالة BLOB واحدة في كل الأسطح (مراجعة 17:56): صف اسم غير نصي
+    // جنب صف نصي لنفس id يُطوى للصالح لو باقي الحقول متطابقة، وBLOB
+    // وحده (أو متعارض الحقول) معزول لا يُكتب له من أي سطح.
+    const nameSame = !('name' in prev && 'name' in p)
+      || (typeof prev.name === 'string' && typeof p.name === 'string'
+        ? prev.name === p.name
+        : typeof prev.name === 'string' || typeof p.name === 'string');
+    const same = nameSame
+      && ['base_streak', 'sort'].every((k) => !(k in prev && k in p) || String(prev[k]) === String(p[k]));
+    if (!same) { conflicts.add(p.id); console.error('participant duplicate conflict dropped:', p.id); continue; }
+    if (typeof prev.name !== 'string' && typeof p.name === 'string') byId.set(p.id, p); // الصالح يكسب الطيّ
   }
-  return [...byId.values()].filter((p) => !conflicts.has(p.id));
+  return [...byId.values()].filter((p) => !conflicts.has(p.id)
+    && (typeof p.name === 'string' || !('name' in p)));
 };
 
 /** بيانات اللوحة كاملة بصيغة الـ API (من غير serverDate؛ دي بيضيفها index.js). */
@@ -300,8 +326,11 @@ export async function getBoardData(env) {
       // هوية السجل من صف المشارك القانوني لا r.participant_id النصي
       // ('01' غائب اختفى من الويب فقلبه «الكل حاضر» بلا تأكيد، مراجعة
       // 16:26). ترشيح النشط/المعزول في JS بـvalidIds.
-      `SELECT r.date, p.id AS participant_id, r.status
-         FROM records r JOIN participants p ON p.id = r.participant_id
+      // LEFT JOIN: سجل يتيم بلا صف مشارك كان يختفي بالـJOIN بلا عدّاد
+      // فيبدو اليوم مكتملًا فوق شبح (مراجعة 17:56). الخام يفرّق الشبح
+      // عن المعطّل (المعطّل له صف فيصل participant_id ويرشّح بـvalidIds).
+      `SELECT r.date, p.id AS participant_id, r.participant_id AS raw_participant_id, r.status
+         FROM records r LEFT JOIN participants p ON p.id = r.participant_id
         ORDER BY r.date`,
     ).all(),
     getSettings(env),
@@ -313,24 +342,55 @@ export async function getBoardData(env) {
   // للأبد ولا يُسجَّل من أي باب (تدريب 20:26 منفذ): عزل عند حد القراءة
   // وإعلان في اللوج بدل تمريره لكل مستهلك مانعًا صامتًا.
   const invalidIds = new Set(); // صفّان بنفس المعرّف الفاسد هوية شبح واحدة لا اثنتان (مراجعة 14:26)
+  const conflictParticipantIds = new Set();
+  // تشخيص معزول {id,reason} للمالك/المشرف فقط (مراجعة 17:56): العدد
+  // وحده بلا id/سبب خلّى الإصلاح تخمينًا. لا يخرج للمشاهد (index.js).
+  const isolatedDiagnostics = []; const diagSeen = new Set();
+  const diagnose = (id, reason) => {
+    const k = `${String(id)}|${reason}`;
+    if (!diagSeen.has(k)) { diagSeen.add(k); isolatedDiagnostics.push({ id, reason }); }
+  };
+  // دلالة BLOB واحدة (مراجعة 17:56): معطّل لا يُعزل ولو اسمه BLOB،
+  // وBLOB جنب نصي نشط لنفس id يُطوى للصالح بلا عدّ معزول، وBLOB وحده
+  // نشطًا معزول. عزل الاسم قبل فحص active كان يعدّ المعطّل والمرئي.
+  const textActiveRows = new Map();
+  for (const p of participantsRes.results) {
+    if (Number.isSafeInteger(p.id) && p.id > 0 && typeof p.name === 'string'
+      && (p.active === 1 || p.active === undefined) && !textActiveRows.has(p.id)) {
+      textActiveRows.set(p.id, p);
+    }
+  }
   const idValid = participantsRes.results.filter((p) => {
     if (Number.isSafeInteger(p.id) && p.id > 0) {
-      // اسم BLOB من استيراد صار «[object ArrayBuffer]» لكل مشاهد بلا
-      // لوج (تدريب 17:26 منفذ): غير النصي يُعزل معلنًا لا يُحوَّل String.
-      if (typeof p.name !== 'string') {
-        invalidIds.add(String(p.id));
-        console.error('board participant with non-text name dropped:', p.id);
-        return false;
-      }
-      if (p.active === 0) return false; // تعطيل مقصود: سلوكه الحالي (مهمة 267)
+      if (p.active === 0) return false; // تعطيل مقصود لا عزل، مهما كان نوع الاسم
       if (p.active !== 1 && p.active !== undefined) {
         invalidIds.add(String(p.id));
+        diagnose(p.id, 'invalid-active');
         console.error('board participant with invalid active dropped:', p.id);
+        return false;
+      }
+      if (typeof p.name !== 'string') {
+        const textRow = textActiveRows.get(p.id);
+        if (textRow && String(textRow.base_streak) === String(p.base_streak)
+          && String(textRow.sort) === String(p.sort)) {
+          console.error('board participant non-text name row folded into text row:', p.id);
+          return false; // طيّ للصالح: لا عدّ ولا عزل
+        }
+        if (textRow) {
+          conflictParticipantIds.add(p.id);
+          diagnose(p.id, 'duplicate-conflict');
+          console.error('board participant non-text name row conflicts with text row:', p.id);
+          return false;
+        }
+        invalidIds.add(String(p.id));
+        diagnose(p.id, 'non-text-name');
+        console.error('board participant with non-text name dropped:', p.id);
         return false;
       }
       return true;
     }
     invalidIds.add(String(p.id)); // عدّاد معزول: إسقاطه وحده أعلن اكتمالًا كاذبًا ووقف التذكير (مراجعة 13:56)
+    diagnose(p.id, 'invalid-id');
     console.error('board participant with invalid id dropped:', p.id);
     return false;
   });
@@ -339,14 +399,16 @@ export async function getBoardData(env) {
   // ومراجعة 07:26 منفذان). المتطابق يُطوى، والمتعارض يُعزل معلنًا
   // كخلية سجل متعارضة لا حقيقة من ترتيب القراءة.
   const byParticipantId = new Map();
-  const conflictParticipantIds = new Set();
   // صفّا هوية واحدة active=1 و0: الترشيح أخفى التعارض فظهر نشطًا
   // بلا عزل (مراجعة 16:26).
   {
     const actives = new Map();
     for (const p of participantsRes.results) {
       if (!Number.isSafeInteger(p.id) || p.id <= 0) continue;
-      if (actives.has(p.id) && actives.get(p.id) !== p.active && p.active !== undefined) conflictParticipantIds.add(p.id);
+      if (actives.has(p.id) && actives.get(p.id) !== p.active && p.active !== undefined) {
+        conflictParticipantIds.add(p.id);
+        diagnose(p.id, 'active-conflict');
+      }
       actives.set(p.id, p.active);
     }
   }
@@ -357,6 +419,7 @@ export async function getBoardData(env) {
       && String(prev.base_streak) === String(p.base_streak)
       && String(prev.sort) === String(p.sort)) continue;
     conflictParticipantIds.add(p.id);
+    diagnose(p.id, 'duplicate-conflict');
     console.error('board participant duplicate conflict dropped:', p.id);
   }
   const validParticipants = [...byParticipantId.values()]
@@ -364,7 +427,19 @@ export async function getBoardData(env) {
   const validIds = new Set(validParticipants.map((p) => p.id));
   const records = {};
   const conflictCells = new Set();
+  // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
+  // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
+  const orphanIds = new Set(); let orphanRecordCount = 0;
   for (const row of recordsRes.results) {
+    if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
+      orphanRecordCount += 1;
+      const rawId = row.raw_participant_id;
+      orphanIds.add(typeof rawId === 'string' || typeof rawId === 'number'
+        ? `${typeof rawId}:${rawId}` : `blob:${rawId?.byteLength ?? '?'}`);
+      console.error('board orphan record without participant dropped:', row.date,
+        typeof rawId === 'string' || typeof rawId === 'number' ? rawId : '[non-text id]');
+      continue;
+    }
     // حالة بصيغة شاذة ('Absent ') كانت حقيقة مزدوجة بين الأسطح وقلب
     // «الكل حاضر» الصامت (تدريب 14:56 منفذ): تطبيع عند حد القراءة،
     // والمجهول يسقط لناقص بدل ادعاء حالة.
@@ -404,7 +479,10 @@ export async function getBoardData(env) {
     }
   }
 
-  const { startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, ...publicSettings } = settings;
+  const { startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, ...publicSettings } = settings;
+  // مرئي صالح لا يُعدّ معزولًا ولو له صف شاذ مطوي/مرافق (مراجعة 17:56)
+  const isolatedIdSet = new Set([...conflictParticipantIds].map(String).concat([...invalidIds]));
+  for (const p of validParticipants) isolatedIdSet.delete(String(p.id));
   return {
     participants: validParticipants.map((p) => ({
       id: p.id,
@@ -436,13 +514,17 @@ export async function getBoardData(env) {
       })(),
     })),
     records,
-    isolatedParticipantIds: [...conflictParticipantIds],
-    isolatedCount: new Set([...conflictParticipantIds].map(String).concat([...invalidIds])).size, // شاذ+متعارض لنفس الشخص عُدّ مرتين (مراجعة 17:26)
+    isolatedParticipantIds: [...conflictParticipantIds].filter((id) => isolatedIdSet.has(String(id))),
+    isolatedCount: isolatedIdSet.size, // شاذ+متعارض لنفس الشخص عُدّ مرتين (مراجعة 17:26)
+    isolatedDiagnostics: isolatedDiagnostics.filter((d) => isolatedIdSet.has(String(d.id))),
+    orphanParticipantCount: orphanIds.size,
+    orphanRecordCount,
     settings: publicSettings,
     startDate,
     startDateInvalid,
     startDateOutOfRange,
     settingsConflictKeys: settingsConflictKeys ?? [],
+    settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [],
   };
 }
 
@@ -484,9 +566,14 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   if (participantRows.some((r) => r.active !== 1 && r.active !== undefined)) return false;
   // معرّف متعارض الهوية معزول من كل شاشة كان قابلًا للكتابة من API
   // وزر set (مراجعة 07:56): المتطابق يُطوى والمتعارض يُرفض كالعرض.
-  if (participantRows.some((r) => String(r.name) !== String(participantRows[0].name)
-    || String(r.base_streak) !== String(participantRows[0].base_streak)
-    || String(r.sort) !== String(participantRows[0].sort))) return false;
+  // اسم BLOB وحده كان يُكتب له رغم عزله عرضًا، وBLOB+نصي اترفض
+  // بمقارنة String (مراجعة 17:56): نفس دلالة العرض — لا نصي = لا
+  // كتابة من أي سطح، والمطوي المتطابق الحقول يُكتب.
+  const textRows = participantRows.filter((r) => typeof r.name === 'string');
+  if (!textRows.length) return false;
+  if (participantRows.some((r) => (typeof r.name === 'string' && r.name !== textRows[0].name)
+    || String(r.base_streak) !== String(textRows[0].base_streak)
+    || String(r.sort) !== String(textRows[0].sort))) return false;
 
   // إلغاء صلاحية مشرف أثناء «الكل حاضر» لم يوقف أي كتابة: لقطة بداية
   // التحديث حكمت الحلقة كلها (تدريب 22:56 منفذ). الشرط داخل SQL الكتابة
@@ -595,8 +682,8 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const validResults = dedupeParticipants(results.filter((p) => (p.active === 1 || p.active === undefined) && !activeConflictIds.has(p.id)));
   // معزول متعارض الهوية كان يختفي من النتيجة فيُعلن «الكل حاضر» ويومه
   // ناقص (مراجعة 08:56): يُعدّ ويُسمّى في الرد لا نجاح كامل.
-  const isolated = [...new Set(results.filter((p) => p.active === 1 || p.active === undefined || activeConflictIds.has(p.id)).map((p) => p.id))]
-    .filter((id) => !validResults.some((p) => p.id === id)); // معطّل وحده (active=0 بلا نشط) ليس معزولًا
+  const isolated = [...new Set(results.filter((p) => p.active !== 0).map((p) => p.id))]
+    .filter((id) => !validResults.some((p) => p.id === id)); // معطّل وحده (active=0 بلا نشط) ليس معزولًا ولو BLOB (17:56)
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
@@ -643,7 +730,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   }
   // معزول ظهر أثناء الحلقة اختفى من isolated وlate معًا فأُعلن نجاح
   // كلي ثم حذّرت الشاشة التالية (مراجعة 13:26): إعادة حساب من after.
-  const isolatedAfter = [...new Set(after.filter((p) => p.active === 1 || p.active === undefined || afterConflictIds.has(p.id)).map((p) => p.id))]
+  const isolatedAfter = [...new Set(after.filter((p) => p.active !== 0).map((p) => p.id))]
     .filter((id) => !dedupeParticipants(after.filter((p) => (p.active === 1 || p.active === undefined) && !afterConflictIds.has(p.id))).some((p) => p.id === id));
   return { recorded, skipped, failed, total: validResults.length, late, isolated: [...new Set([...isolated, ...isolatedAfter])] };
 }
@@ -651,7 +738,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 // ── Telegram API ──────────────────────────────────────────────────────────
 
 /** نداء Telegram Bot API. fetchFn قابل للحقن عشان الاختبارات. */
-export async function tg(env, method, payload, fetchFn = fetch) {
+export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_TIMEOUT_MS) {
   // توكن مشوّه فيه ../ كان يحوّل sendMessage لـgetMe ويُحسب «وصل»
   // (مراجعة 01:26 منفذة): صيغة BotFather فقط، فشل مغلق قبل أي نداء.
   if (!/^\d+:[A-Za-z0-9_-]+$/.test(String(env.BOT_TOKEN ?? '').trim())) {
@@ -662,7 +749,7 @@ export async function tg(env, method, payload, fetchFn = fetch) {
     res = await fetchFn(`https://api.telegram.org/bot${String(env.BOT_TOKEN ?? '').trim()}/${method}`, {
     // بلا مهلة تعليق أول مستقبِل يجمّد الحلقة والحجز يمنع التعويض
     // (تدريب 09:56 منفذ): التعليق فشل محسوب لا انتظار أبدي.
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeoutMs),
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -901,6 +988,7 @@ const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
 // برسالة «جرّب تاني» الحتمية (تدريب 14:56 منفذ): تعقيم عند العرض —
 // سطر واحد وسقف طول — مهما كان مصدر الاسم في القاعدة.
 export const safeName = (name) => {
+  if (typeof name !== 'string' && typeof name !== 'number' && typeof name !== 'bigint') return 'بدون اسم'; // BLOB لا يُحوَّل String (17:56)
   // قصّ خام 4096 قبل أي مسح/تقطيع: اسم مليون حرف كلّف نصف ثانية في
   // كل قراءة رغم سقف المخرج (تدريب 02:56 منفذ).
   // قصّ UTF-16 كان يقطع إيموجي لنصف surrogate وحيد في رسالة Telegram
@@ -1053,6 +1141,15 @@ export const fitTelegramText = (head, itemLines, tail) => {
 
 // ── شاشات البوت ───────────────────────────────────────────────────────────
 
+// زر الرابط يوزّع ADMIN نفسه: مساواته لسر أعلى/منشور/عام كانت تسلّم
+// BOT_TOKEN أو WEBHOOK_SECRET لمشرف رغم إغلاق API (مراجعة 17:26)،
+// واختفاؤه بلا تفسير لغير المالك بدا عطل صلاحية (مراجعة 17:56).
+const adminDistributable = (env) => {
+  const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
+  return Boolean(adminTok) && !['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN', 'BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']
+    .some((k) => String(env[k] ?? '').trim() === adminTok);
+};
+
 function mainMenu(env, user) {
   const rows = [];
   if (canView(user)) rows.push([btn('📋 عرض اللوحة والسلاسل', 'board')]);
@@ -1064,12 +1161,7 @@ function mainMenu(env, user) {
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
   const adminBoardUrl = safeBoardUrl(env);
-  // زر الرابط يوزّع ADMIN نفسه: مساواته لسر أعلى/منشور/عام كانت
-  // تسلّم BOT_TOKEN أو WEBHOOK_SECRET لمشرف رغم إغلاق API (مراجعة 17:26).
-  const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
-  const adminDistributable = adminTok && !['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN', 'BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']
-    .some((k) => String(env[k] ?? '').trim() === adminTok);
-  if (adminBoardUrl && adminDistributable && canEdit(user) && canView(user)) { // مشرف تسجيل بلا مشاهدة أخذ توكنًا يفتح اللوحة كاملة (مراجعة 02:56، مهمتا 16/649) // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
+  if (adminBoardUrl && adminDistributable(env) && canEdit(user) && canView(user)) { // مشرف تسجيل بلا مشاهدة أخذ توكنًا يفتح اللوحة كاملة (مراجعة 02:56، مهمتا 16/649) // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
     rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(String(env.ADMIN_TOKEN).trim()) }]);
   }
   // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
@@ -1098,6 +1190,11 @@ function ownerHealthWarning(env, user) {
     }
     if (canEdit(user) && canView(user) && safeBoardUrl(env) && !String(env.ADMIN_TOKEN ?? '').trim()) {
       return '\n\n⚠️ زرار فتح الموقع كمشرف مخفي حاليًا بسبب إعداد ناقص عند المالك — التسجيل من البوت شغال.';
+    }
+    // ADMIN مساوٍ لسر/قيمة عامة: الزر مخفي حمايةً وبلا أي كشف لقيمة أو
+    // اسم سر لغير المالك (مراجعة 17:56) — سبب عام وطريق بديل شغال.
+    if (canEdit(user) && canView(user) && safeBoardUrl(env) && !adminDistributable(env)) {
+      return '\n\n⚠️ زرار فتح الموقع كمشرف مخفي حاليًا بسبب إعداد عند المالك محتاج إصلاح — التسجيل من البوت شغال، وكلّم المالك يصلح الإعداد.';
     }
     return '';
   }
@@ -1151,7 +1248,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, settingsTypeInvalidKeys = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1197,6 +1294,17 @@ async function boardText(env, user) {
   }
   const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : dayComplete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.'];
   if (isolatedCount) tail.push(`⚠️ ${isolatedCount} مشارك معزول لتعارض هوية في القاعدة — اليوم مش مكتمل لحد ما يتصلح.`);
+  // تشخيص {id,reason} للمالك/المشرف بس لا المشاهد (مراجعة 17:56)
+  if (isolatedDiagnostics.length && (isOwner(user) || canEdit(user))) {
+    const reasonAr = { 'non-text-name': 'اسم غير نصي', 'invalid-active': 'active شاذ', 'invalid-id': 'معرّف فاسد', 'active-conflict': 'تعارض active', 'duplicate-conflict': 'صفوف متعارضة' };
+    tail.push(`🔎 تشخيص المعزولين: ${isolatedDiagnostics.slice(0, 10).map((d) => `#${d.id} (${reasonAr[d.reason] ?? d.reason})`).join('، ')}${isolatedDiagnostics.length > 10 ? ` … و${isolatedDiagnostics.length - 10} تانيين` : ''}.`);
+  }
+  if (orphanRecordCount && (isOwner(user) || canEdit(user))) {
+    tail.push(`⚠️ ${orphanRecordCount} سجل يتيم بلا صف مشارك (${orphanParticipantCount} معرّف شبح) — مش محسوب في اللوحة ومحتاج إصلاح يدوي.`);
+  }
+  if (settingsTypeInvalidKeys.length && isOwner(user)) {
+    tail.push(`⚠️ إعدادات بقيم غير نصية (${settingsTypeInvalidKeys.join('، ')}) فالعنوان/الإظهار شغالين بالافتراضي أو مقفولين — صلّح نوع القيمة في القاعدة.`);
+  }
   if (!settings.showStreaks && isOwner(user)) {
     tail.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
   }
@@ -1282,9 +1390,24 @@ async function recordScreen(env, date, page = 0) {
 
 // جيل كتابات إدارة المستخدم في settings (لا عمود جديد يحتاج ترحيل):
 // يزيد مع adduser وكل زر كتابة وحذف، فزر من شاشة أقدم يترفض بصوت.
+// كل صفوف مفتاح الجيل: قاعدة بلا PK فيها ugen/visgen مكرر (متطابق أو
+// متعارض) كان .first() يخفيه وclaim يحدّث الصفين changes=2 فيُرفض
+// الزر برسالة «قديم» مضللة والجيل يتحرق (تدريب/مراجعة 17:56).
+// التكرار فساد معلن (null) بلا كتابة ولا حرق، لحد إصلاح يدوي.
+async function settingGenRows(env, key) {
+  const res = await env.DB.prepare('SELECT key, value FROM settings WHERE key = ?')
+    .bind(key).all();
+  const rows = assertD1Read(res, 'setting-gen');
+  // ترشيح بالمفتاح في JS كمان: لا نثق إن كل سطح طبّق WHERE فعلًا
+  return rows.filter((r) => r.key === undefined || r.key === key);
+}
 async function settingGen(env, key) {
-  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?')
-    .bind(key).first();
+  const rows = await settingGenRows(env, key);
+  if (rows.length > 1) {
+    console.error('setting gen duplicate rows, corrupt:', key, rows.length);
+    return null;
+  }
+  const row = rows[0];
   if (!row) return 0;
   // قيمة فاسدة كانت ترجع صفرًا فتُحيي أقدم الأزرار (مراجعة 18:56):
   // الفاسد «غير معروف» يُرفض، لا صفر.
@@ -1300,21 +1423,30 @@ async function settingGen(env, key) {
 // يُصفَّر إلى 1 فيُحيي أقدم زر (مراجعة 19:26 منفذة).
 async function claimSettingGen(env, key, expected) {
   if (expected === null || expected >= Number.MAX_SAFE_INTEGER - 1) return false;
+  // تكرار الصفوف يُفحص قبل أي كتابة: تحديث الصفين حرق جيل بلا تنفيذ
+  // ورسالة قِدَم كاذبة (17:56). null = فساد/فشل قاعدة لا قِدَم زر،
+  // والشاشة المعروضة بعده تسمّي الفساد صراحة.
+  let existing;
+  try { existing = await settingGenRows(env, key); } catch { return null; }
+  if (existing.length > 1) {
+    console.error('setting gen duplicate rows, claim refused:', key, existing.length);
+    return null;
+  }
   let saved = expected === 0
     ? await env.DB.prepare(
       'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
     ).bind(key, '1').run()
     : await env.DB.prepare(
-      'UPDATE settings SET value = ? WHERE key = ? AND value = ?',
-    ).bind(String(expected + 1), key, String(expected)).run();
+      'UPDATE settings SET value = ? WHERE key = ? AND value = ? AND (SELECT COUNT(*) FROM settings WHERE key = ?) = 1',
+    ).bind(String(expected + 1), key, String(expected), key).run();
   if (!saved || saved.success === false) return null; // فشل قاعدة لا قِدَم زر
   if (expected === 0 && saved.meta && saved.meta.changes === 0) {
     // صف موجود بقيمة «0» (يدوي/استعادة) كان يقفل الأزرار للأبد لأن
     // INSERT OR IGNORE يفشل دائمًا (مراجعة 20:26 منفذة): CAS ثانٍ على
     // «0» نفسها — والجيل الأعلى من صفر لا يطابق فيبقى الزر القديم مرفوضًا.
     saved = await env.DB.prepare(
-      'UPDATE settings SET value = ? WHERE key = ? AND value = ?',
-    ).bind('1', key, '0').run();
+      'UPDATE settings SET value = ? WHERE key = ? AND value = ? AND (SELECT COUNT(*) FROM settings WHERE key = ?) = 1',
+    ).bind('1', key, '0', key).run();
     if (!saved || saved.success === false) return null;
   }
   return saved.meta?.changes === 1; // غياب meta كان حجز جيل ناجحًا بلا دليل فدهس زر قديم قرارًا أحدث (مراجعة 22:56)
@@ -1474,8 +1606,11 @@ async function visibilityScreen(env) {
   const conflictNote = showConflictKeys.length
     ? `\n⚠️ إعدادات إظهار متعارضة الصفوف (${showConflictKeys.join('، ')}) فمخفية فشلًا مغلقًا لحد ما تتصلح الصفوف المكررة في قاعدة البيانات.`
     : '';
+  const typeNote = (settings.settingsTypeInvalidKeys ?? []).length
+    ? `\n⚠️ إعدادات بقيم غير نصية (${settings.settingsTypeInvalidKeys.join('، ')}) فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوع القيمة في قاعدة البيانات.`
+    : '';
   return {
-    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.' + conflictNote,
+    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.' + conflictNote + typeNote,
     replyMarkup: inline(rows),
   };
 }

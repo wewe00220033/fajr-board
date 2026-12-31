@@ -113,8 +113,36 @@ function hasDuplicateJsonKeys(text) {
   return false;
 }
 
-async function readJsonBody(request) {
-  const text = await request.text();
+// سقف بايتات أثناء القراءة لا بعدها: جسم ضخم كان يُقرأ كله في الذاكرة
+// قبل أي فحص (مراجعة 17:56). التسجيل جسمه صغير ثابت (64KB سخية)،
+// والويبهوك تحديث Telegram واحد (256KB). التجاوز 413 قبل التحليل،
+// وchunked بلا Content-Length يقع في نفس السقف أثناء التدفق.
+const RECORD_BODY_MAX_BYTES = 64 * 1024;
+const WEBHOOK_BODY_MAX_BYTES = 256 * 1024;
+async function readJsonBody(request, maxBytes) {
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) return { tooLarge: true };
+  let text;
+  const reader = request.body?.getReader?.();
+  if (reader) {
+    const chunks = []; let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* الإلغاء أفضل جهد */ }
+        return { tooLarge: true };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total); let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    text = new TextDecoder().decode(bytes);
+  } else {
+    text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) return { tooLarge: true };
+  }
   if (hasDuplicateJsonKeys(text)) return { duplicate: true };
   return { value: JSON.parse(text) };
 }
@@ -159,7 +187,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount } = await getBoardData(env);
   const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -172,7 +200,7 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [] } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0 } : {}),
     serverDate: cairoNowParts().date,
   });
 }
@@ -241,7 +269,10 @@ async function handleRecord(request, env, url) {
   }
   let body;
   try {
-    const parsed = await readJsonBody(request);
+    const parsed = await readJsonBody(request, RECORD_BODY_MAX_BYTES);
+    if (parsed.tooLarge) {
+      return json(request, env, { error: 'جسم الطلب أكبر من الحد المسموح.' }, 413);
+    }
     if (parsed.duplicate) {
       return json(request, env, { error: 'جسم الطلب فيه مفتاح مكرر.' }, 400);
     }
@@ -334,7 +365,8 @@ async function handleWebhook(request, env) {
   }
   let update;
   try {
-    const parsed = await readJsonBody(request);
+    const parsed = await readJsonBody(request, WEBHOOK_BODY_MAX_BYTES);
+    if (parsed.tooLarge) { console.error('webhook body too large dropped'); return new Response('payload too large', { status: 413 }); }
     // جسم فاسد/مكرر بعد مصادقة صحيحة: 400 يدعو Telegram لإعادة تسليم
     // تحديث سام للأبد (مراجعة 04:56)؛ يُسقَط بـ200 ولوج، لا تنفيذ.
     if (parsed.duplicate) { console.error('webhook duplicate keys dropped'); return new Response('ok', { status: 200 }); }

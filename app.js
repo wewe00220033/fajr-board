@@ -1,4 +1,4 @@
-/* fajr-ui v103
+/* fajr-ui v104
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -119,10 +119,12 @@ const state = {
   staleServerDate: false,
   staleReason: '', // 'future' | 'old' — اتجاه الرفض يسمّى صح في الرسالة (تدريب 16:56)
   demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
+  demoQuarantineFailed: false, // حجر الخام الفاسد فشل (ممتلئ): الحفظ ممنوع فوقه لحد نجاح الحجر (تدريب 17:56)
   demoTombstones: new Set(), // خلايا مسحتها للتو: دمج التبويبين لا يحييها (مراجعة 07:56)
   isolatedParticipantIds: [],
   isolatedCount: 0,
   settingsConflictKeys: [], // تعارض صفوف إعدادات يصل المشرف لا حقل ميت (مراجعة 16:56)
+  settingsTypeInvalidKeys: [], // قيم إعدادات غير نصية تصل المشرف بعلم صريح (مراجعة 17:56)
   recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
@@ -366,6 +368,8 @@ function normalizeBoard(data, demo = false) {
     startDateInvalid: data.startDateInvalid === true,
     settingsConflictKeys: Array.isArray(data.settingsConflictKeys)
       ? [...new Set(data.settingsConflictKeys.filter((k) => ['title', 'showStreaks', 'showTable', 'showRecordCard', 'start_date'].includes(k)))] : [],
+    settingsTypeInvalidKeys: Array.isArray(data.settingsTypeInvalidKeys)
+      ? [...new Set(data.settingsTypeInvalidKeys.filter((k) => ['title', 'showStreaks', 'showTable', 'showRecordCard', 'start_date'].includes(k)))] : [],
     startDateOutOfRange: isValidKey(data.startDateOutOfRange) ? data.startDateOutOfRange : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
@@ -426,6 +430,7 @@ function applyBoard(board, keepSelected) {
   state.startDate = board.startDate || null;
   state.startDateInvalid = board.startDateInvalid === true;
   state.settingsConflictKeys = board.settingsConflictKeys || [];
+  state.settingsTypeInvalidKeys = board.settingsTypeInvalidKeys || [];
   state.startDateOutOfRange = board.startDateOutOfRange || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
@@ -470,6 +475,23 @@ function demoSeed() {
   };
 }
 
+function quarantineDemoRaw() {
+  try {
+    const bad = localStorage.getItem(DEMO_KEY);
+    if (!bad) { state.demoQuarantineFailed = false; return true; }
+    localStorage.setItem(DEMO_KEY + '-quarantine', bad);
+    const ok = localStorage.getItem(DEMO_KEY + '-quarantine') === bad;
+    state.demoQuarantineFailed = !ok;
+    if (ok) console.error('demo data corrupt, quarantined');
+    else console.error('demo quarantine verify failed, raw preserved');
+    return ok;
+  } catch (e) {
+    state.demoQuarantineFailed = true;
+    console.error('demo quarantine failed, raw preserved');
+    return false;
+  }
+}
+
 function loadDemoData() {
   try {
     const raw = localStorage.getItem(DEMO_KEY);
@@ -480,15 +502,16 @@ function loadDemoData() {
       // ساعة جهاز متقدمة وقت الزرع ثم اتصححت: مرساة مستقبلية قفلت
       // التجريبي وادّعت الاكتمال (تدريب 10:26 منفذ). بذرة فاسدة تُزرع من جديد.
       if (board.seedDay && board.seedDay > board.serverDate) throw new Error('future seed');
+      state.demoQuarantineFailed = false;
       return board;
     }
+    state.demoQuarantineFailed = false;
   } catch (e) {
     // فساد جزئي دهس النسخة الوحيدة وبذر «حاضر للكل» صامتًا (تدريب
     // 12:56): الخام يُحجر تحت مفتاح نسخة قبل أي استبدال، ويُعلن.
-    try {
-      const bad = localStorage.getItem(DEMO_KEY);
-      if (bad) { localStorage.setItem(DEMO_KEY + '-quarantine', bad); console.error('demo data corrupt, quarantined'); }
-    } catch (e2) { /* تخزين مقفول أصلًا */ }
+    // الحجر نفسه فشل صامتًا عند الامتلاء فالبذرة حلّت محل الخام وأول
+    // حفظ ناجح دهسه (تدريب 17:56): علم معلن ومنع حفظ لحد نجاح الحجر.
+    quarantineDemoRaw();
   }
   const seed = demoSeed();
   saveDemoData(seed);
@@ -499,6 +522,9 @@ function saveDemoData(data) {
   // نجاح معلن كاذب (مراجعة 10:56): الحفظ كان يبتلع الخطأ والرسالة تقول
   // «اتسجل محليًا» حتى لو التخزين مقفول/ممتلئ فيضيع عند إغلاق الصفحة.
   // قراءة راجعة تثبت الحفظ فعلًا زي باقي أسطح التخزين في الملف.
+  // خام فاسد لم يُحجر بعد: أي حفظ فوقه يدهس النسخة الوحيدة (17:56) —
+  // إعادة محاولة الحجر أولًا، والفشل يمنع الكتابة ويبقي العلم معلنًا.
+  if (state.demoQuarantineFailed && !quarantineDemoRaw()) return false;
   try {
     let records = state.records;
     if (!data) {
@@ -785,7 +811,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.demoQuarantineFailed ? 'q' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -797,13 +823,15 @@ function renderHeader() {
       'المشاركون سليم وأحمد وكارما ببيانات مثال وتواريخ نسبية، ' +
       'والأرقام المعروضة بتتغير مع أي تعديل تجريبي هنا. ' +
       'التواريخ هنا نسبية حول النهاردة ومش تاريخ بداية حقيقي. ' +
-      'أي تسجيل هنا بيتحفظ في متصفحك بس (localStorage) ومش بيروح لأي خادم.'
+      'أي تسجيل هنا بيتحفظ في متصفحك بس (localStorage) ومش بيروح لأي خادم.' +
+      (state.demoQuarantineFailed ? ' ⚠ البيانات التجريبية المحفوظة فاسدة وما قدرناش نحجر نسخة منها (التخزين ممتلئ غالبًا)، فالحفظ موقوف فوقها عشان ما تدهسش — فضّي مساحة في المتصفح وحدّث الصفحة.' : '')
     );
   } else {
     banner.className = 'mode-banner api';
     banner.appendChild(el('strong', '', 'متصل بالخادم'));
     banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.'
-      + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.map((k) => k + (k.startsWith('show') ? ': مخفية' : k === 'title' ? ': العنوان الافتراضي' : ': بداية افتراضية')).join('، ') + ') لحد ما تتصلح في قاعدة البيانات.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
+      + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.map((k) => k + (k.startsWith('show') ? ': مخفية' : k === 'title' ? ': العنوان الافتراضي' : ': بداية افتراضية')).join('، ') + ') لحد ما تتصلح في قاعدة البيانات.' : '')
+      + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
   }
   }
 

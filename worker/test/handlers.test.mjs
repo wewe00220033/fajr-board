@@ -5876,3 +5876,224 @@ test('حارس الخطة 17:26: توأم ھ/أرقام واسم BLOB وعدّ �
     data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, staleEnv, cap);
   assert.equal(dup.reason, 'duplicate-in-progress-stale', 'حجز بائت أُقرّ كجارٍ فضاع الأمر');
 });
+
+test('حارس الخطة 17:56: مهلة Telegram مثبّتة وتأخير مستقبِل غامض والباقون يصلون', async () => {
+  const { tg, TG_TIMEOUT_MS } = await import('../src/bot.js');
+  const { readFileSync } = await import('node:fs');
+  assert.equal(TG_TIMEOUT_MS, 10000, 'مهلة Telegram اتغيرت بلا قرار');
+  const botSrc = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.match(botSrc, /timeoutMs = TG_TIMEOUT_MS/, 'المهلة الافتراضية انفصلت عن الثابت');
+  assert.match(botSrc, /signal: AbortSignal\.timeout\(timeoutMs\)/, 'إشارة المهلة غائبة من نداء Telegram');
+  const envTg = { BOT_TOKEN: '424242424:x' };
+  // حقن تأخير: المستقبِل الأول يعلّق لحد إلغاء الإشارة فيُصنّف غامضًا
+  // (قد يكون وصل) فلا يُفكّ حجز تذكيره، والثاني يصل بعده عادي.
+  const slowFetch = (url, opts) => new Promise((resolve, reject) => {
+    opts.signal.addEventListener('abort', () => reject(opts.signal.reason), { once: true });
+  });
+  await assert.rejects(
+    tg(envTg, 'sendMessage', { chat_id: 1, text: 'أ' }, slowFetch, 25),
+    (err) => err.ambiguous === true,
+    'تعليق Telegram ما اتصنّفش غامضًا فحجزه قد يُفكّ ويتكرر');
+  const okFetch = async () => new Response(
+    JSON.stringify({ ok: true, result: { message_id: 7, chat: { id: 2 } } }),
+    { headers: { 'content-type': 'application/json' } });
+  const delivered = await tg(envTg, 'sendMessage', { chat_id: 2, text: 'ب' }, okFetch, 1000);
+  assert.equal(delivered.message_id, 7, 'المستقبِل التالي ما وصلش بعد تعليق الأول');
+});
+
+test('حارس الخطة 17:56: صفوف ugen/visgen مكررة بلا PK فساد معلن بلا كتابة أو حرق جيل', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  // قاعدة قديمة بلا PK: التكرار ممكن فعلًا، متطابقًا ومتعارضًا.
+  db.exec(`CREATE TABLE participants (id INTEGER, name, base_streak, sort, active);
+    CREATE TABLE records (date, participant_id, status, PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key, value);
+    CREATE TABLE telegram_users (telegram_id, display_name, role, can_view, can_edit, active);`);
+  db.prepare("INSERT INTO telegram_users VALUES (555,'مشاهد','viewer',1,0,1),(666,'تاني','viewer',1,0,1)").run();
+  db.prepare("INSERT INTO settings VALUES ('showTable','1'),('visgen','1'),('visgen','1'),('ugen:555','1'),('ugen:555','2'),('ugen:666','3'),('ugen:666','3')").run();
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const genRows = (key) => db.prepare('SELECT value FROM settings WHERE key = ? ORDER BY rowid').all(key).map((r) => r.value);
+
+  const vis = await press('vis:showTable:0:1');
+  assert.equal(vis.reason, 'write-failed', 'visgen مكرر متطابق اتصنّف زرًا قديمًا');
+  assert.ok(sent.some((m) => /فاسد/.test(m.text ?? '')), 'فساد visgen المكرر بلا إعلان');
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key='showTable'").get().value, '1',
+    'إعداد الإظهار اتكتب رغم فساد الجيل');
+  assert.deepEqual(genRows('visgen'), ['1', '1'], 'جيل visgen المكرر اتحرق');
+
+  const conflict = await press('urole:555:admin:1');
+  assert.equal(conflict.reason, 'write-failed', 'ugen مكرر متعارض اتصنّف زرًا قديمًا');
+  assert.equal(db.prepare('SELECT role FROM telegram_users WHERE telegram_id=555').get().role, 'viewer',
+    'دور اتكتب رغم فساد الجيل');
+  assert.deepEqual(genRows('ugen:555'), ['1', '2'], 'جيل ugen المتعارض اتحرق');
+
+  const identical = await press('uview:666:0:3');
+  assert.equal(identical.reason, 'write-failed', 'ugen مكرر متطابق اتصنّف زرًا قديمًا');
+  assert.equal(db.prepare('SELECT can_view FROM telegram_users WHERE telegram_id=666').get().can_view, 1,
+    'صلاحية اتكتبت رغم فساد الجيل');
+  assert.deepEqual(genRows('ugen:666'), ['3', '3'], 'جيل ugen المتطابق اتحرق');
+  db.close();
+});
+
+test('حارس الخطة 17:56: مصفوفة BLOB ويتيم وتشخيص معزول ونوع إعدادات واسم مستخدم', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE participants (id INTEGER, name, base_streak, sort, active);
+    CREATE TABLE records (date, participant_id, status, updated_by, updated_at,
+      PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key, value);
+    CREATE TABLE telegram_users (telegram_id, display_name, role, can_view, can_edit, active);`);
+  db.prepare(`INSERT INTO participants VALUES
+    (1, x'0102', 0, 1, 1),
+    (2, 'أحمد', 0, 2, 1), (2, x'0304', 0, 2, 1),
+    (3, x'0506', 0, 3, 0),
+    (4, 'معطّل', 0, 4, 0),
+    (5, 'كارما', 0, 5, 1)`).run();
+  db.prepare(`INSERT INTO records (date, participant_id, status) VALUES
+    ('2026-12-30', 99, 'present'), ('2026-12-31', 99, 'absent'),
+    ('2026-12-31', 98, 'present'), ('2026-12-31', 4, 'present'),
+    ('2026-12-31', 1, 'present')`).run();
+  db.prepare(`INSERT INTO settings VALUES
+    ('title', x'0708'), ('showStreaks', x'31'), ('showTable', 1), ('showRecordCard', '1')`).run();
+  db.prepare(`INSERT INTO telegram_users VALUES
+    (555, 'مشاهد', 'viewer', 1, 0, 1), (777, x'090a', 'admin', 1, 1, 1)`).run();
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envDb = { DB, VIEW_TOKEN: 'view-token-1756', ADMIN_TOKEN: 'admin-token-1756',
+    OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x' };
+
+  const board = await getBoardData(envDb);
+  assert.deepEqual(board.participants.map((p) => p.id), [2, 5],
+    'BLOB وحده/معطّل ظهر أو مطوي BLOB+نصي اختفى');
+  assert.equal(board.isolatedCount, 1, 'معطّل BLOB أو مرئي مطوي عُدّ معزولًا');
+  assert.deepEqual(board.isolatedDiagnostics, [{ id: 1, reason: 'non-text-name' }],
+    'تشخيص المعزول بلا id/سبب');
+  assert.equal(board.orphanParticipantCount, 2, 'يتيم الشبح ما اتعدّش أو المعطّل اتعدّ يتيمًا');
+  assert.equal(board.orphanRecordCount, 3, 'عدد سجلات اليتيم غلط');
+  assert.equal(board.settings.title, 'مبادرة رجال الفجر', 'عنوان BLOB ما سقطش للافتراضي');
+  assert.equal(board.settings.showStreaks, false, 'showStreaks BLOB ما انطفاش فشلًا مغلقًا');
+  assert.deepEqual([...board.settingsTypeInvalidKeys].sort(), ['showStreaks', 'showTable', 'title'],
+    'علم نوع الإعدادات الفاسد ناقص');
+
+  // كتابة: BLOB وحده مرفوض من طبقة الكتابة، والمطوي يُكتب.
+  assert.equal(await recordStatus(envDb, { date: '2026-12-31', participantId: 1, status: 'absent' }),
+    false, 'BLOB وحده اتكتب له من طبقة الكتابة');
+  assert.equal(await recordStatus(envDb, { date: '2026-12-31', participantId: 2, status: 'present' }),
+    true, 'مطوي BLOB+نصي اترفضت كتابته');
+  const all = await recordAllPresent(envDb, '2026-12-31', 'admin');
+  assert.deepEqual(all.isolated, [1], 'الكل حاضر عدّ معطّلًا/مطويًا معزولًا أو نسي BLOB وحده');
+  assert.equal(all.recorded, 2, 'الكل حاضر ما سجّلش المرئيين بس');
+
+  // API: التشخيص/اليتيم/نوع الإعدادات للمشرف بس لا المشاهد.
+  const viewerRes = await worker.fetch(new Request('https://x.test/api/board?view=view-token-1756'), envDb);
+  const viewerBody = await viewerRes.json();
+  assert.ok(!('isolatedDiagnostics' in viewerBody) && !('orphanRecordCount' in viewerBody)
+    && !('settingsTypeInvalidKeys' in viewerBody), 'تشخيص المشرف تسرّب للمشاهد');
+  const adminRes = await worker.fetch(new Request('https://x.test/api/board',
+    { headers: { authorization: 'Bearer admin-token-1756' } }), envDb);
+  const adminBody = await adminRes.json();
+  assert.deepEqual(adminBody.isolatedDiagnostics, [{ id: 1, reason: 'non-text-name' }],
+    'تشخيص المعزول ما وصلش المشرف في API');
+  assert.equal(adminBody.orphanRecordCount, 3, 'عدّاد اليتيم ما وصلش المشرف');
+  assert.ok(adminBody.settingsTypeInvalidKeys.includes('title'), 'علم نوع الإعدادات ما وصلش المشرف');
+
+  // بوت: المشاهد عدد بس، والمشرف تشخيص ويتيم؛ واسم BLOB «بدون اسم».
+  const { safeName } = await import('../src/bot.js');
+  assert.equal(safeName(new ArrayBuffer(4)), 'بدون اسم', 'اسم BLOB طلع [object ArrayBuffer]');
+  assert.equal(scrubSecrets({}, new ArrayBuffer(4)), '', 'حجب الأسرار حوّل BLOB لنص وهمي');
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const pressAs = (id, data) => handleUpdate({ callback_query: { id: 'cb-' + id + data, from: { id }, data,
+    message: { message_id: 5, chat: { id, type: 'private' } } } }, envDb, fetchFn);
+  await pressAs(555, 'board');
+  assert.ok(!sent.at(-1).text.includes('تشخيص المعزولين') && !sent.at(-1).text.includes('يتيم'),
+    'تشخيص/يتيم وصل المشاهد في البوت');
+  await pressAs(777, 'board');
+  assert.ok(sent.at(-1).text.includes('تشخيص المعزولين') && sent.at(-1).text.includes('#1')
+    && sent.at(-1).text.includes('اسم غير نصي') && sent.at(-1).text.includes('يتيم'),
+    'تشخيص/يتيم ما وصلش المشرف في البوت');
+  await handleUpdate({ message: { from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/start' } },
+    envDb, fetchFn);
+  assert.ok(sent.at(-1).text.includes('بدون اسم') && !sent.at(-1).text.includes('[object'),
+    'display_name BLOB طلع نصًا وهميًا في التحية');
+  db.close();
+});
+
+test('حارس الخطة 17:56: زر مشرف مخفي لمساواة سر/عام يفسَّر لغير المالك بلا كشف', async () => {
+  const fake = fakeDb();
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const base = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB,
+    BOARD_URL: 'https://example.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://example.github.io' };
+  for (const adminToken of ['424242424:x', 'https://example.github.io/fajr-board/']) {
+    sent.length = 0;
+    await handleUpdate({ message: { from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/start' } },
+      { ...base, ADMIN_TOKEN: adminToken }, fetchFn);
+    const text = sent.at(-1).text ?? '';
+    assert.match(text, /زرار فتح الموقع كمشرف مخفي حاليًا بسبب إعداد عند المالك/,
+      'اختفاء زر المشرف بلا تفسير لغير المالك');
+    assert.ok(!JSON.stringify(sent.at(-1)).includes('#admin='), 'زر المشرف وزّع ADMIN المساوي لسر/عام');
+    assert.ok(!text.includes('424242424:x'), 'سبب عام كشف قيمة سر لغير المالك');
+  }
+});
+
+test('حارس الخطة 17:56: سقف جسم chunked بلا Content-Length و413 قبل التحليل', async () => {
+  const chunked = (text, size = 8192) => new ReadableStream({
+    start(controller) {
+      const bytes = new TextEncoder().encode(text);
+      for (let i = 0; i < bytes.length; i += size) controller.enqueue(bytes.slice(i, i + size));
+      controller.close();
+    },
+  });
+  const fake = fakeDb();
+  const envCap = { VIEW_TOKEN: 'view-cap', ADMIN_TOKEN: 'admin-cap',
+    WEBHOOK_SECRET: 'hook-cap-secret', DB: fake.DB };
+  const bigRecord = JSON.stringify({ date: '2026-12-31', participantId: 1,
+    status: 'present', pad: 'x'.repeat(70 * 1024) });
+  const rec = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', duplex: 'half',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-cap' },
+    body: chunked(bigRecord),
+  }), envCap);
+  assert.equal(rec.status, 413, 'جسم تسجيل chunked فوق 64KB ما اترفضش 413');
+  assert.equal(fake.writes.length, 0, 'جسم فوق السقف كتب تسجيلًا');
+
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', duplex: 'half',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-cap-secret' },
+    body: chunked(JSON.stringify({ update_id: 1, pad: 'y'.repeat(300 * 1024) })),
+  }), envCap);
+  assert.equal(hook.status, 413, 'جسم ويبهوك chunked فوق 256KB ما اترفضش 413');
+
+  // تحت السقف chunked يشتغل عادي: السقف مش كسر لمسار التدفق نفسه.
+  const smallHook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', duplex: 'half',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-cap-secret' },
+    body: chunked('{}'),
+  }), envCap);
+  assert.equal(smallHook.status, 200, 'ويبهوك chunked صغير اترفض');
+  const smallRec = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', duplex: 'half',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-cap' },
+    body: chunked(JSON.stringify({ date: '2026-12-31', participantId: 1, status: 'present' })),
+  }), envCap);
+  assert.equal(smallRec.status, 200, 'تسجيل chunked صغير اترفض');
+});
