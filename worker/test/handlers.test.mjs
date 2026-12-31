@@ -6728,7 +6728,7 @@ test('حارس الخطة 23:26: زر إضافي وexpected شاذ وnonce حج�
     from: { id: 123, is_bot: true },
     reply_markup: { inline_keyboard: [cbs.map((c) => ({ text: c, callback_data: c }))] },
   } }), { headers: { 'content-type': 'application/json' } });
-  const markup = { inline_keyboard: [[{ text: 'a', callback_data: 'ok:1' }]] };
+  const markup = { inline_keyboard: [[{ text: 'ok:1', callback_data: 'ok:1' }]] }; // نص مطابق: العقد كامل منذ 23:56
   await assert.rejects(
     sendMessage({ BOT_TOKEN: '123:x' }, 99, 'hi', markup, mkFetch(['ok:1', 'udel2:1'])),
     /contract mismatch/, 'زر إضافي لم يُرسل قُبل توصيلًا');
@@ -6764,4 +6764,31 @@ test('حارس الخطة 23:26: زر إضافي وexpected شاذ وnonce حج�
   const usersText = fitTelegramText(['رأس'], longLines, ['ذيل'], 'باقي أسماء الصفحة في الأزرار تحت');
   assert.ok(!usersText.includes('اللوحة كاملة على الموقع'), 'علامة قصّ المستخدمين تحيل للموقع');
   assert.ok(usersText.includes('باقي أسماء الصفحة في الأزرار تحت'), 'علامة قصّ سياقية غائبة');
+});
+
+test('حارس الخطة 23:56: عقد أزرار كامل ورفض قارئ الويبهوك 500 وشرطة أخيرة مسمّاة', async () => {
+  const mkFetch = (buttons) => async () => new Response(JSON.stringify({ ok: true, result: {
+    message_id: 7, chat: { id: 555 }, text: 'نص',
+    reply_markup: { inline_keyboard: [buttons] },
+  } }), { headers: { 'content-type': 'application/json' } });
+  const markup = { inline_keyboard: [[{ text: 'اللوحة', url: 'https://example.test/board' }]] };
+  await assert.rejects(sendMessage({ BOT_TOKEN: '123:abc' }, 555, 'نص', markup,
+    mkFetch([{ text: 'اللوحة', url: 'https://evil.test/' }])), /contract mismatch/, 'رابط زر مبدّل قُبل توصيلًا');
+  await assert.rejects(sendMessage({ BOT_TOKEN: '123:abc' }, 555, 'نص', markup,
+    mkFetch([{ text: 'اللوحة', url: 'https://example.test/board' }, { text: 'زيادة', url: 'https://evil.test/' }])), /contract mismatch/, 'زر URL إضافي قُبل');
+  const okBtn = await sendMessage({ BOT_TOKEN: '123:abc' }, 555, 'نص', markup,
+    mkFetch([{ text: 'اللوحة', url: 'https://example.test/board' }]));
+  assert.equal(okBtn.message_id, 7, 'أزرار مطابقة اترفضت');
+  // رفض قارئ الجسم: عطل نقل يدعو إعادة تسليم Telegram لا ختم 200
+  const broken = new ReadableStream({ pull() { throw new Error('conn reset'); } });
+  const hookEnv = { VIEW_TOKEN: 'view-23-56-x', ADMIN_TOKEN: 'admin-23-56-x', BOT_TOKEN: '123:abc', WEBHOOK_SECRET: 'hook-23-56-x', OWNER_TELEGRAM_ID: '999' };
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', duplex: 'half',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-23-56-x' },
+    body: broken,
+  }), hookEnv);
+  assert.equal(hook.status, 500, 'رفض قارئ الويبهوك اتختم 200 فضاع التحديث');
+  const slash = await worker.fetch(new Request('https://x.test/api/board/'), env);
+  assert.equal(slash.status, 404);
+  assert.match((await slash.json()).error, /الشرطة الأخيرة/, 'شرطة أخيرة بلا تشخيص');
 });

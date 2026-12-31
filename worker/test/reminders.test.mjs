@@ -1464,3 +1464,13 @@ test('حارس الخطة 23:26: فوات مساء أمس يُبلَّغ لو ا
   assert.equal(r.missedEvening, true, 'فوات مساء أمس ابتُلع لأن النقص معزول وحده');
   db.close();
 });
+
+test('حارس الخطة 23:56: تاريخ/ساعة/sentSlots فاسدة رفض مسمّى لا موت صامت', () => {
+  for (const bad of ['2026-02-30', '2026-13-01', 'garbage', null, 20261231]) {
+    assert.throws(() => reminderTimesForDate(bad), /reminder date invalid/, `تاريخ ${bad} عدّى`);
+  }
+  assert.throws(() => dueReminderSlot({ date: '2026-12-31', hour: 10, complete: false, sentSlots: 'morning,evening' }), /sentSlots لازم مصفوفة/);
+  assert.throws(() => dueReminderSlot({ date: '2026-12-31', hour: '10', complete: false, sentSlots: [] }), /reminder hour invalid/);
+  assert.throws(() => dueReminderSlot({ date: '2026-12-31', hour: 10.5, complete: false, sentSlots: [] }), /reminder hour invalid/);
+  assert.throws(() => cairoNowParts(new Date(Date.UTC(10000, 0, 1))), /cairo year out of range/);
+});

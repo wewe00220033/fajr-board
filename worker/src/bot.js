@@ -108,6 +108,8 @@ export function cairoNowParts(now = new Date()) {
   }).formatToParts(now);
   const get = (type) => Number(parts.find((p) => p.type === type)?.value);
   const year = get('year');
+  // سنة 10000 كسرت صيغة YYYY-MM-DD والمقارنة المعجمية (تدريب 23:56)
+  if (!Number.isInteger(year) || year < 0 || year > 9999) throw new RangeError(`cairo year out of range: ${year}`);
   const month = get('month');
   const day = get('day');
   const pad = (n) => String(n).padStart(2, '0');
@@ -967,6 +969,17 @@ function botIdFromToken(env) {
   return m ? Number(m[1]) : null;
 }
 
+// عقد أزرار كامل: callback_data وحده قبل زر URL إضافيًا/مبدّلًا ونص زر
+// مغيّرًا كتوصيل مطابق (مراجعة 23:56 منفذة). المقارنة نص+callback+url
+// بالترتيب، وغياب reply_markup من النتيجة يبقى مقبولًا كالسابق.
+function buttonsMismatch(expectedMarkup, gotMarkup) {
+  const norm = (mk) => (mk?.inline_keyboard ?? []).flat().map((b) => [b?.text ?? null, b?.callback_data ?? null, b?.url ?? null]);
+  const exp = norm(expectedMarkup);
+  if (!exp.length || gotMarkup === undefined) return false;
+  const got = norm(gotMarkup);
+  return got.length !== exp.length || got.some((b, i) => b[0] !== exp[i][0] || b[1] !== exp[i][1] || b[2] !== exp[i][2]);
+}
+
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
   const checkResult = (result, expectedThread = threadId) => {
     // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
@@ -974,8 +987,6 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     // نتيجة لكل طريقة، والمخالف غامض لا نجاح مؤكد.
     // كائن فارغ/بلا chat/message_id كان توصيلًا مؤكدًا يستهلك حجز
     // التذكير (مراجعة 07:26 منفذة): الهوية شرط حضور لا غياب خطأ.
-    const expectedCbs = (replyMarkup?.inline_keyboard ?? []).flat().map((b) => b.callback_data).filter(Boolean);
-    const gotCbs = (result?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data).filter(Boolean);
     const bad = !result || typeof result !== 'object' || Array.isArray(result)
       || Number(result.chat?.id) !== Number(chatId)
       // نتيجة بموضوع غير المطلوب نجاح في مكان لا يراه المستخدم
@@ -986,8 +997,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       || (typeof result.text === 'string' && result.text !== text)
       // احتواء جزئي قبل زرًا إداريًا إضافيًا لم يُرسل (تدريب 23:26 منفذ):
       // عقد الأزرار مساواة كاملة عددًا وترتيبًا لا «المتوقع موجود».
-      || (expectedCbs.length > 0 && result.reply_markup !== undefined
-        && (gotCbs.length !== expectedCbs.length || gotCbs.some((c, i) => c !== expectedCbs[i])))
+      || buttonsMismatch(replyMarkup, result.reply_markup)
       // نتيجة معادة من بوت آخر وبتاريخ 2020 قُبلت توصيلًا الآن (تدريب
       // 22:56 منفذ): هوية النتيجة مَن+متى+أين+ماذا، والحاضر منها يُفحص.
       || (result.from !== undefined && botIdFromToken(env) !== null
@@ -1843,15 +1853,12 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
       // ok:true بنتيجة مشوّهة (false/رسالة لchat آخر) اتحسبت نجاحًا ففضلت
       // شاشة قديمة حية فوق كتابة ملتزمة بلا بديل (تدريب 11:26 منفذ):
       // عقد هوية editMessageText كعقد sendMessage، والمخالف يشغّل البديل.
-      const expectedCbs = (replyMarkup?.inline_keyboard ?? []).flat().map((b) => b.callback_data).filter(Boolean);
-      const gotCbs = (edited?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data).filter(Boolean);
       if (!edited || typeof edited !== 'object' || Array.isArray(edited)
         || Number(edited.chat?.id) !== Number(ctx.chatId)
         || Number(edited.message_id) !== Number(ctx.messageId)
         // هوية صحيحة بنص/أزرار قديمة اتحسبت تعديلًا ناجحًا (مراجعة 15:26)
         || (typeof edited.text === 'string' && edited.text !== text)
-        || (expectedCbs.length > 0 && edited.reply_markup !== undefined
-          && (gotCbs.length !== expectedCbs.length || gotCbs.some((c, i) => c !== expectedCbs[i]))) // زر إضافي في نتيجة التعديل كالإرسال (تدريب 23:26)
+        || buttonsMismatch(replyMarkup, edited.reply_markup) // زر إضافي/مبدّل في نتيجة التعديل كالإرسال
         || (edited.from !== undefined && botIdFromToken(env) !== null
           && (Number(edited.from?.id) !== botIdFromToken(env) || edited.from?.is_bot !== true))) {
         throw new Error('Telegram editMessageText result contract mismatch');

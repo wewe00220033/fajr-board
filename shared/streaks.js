@@ -67,6 +67,8 @@ export function normalizeStatus(value) {
  *   من بعد آخر غياب (أو من البداية لو مفيش غياب).
  */
 export function computeStreak(baseStreak, statuses) {
+  // نص مكان مصفوفة اتفكك حروفًا «أيام مجهولة» وسلسلة واثقة (تدريب 23:56)
+  if (statuses != null && !Array.isArray(statuses)) throw new TypeError('statuses لازم مصفوفة');
   let streak = Number.isFinite(baseStreak) ? Math.trunc(baseStreak) : 0;
   if (streak < 0) streak = 0;
   let provisionalDays = 0;
@@ -108,6 +110,10 @@ export function computeStreak(baseStreak, statuses) {
  *   خريطة بمفتاح id المشارك (كنص).
  */
 export function computeStreaks(participants, records, dates) {
+  // Map مكان كائن السجلات أخفى الغياب كله: سلسلة مؤكدة مضخّمة (تدريب 23:56)
+  if (participants != null && !Array.isArray(participants)) throw new TypeError('participants لازم مصفوفة');
+  if (records != null && (typeof records !== 'object' || Array.isArray(records) || records instanceof Map || records instanceof Set)) throw new TypeError('records لازم كائن عادي');
+  if (dates != null && !Array.isArray(dates)) throw new TypeError('dates لازم مصفوفة');
   // دمج مصدرين بيوم مشترك ضخّم السلسلة ومفتاح فاسد حاضر زادها
   // (تدريب 11:56 منفذ): الدالة تفرّد وتتحقق بنفسها لا بانضباط المستدعي.
   const isDateKey = (d) => {
@@ -154,6 +160,8 @@ export function computeStreaks(participants, records, dates) {
  * @returns {{complete:boolean, missingIds:Array<string|number>}}
  */
 export function dayCompleteness(participants, dayRecords) {
+  if (participants != null && !Array.isArray(participants)) throw new TypeError('participants لازم مصفوفة');
+  if (dayRecords != null && (typeof dayRecords !== 'object' || Array.isArray(dayRecords) || dayRecords instanceof Map || dayRecords instanceof Set)) throw new TypeError('dayRecords لازم كائن عادي');
   const missingIds = [];
   for (const participant of participants ?? []) {
     const status = normalizeStatus(

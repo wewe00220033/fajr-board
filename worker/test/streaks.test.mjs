@@ -240,3 +240,12 @@ test('حارس الخطة 20:26: فجوة تواريخ افتراضية مؤقت
   assert.equal(out['1'].provisional, true, 'فجوة بلا provisional');
   assert.equal(out['1'].provisionalDays, 8);
 });
+
+test('حارس الخطة 23:56: أنواع حاويات غلط ترفض لا تضخّم سلسلة واثقة', () => {
+  assert.throws(() => computeStreak(17, 'present'), /statuses لازم مصفوفة/);
+  assert.throws(() => computeStreaks([{ id: 1, baseStreak: 17 }], new Map()), /records لازم كائن/);
+  assert.throws(() => computeStreaks([{ id: 1 }], {}, '2026-12-22'), /dates لازم مصفوفة/);
+  assert.throws(() => dayCompleteness('abc', {}), /participants لازم مصفوفة/);
+  assert.throws(() => dayCompleteness([{ id: 1 }], new Map([[1, 'present']])), /dayRecords لازم كائن/);
+  assert.equal(computeStreak(17, ['absent', 'present']).streak, 1, 'المسار السليم اتكسر بالحراس');
+});

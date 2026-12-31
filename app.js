@@ -1,4 +1,4 @@
-/* fajr-ui v114
+/* fajr-ui v115
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -400,8 +400,12 @@ function normalizeBoard(data, demo = false) {
     isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)).map(Number))] : [],
     // تشخيص المعزول وصل API للمشرف وسقط في التطبيع فالويب بلا معرّف
     // ولا سبب (مراجعة 23:26): يمر منظفًا بحد معلن كالبوت.
+    // قصّ التشخيصات عند 10 بلا إعلان الباقي أخفى معزولين عن المشرف
+    // (مراجعة 23:56): العدد قبل القص يسافر مع القائمة كالبوت.
     isolatedDiagnostics: Array.isArray(data.isolatedDiagnostics)
       ? data.isolatedDiagnostics.filter((d) => d && (Number.isSafeInteger(d.id) || d.id === 'non-numeric-id' || d.id === 'blob-id') && typeof d.reason === 'string').slice(0, 10).map((d) => ({ id: d.id, reason: d.reason.slice(0, 80) })) : [],
+    isolatedDiagnosticsTotal: Array.isArray(data.isolatedDiagnostics)
+      ? data.isolatedDiagnostics.filter((d) => d && (Number.isSafeInteger(d.id) || d.id === 'non-numeric-id' || d.id === 'blob-id') && typeof d.reason === 'string').length : 0,
     isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)))].length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد من طول القائمة الخام اخترع معزولًا شبحًا من مرئي/مكررات (تدريب 22:56)؛ المنظفة بس
   };
 }
@@ -449,6 +453,7 @@ function applyBoard(board, keepSelected) {
   state.isolatedParticipantIds = board.isolatedParticipantIds || [];
   state.isolatedCount = Math.max(board.isolatedCount || 0, state.isolatedParticipantIds.length);
   state.isolatedDiagnostics = board.isolatedDiagnostics || [];
+  state.isolatedDiagnosticsTotal = board.isolatedDiagnosticsTotal || state.isolatedDiagnostics.length;
   state.records = board.records;
   state.recordsVersion += 1;
   state.settings = board.settings;
@@ -1045,7 +1050,7 @@ function renderRecord() {
   if (state.isolatedCount) { // حتى على يوم مستقبلي/بطاقة مخفية الشارة في الجدول (مراجعة 12:26)
     hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
       + '⚠ فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.'
-      + (state.isolatedDiagnostics?.length ? ' (' + state.isolatedDiagnostics.map((d) => '#' + d.id + ' ' + d.reason).join('، ') + ')' : '');
+      + (state.isolatedDiagnostics?.length ? ' (' + state.isolatedDiagnostics.map((d) => '#' + d.id + ' ' + d.reason).join('، ') + ((state.isolatedDiagnosticsTotal || 0) > state.isolatedDiagnostics.length ? '، و' + (state.isolatedDiagnosticsTotal - state.isolatedDiagnostics.length) + ' تانيين' : '') + ')' : '');
   }
 }
 

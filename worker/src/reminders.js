@@ -33,6 +33,13 @@ function hashString(str) {
  * @returns {{morning:{slot:string,hour:number}, evening:{slot:string,hour:number}}}
  */
 export function reminderTimesForDate(dateStr) {
+  // تاريخ فاسد (2026-02-30/نص/رقم) تدحرج أو أعاد NaN فمات التذكير
+  // صامتًا (تدريب 23:56): رفض مسمّى بدل ساعة وهمية.
+  const m = typeof dateStr === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const t = m ? Date.parse(`${dateStr}T00:00:00Z`) : NaN;
+  if (!m || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== dateStr) {
+    throw new RangeError(`reminder date invalid: ${String(dateStr)}`);
+  }
   // «وقت مختلف كل يوم» حرفيًا: هاش اليوم وحده كرر ساعة أمس في 35% من
   // الأيام (تدريب 00:56 منفذ على 365 يومًا). الاختيار يمشي من مرساة
   // ثابتة ويزحزح عند مساواة اليوم السابق، فلا تتكرر خانة يومين ورا بعض.
@@ -75,6 +82,10 @@ export function reminderTimesForDate(dateStr) {
  * @returns {'morning'|'evening'|null}
  */
 export function dueReminderSlot({ date, hour, complete, sentSlots }) {
+  // sentSlots نصًا كتم الخانتين بـincludes النصية، وساعة نصية/كسرية
+  // قُبلت كرقم (تدريب 23:56): عقد مدخلات صريح.
+  if (sentSlots != null && !Array.isArray(sentSlots)) throw new TypeError('sentSlots لازم مصفوفة');
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new RangeError(`reminder hour invalid: ${String(hour)}`);
   if (complete) return null;
   const times = reminderTimesForDate(date);
   for (const slot of ['morning', 'evening']) {

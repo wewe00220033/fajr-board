@@ -73,6 +73,16 @@ function corsHeaders(request, env) {
   };
 }
 
+// شرطة أخيرة على مسار معروف أخفت سببًا بسيطًا خلف 404 عامة (تدريب
+// 23:56): التشخيص يسمّي الشرطة، والفشل يبقى مغلقًا بلا توجيه ضمني.
+function nearMissPath(pathname) {
+  const known = ['/api/board', '/api/record', '/telegram/webhook'];
+  if (pathname.length > 1 && pathname.endsWith('/') && known.includes(pathname.slice(0, -1))) {
+    return 'المسار مش موجود — شيل الشرطة الأخيرة من العنوان.';
+  }
+  return 'المسار مش موجود.';
+}
+
 function json(request, env, body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -137,10 +147,15 @@ async function readJsonBody(request, maxBytes, timeoutMs = BODY_READ_TIMEOUT_MS)
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const remaining = deadline - Date.now();
-      const step = remaining <= 0 ? null : await Promise.race([
-        reader.read(),
-        new Promise((resolve) => setTimeout(() => resolve(null), remaining)),
-      ]);
+      // رفض القارئ (انقطاع منتصف الجسم) عطل نقل لا JSON سام: كان يصل
+      // catch العام فيرد الويبهوك 200 ويضيع التحديث بلا إعادة (مراجعة 23:56)
+      let step;
+      try {
+        step = remaining <= 0 ? null : await Promise.race([
+          reader.read(),
+          new Promise((resolve) => setTimeout(() => resolve(null), remaining)),
+        ]);
+      } catch { return { readError: true }; }
       if (step === null) {
         try { await reader.cancel(); } catch { /* الإلغاء أفضل جهد */ }
         return { timeout: true };
@@ -161,10 +176,12 @@ async function readJsonBody(request, maxBytes, timeoutMs = BODY_READ_TIMEOUT_MS)
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch { return { badEncoding: true }; }
   } else {
-    text = await Promise.race([
-      request.text(),
-      new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-    ]);
+    try {
+      text = await Promise.race([
+        request.text(),
+        new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+      ]);
+    } catch { return { readError: true }; }
     if (text === null) return { timeout: true };
     if (new TextEncoder().encode(text).byteLength > maxBytes) return { tooLarge: true };
   }
@@ -318,6 +335,9 @@ async function handleRecord(request, env, url) {
     if (parsed.badEncoding) {
       return json(request, env, { error: 'جسم الطلب مش UTF-8 سليم.' }, 400);
     }
+    if (parsed.readError) {
+      return json(request, env, { error: 'قراءة جسم الطلب انقطعت — جرّب تاني.' }, 400);
+    }
     body = parsed.value;
   } catch {
     return json(request, env, { error: 'جسم الطلب مش JSON صالح.' }, 400);
@@ -426,6 +446,7 @@ async function handleWebhook(request, env) {
     // تسليم نظيفة بدل ختم فساد أو ضياع أمر (تدريب 18:26 منفذ).
     if (parsed.timeout) { console.error('webhook body timeout'); return new Response('body timeout', { status: 500 }); }
     if (parsed.badEncoding) { console.error('webhook bad utf-8'); return new Response('bad encoding', { status: 500 }); }
+    if (parsed.readError) { console.error('webhook body read error'); return new Response('body read error', { status: 500 }); }
     update = parsed.value;
   } catch {
     console.error('webhook bad json dropped');
@@ -473,7 +494,7 @@ export default {
           res.headers.set('allow', knownOpt);
           return res;
         }
-        return json(request, env, { error: 'المسار مش موجود.' }, 404);
+        return json(request, env, { error: nearMissPath(url.pathname) }, 404);
       }
       const headers = corsHeaders(request, env);
       if (!headers['Access-Control-Allow-Origin']) {
@@ -558,7 +579,7 @@ export default {
         res.headers.set('allow', known);
         return res;
       }
-      return json(request, env, { error: 'المسار مش موجود.' }, 404);
+      return json(request, env, { error: nearMissPath(url.pathname) }, 404);
     } catch (err) {
       console.error('fetch error:', err);
       return json(request, env, { error: 'حصل خطأ داخلي.' }, 500);
