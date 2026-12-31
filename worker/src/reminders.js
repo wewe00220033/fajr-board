@@ -245,15 +245,21 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   if (startDate && startDate > date) {
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
+  // تاريخ بصفر-عرض داخلي أو أرقام fullwidth لم يُجلب أصلًا فتكرر التذكير
+  // رغم تطبيع ما وصل (مراجعة 22:26 منفذة): الترشيح نفسه مطبَّع في SQL.
+  const normDateSql = (col) => [...'０１２３４５６７８９'].reduce(
+    (e, ch, i) => `replace(${e}, '${ch}', '${i}')`,
+    ['8203', '8204', '8205', '65279', '8288', '173', '8206', '8207', '1564']
+      .reduce((e, c) => `replace(${e}, char(${c}), '')`, col));
   const sentRows = assertD1Read(await env.DB.prepare(
-    `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ?`,
-  ).bind(date, date).all(), 'reminder-log');
+    `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ? OR trim(${normDateSql('date')}, ${SQL_WS}) = ?`,
+  ).bind(date, date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
   const normSlot = (v) => String(v ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase();
-  const normLogDate = (v) => String(v ?? '').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
+  const normLogDate = (v) => String(v ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
@@ -279,8 +285,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // كاذب وcron أحمر عن يوم غير قابل للتسجيل (مراجعة 11:26)
     if (yesterday >= INITIATIVE_START && !(startDate && yesterday < startDate) && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
-        `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ?`,
-      ).bind(yesterday, yesterday).all(), 'reminder-log-yesterday');
+        `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ? OR trim(${normDateSql('date')}, ${SQL_WS}) = ?`,
+      ).bind(yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
       missedEveningFlag = !yRows.some((r) => (r.date === undefined || normLogDate(r.date) === yesterday) && normSlot(r.slot) === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد

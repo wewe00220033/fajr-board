@@ -6602,3 +6602,66 @@ test('حارس الخطة 21:56: رأس fitTelegramText ومضيف عارٍ بم
   assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 503,
     'readiness خضراء فوق مخطط بلا مفاتيح أساسية');
 });
+
+test('حارس الخطة 22:26: توكن جار ببت واحد وحافة جسم وحجب إيموجي وصيغ عامة وPK زائد', async () => {
+  // safeEqual بـdiff<=1 كان يقبل توكنًا يختلف ببت واحد (طفرة 22:26 تسربت)
+  const near = await worker.fetch(new Request('https://x.test/api/board?view=view-secreu'), env);
+  assert.equal(near.status, 401, 'توكن مشاهدة جار ببت واحد اتقبل');
+  const nearAdmin = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secreu' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), env);
+  assert.equal(nearAdmin.status, 401, 'توكن مشرف جار ببت واحد اتقبل');
+  // سقف جسم 64KB بلا حافة سلوكية كبر صامتًا (طفرة 22:26 تسربت)
+  const mkBody = (n) => {
+    const base = JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' });
+    return base + ' '.repeat(n - base.length);
+  };
+  const over = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret' },
+    body: mkBody(64 * 1024 + 1),
+  }), env);
+  assert.equal(over.status, 413, 'جسم 64KB+1 ما اترفضش');
+  const atCap = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-secret' },
+    body: mkBody(64 * 1024),
+  }), env);
+  assert.notEqual(atCap.status, 413, 'جسم عند السقف بالضبط اترفض كأكبر');
+  // سر مفصول بإيموجي/نجمة/حرف عربي اتبث قابلًا للتركيب (تدريب 22:26)
+  const tok = 'Ab3xY9zQ7wR2tK8m';
+  for (const sep of ['😀', '•', '★', '~', '*', 'و']) {
+    assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, [...tok].join(sep)), '«محجوب»',
+      `سر مفصول بـ${sep} اتبث`);
+  }
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, 'سليم'), 'سليم', 'اسم سليم اتحجب بالجوهر');
+  // صيغ عامة مكافئة أفلتت isPublicSecret (مراجعة 22:26)
+  const pubEnv = { BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', OWNER_TELEGRAM_ID: '123456' };
+  for (const form of ['//wewe00220033.github.io/fajr-board', 'https:wewe00220033.github.io/fajr-board',
+    'https:/wewe00220033.github.io/fajr-board', 'wewe00220033.github.io./fajr-board',
+    'https:\\\\wewe00220033.github.io\\fajr-board', '+123456', '123456.0', '１２３４５６']) {
+    assert.equal(isPublicSecret(pubEnv, form), true, `صيغة عامة أفلتت: ${form}`);
+  }
+  assert.equal(isPublicSecret(pubEnv, 'سر-عشوائي-طويل-جدًا-123'), false, 'سر حقيقي اتصنف عامًا');
+  // PK زائد الأعمدة: readiness خضراء ثم ON CONFLICT ينهار (مراجعة 22:26)
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id, status));
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
+    CREATE TABLE settings (key TEXT, value TEXT, PRIMARY KEY (key, value));
+    CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
+    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
+    INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);`);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const readyEnv = { DB, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x',
+    VIEW_TOKEN: 'view-x', ADMIN_TOKEN: 'admin-x', WEBHOOK_SECRET: 'hook-x' };
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 503,
+    'readiness خضراء فوق PK زائد الأعمدة');
+});

@@ -63,12 +63,19 @@ export function publicSecretForms(env) {
 // المضيف الأخيرة، percent في المسار — تدريب 21:26 منفذ): المقارنة على
 // صيغة قانونية واحدة للطرفين، لا قائمة صيغ تتسع كل فحص.
 const canonPublic = (v) => {
-  const s = String(v ?? '').trim().toLowerCase();
+  // fullwidth في الرقم/المضيف أفلت المقارنة (مراجعة 22:26): NFKC أولًا.
+  const s = String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/');
   if (!s) return '';
+  // +123456 و123456.0 نفس رقم المالك العام (مراجعة 22:26)
+  if (/^\+?\d+(\.0+)?$/.test(s)) return s.replace(/^\+/, '').replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
+  // //host وhttps:host وhttps:/host ونقطة مضيف قبل المسار صيغ مكافئة
+  // أفلتت (مراجعة 22:26): تُستكمل لمخطط كامل قبل التحليل.
+  const completed = s.startsWith('//') ? `https:${s}`
+    : /^[a-z][a-z0-9+.-]*:\/?(?=[a-z0-9-]+\.)/.test(s) && !/^[a-z][a-z0-9+.-]*:\/\//.test(s)
+      ? s.replace(/^([a-z][a-z0-9+.-]*:)\/?/, '$1//') : s;
   // مضيف عارٍ بمنفذ (host:443) أفلت تجريد المنفذ الافتراضي (مراجعة 21:56)
-  const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(s) ? s
-    : /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/|$)/.test(s) ? `https://${s}` : null;
-  if (/^\d+$/.test(s)) return s.replace(/^0+(?=\d)/, ''); // صفر بادئ لا يغيّر الرقم العام (مراجعة 21:56)
+  const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(completed) ? completed
+    : /^[a-z0-9-]+(\.[a-z0-9-]+)+\.?(:\d+)?(\/|$)/.test(completed) ? `https://${completed}` : null;
   if (!urlLike) return s.replace(/\/+$/, '');
   try {
     const u = new URL(urlLike);
@@ -234,6 +241,14 @@ export const scrubSecrets = (env, text) => {
     // تركيب ترميز+فواصل (%41.%62...) فلت لأن تجريد الفواصل على الخام بس
     // لا على الصيغ المفكوكة (مراجعة 08:56): التجريد على كل صيغة.
     const punctForms = forms.map(punctSquash);
+    // سر مفصول بإيموجي/•/★/~/* أو حرف عربي مرّ قابلًا للتركيب لأن قائمة
+    // الفواصل معدودة (تدريب 22:26 منفذ): المطابقة على الجوهر الأبجدي
+    // الرقمي وحده، أي فاصل مهما كان يسقط من الطرفين.
+    const coreSquash = (x) => foldSecret(squash(x)).replace(/[^\p{L}\p{N}]/gu, '');
+    const coreForms = forms.map(coreSquash);
+    // فاصل حرف عربي (و) حرفٌ في الجوهر فيبقى: لو السر نفسه بلا عربي،
+    // صيغة بلا حروف عربية تكشفه ولا تحجب اسمًا عربيًا سليمًا (تدريب 22:26)
+    const coreNoArabic = coreForms.map((f) => f.replace(/\p{Script=Arabic}/gu, ''));
     const reversed = derived ? [...v].reverse().join('') : '';
     const hexReversed = derived ? [...bytes].reverse().map((b) => b.toString(16).padStart(2, '0')).join('') : '';
     const hexOfReversed = derived && reversed ? [...new TextEncoder().encode(reversed)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
@@ -269,6 +284,9 @@ export const scrubSecrets = (env, text) => {
           || (hexOfReversed.length >= 8 && f.toLowerCase().includes(hexOfReversed))
           || (b64OfReversed.length >= 8 && f.includes(b64OfReversed)))
         || punctForms.some((f) => f.includes(punctSquash(v)))
+        || (coreSquash(v).length >= 4 && coreForms.some((f) => f.includes(coreSquash(v))))
+        || (coreSquash(v).length >= 4 && !/\p{Script=Arabic}/u.test(v)
+            && coreNoArabic.some((f) => f.includes(coreSquash(v))))
         // base64 مفصول بشرطات ومعكوس مرّا لأن تجريد الفواصل لم يطبق
         // عليهما (مراجعة 07:56): نفس التجريد على كل صيغة مشتقة.
         || b64Forms.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))

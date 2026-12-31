@@ -522,7 +522,11 @@ export default {
               // ينهاران وreadiness خضراء (تدريب 21:56 منفذ) — القيد نفسه يُفحص.
               const pkHave = new Set((cols?.results ?? []).filter((x) => Number(x.pk) > 0).map((x) => `${x.t}.${x.name}`));
               const needPk = ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'];
-              ready = cols?.success !== false && need.every((c) => have.has(c)) && needPk.every((c) => pkHave.has(c));
+              // PK زائد الأعمدة (records+status) مرّ لأن المطلوب جزء منه ثم
+              // انهار ON CONFLICT عند أول كتابة (مراجعة 22:26 منفذة):
+              // مجموعة المفتاح مطابقة تمامًا لا احتواء.
+              ready = cols?.success !== false && need.every((c) => have.has(c))
+                && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }
             if (ready) {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق

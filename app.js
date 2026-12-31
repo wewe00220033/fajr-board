@@ -1,4 +1,4 @@
-/* fajr-ui v111
+/* fajr-ui v112
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1615,7 +1615,7 @@ function wireEvents() {
   let dialogMode = null;
   const adminDialogNote = () => state.mode === 'demo'
     ? 'إحنا في الوضع التجريبي المحلي: أي توكن هيفتح التسجيل المحلي بس ومش هيتبعت لأي خادم. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة.'
-    : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، ومش بيتبعت غير للـAPI مع طلبات التسجيل.';
+    : 'حط توكن المشرف. التوكن بييجي من رابط البوت الخاص أو من المالك نفسه، مش كلمة مرور Telegram، والمشاهد مش محتاجه أصلًا. التوكن بيتخزن على جهازك عشان ما تدخلوش كل مرة، وبيتبعت للـAPI بتاع المشروع بس: مع جلب اللوحة لتشخيص صحته ومع طلبات التسجيل.';
   $('adminBtn').addEventListener('click', () => {
     // حوار أثناء التحميل الأول كان يعلن نجاحًا ثم يختفي في التجريبي
     // لاختلاف مفتاح التوكن (مراجعة 02:26): الدخول بعد حسم الوضع.
@@ -1678,7 +1678,7 @@ function wireEvents() {
     showMessage(
       state.mode === 'demo'
         ? 'وضع المشرف التجريبي مفعّل — التسجيل هيتحفظ محليًا بس.'
-        : 'وضع المشرف مفعّل. التوكن هيتأكد منه الخادم مع أول تسجيل.',
+        : 'وضع المشرف مفعّل. التوكن هيتأكد منه الخادم مع جلب اللوحة والتسجيل.',
       'ok'
     );
   });
@@ -1781,11 +1781,19 @@ async function refresh(manual) {
   }
 }
 
+// فاصل الاستطلاع: دقيقة افتراضيًا، وخمس مع Save-Data أو 2g؛ غياب
+// الواجهة (Safari/Firefox) يبقي السلوك الحالي حرفيًا (بحث 22:26).
+function pollIntervalMs(connection) {
+  if (connection && (connection.saveData === true
+      || connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g')) return 300000;
+  return 60000;
+}
+
 async function init() {
   let adminLinkError = '';
   /* دخول المشرف من رابط البوت الخاص: #admin=TOKEN يتحفظ في الجلسة ويتمسح من الرابط */
   try {
-    const m = location.hash.match(/(?:^#|[#&;])admin=([^&\s]+)/);
+    const m = location.hash.match(/(?:^#|[#&;])admin=([^&#;\s]+)/); // ; و# فواصل لا جزء من توكن مرمّز (مراجعة 22:26)
     if (m) {
       // البوت بيرمّز التوكن encodeURIComponent: توكن base64 فيه +/= كان
       // بيتقطع عند أول حرف بره [A-Za-z0-9_-] ويتخزن ناقصًا (تدريب 04:56)
@@ -1818,7 +1826,8 @@ async function init() {
           catch (e) { adminLinkError = (adminLinkError ? adminLinkError + ' ' : '') + 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
         }
       } else adminLinkError = (adminLinkError ? adminLinkError + ' ' : '') + 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
-    } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])admin(?:=|&|;|$)/i.test(location.hash)) {
+    } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])admin(?:=|&|;|$)/i.test(location.hash)
+      || /[?;&](?:%61dmin|a%64min|ad%6din|adm%69n|admi%6e)(?:=|&|;|$)/i.test(location.search + location.hash)) { // مفتاح مرمّز percent بقى في العنوان بلا تنظيف (مراجعة 22:26)
       // توكن مشرف في ?admin= (تحويل مشاركة/نسخ خاطئ) كان يبقى في العنوان
       // والسجل بلا استهلاك ولا تحذير، وقد سافر لخادم الاستضافة بخلاف
       // #admin= (تدريب 14:26 منفذ): نظّف ولا تستهلك وحذّر بالتدوير.
@@ -1829,8 +1838,8 @@ async function init() {
       }
       // صيغ #ADMIN= و#foo=admin= و#view= المرافق كانت تفضل في العنوان
       // (مراجعة 15:26): تنظيف كل مقطع يحمل admin/view بلا استهلاك.
-      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
-        .replace(/^#&+/, '#').replace(/^#$/, '');
+      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view|%61dmin|a%64min|ad%6din|adm%69n|admi%6e|%76iew|v%69ew|vi%65w|vie%77)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
+        .replace(/^#&+/, '#').replace(/^#$/, ''); // مفتاح مرمّز بأي موضع كان يفلت (مراجعة 22:26)
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
       catch (e) { /* التحذير تحت يسمي المطلوب يدويًا */ }
       adminLinkError = '⚠ توكن المشرف وصل في رابط بصيغة غير قياسية (?admin= أو #ADMIN=) فما اتفعّلش ومسحناه من العنوان — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
@@ -1845,7 +1854,7 @@ async function init() {
       }
       // #view=TOKEN في الـfragment كان يفضل في العنوان والسجل (مراجعة 22:26)
       // #foo=view=TOKEN كان يفلت لأن view بعد = (مراجعة 22:56)
-      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*view=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
+      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:view|%76iew|v%69ew|vi%65w|vie%77)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
         .replace(/^#&+/, '#').replace(/^#$/, '');
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
       catch (e) { adminLinkError = 'ما قدرناش نمسح رابط المشاهدة من عنوان الصفحة — امسحه من الرابط يدويًا وما تشاركش الرابط ده.'; }
@@ -1910,12 +1919,22 @@ async function init() {
   }
 
   if (adminLinkError) showMessage(adminLinkError, 'error');
-  /* النهاردة بيتنقل بالتاريخ، وبيانات الخادم بتتحدث كل دقيقة */
-  setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
-    if (state.mode === 'api') refresh(false);
-    else if (state.apiBase || todayLocalKey() !== state.today) refresh(false);
-  }, 60000);
+  /* النهاردة بيتنقل بالتاريخ، وبيانات الخادم بتتحدث كل دقيقة — وإشارة
+     توفير بيانات صريحة أو شبكة 2g تبطّئ الاستطلاع لخمس دقائق احترامًا
+     لتفضيل المستخدم، واليدوي فوري دايمًا (بحث 22:26، مهمة 50) */
+  const schedulePoll = () => {
+    setTimeout(() => {
+      if (document.visibilityState !== 'visible') { schedulePoll(); return; }
+      if (state.mode === 'api') refresh(false);
+      else if (state.apiBase || todayLocalKey() !== state.today) refresh(false);
+      schedulePoll();
+    }, pollIntervalMs(typeof navigator !== 'undefined' ? navigator.connection : undefined));
+  };
+  schedulePoll();
+  if (typeof navigator !== 'undefined' && navigator.connection
+      && typeof navigator.connection.addEventListener === 'function') {
+    navigator.connection.addEventListener('change', () => { /* الفاصل الجاي يقرأ الإشارة الجديدة */ });
+  }
 }
 
 function registerServiceWorker() {
