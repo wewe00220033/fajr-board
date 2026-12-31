@@ -251,7 +251,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
-  const normSlot = (v) => String(v ?? '').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase();
+  // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
+  const normSlot = (v) => String(v ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase();
   const normLogDate = (v) => String(v ?? '').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');

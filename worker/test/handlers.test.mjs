@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, fitTelegramText, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
+import { displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -4837,7 +4837,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
 });
 
 test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
-  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name, pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0 }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
@@ -6153,7 +6153,7 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
 test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق وإعدادات مطبّعة', async () => {
   const dead = await worker.fetch(new Request('https://x.test/'), {});
   assert.equal(dead.status, 503, 'صحة خضراء كاذبة بلا env/DB');
-  const db = { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
+  const db = { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name, pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0 }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
   const alive = await worker.fetch(new Request('https://x.test/'),
     { DB: db, OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: '424242424:b1856', WEBHOOK_SECRET: 'w-1856' });
   assert.equal(alive.status, 200, 'readiness سليمة مرفوضة');
@@ -6192,7 +6192,7 @@ test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق �
 test('حارس الخطة 19:26: readiness عميقة وصيغ عامة مكافئة وويبهوك بفاصلة وتشخيص خام', async () => {
   const tables = ['participants', 'records', 'telegram_users', 'settings', 'reminder_log', 'processed_updates'];
   const dbOf = (names) => ({ prepare: (sql) => ({ bind() { return this; },
-    all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : names.map((name) => ({ name })) }),
+    all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name, pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0 }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : names.map((name) => ({ name })) }),
     first: async () => null, run: async () => ({ success: true, meta: { changes: 1 } }) }) });
   const good = { DB: dbOf(tables), OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1926', ADMIN_TOKEN: 'a-1926', BOT_TOKEN: '424242424:b1926', WEBHOOK_SECRET: 'w-1926' };
   assert.equal((await worker.fetch(new Request('https://x.test/'), good)).status, 200, 'readiness سليمة مرفوضة');
@@ -6455,7 +6455,7 @@ test('حارس الخطة 20:56: موضوع رد مزاح وخانة Morning وr
     'صف صباحي مكرر اتكتب');
   // حالة مجهولة معدودة للمالك لا لوج بس (مراجعة 20:56)
   db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, 'present')").run(today);
-  db.exec('DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT);');
+  db.exec('DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));'); // PK لازم لreadiness (21:56)
   db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, 'weird')").run(today);
   const board = await getBoardData(envBot);
   assert.equal(board.unknownStatusCount, 1, 'حالة مجهولة بلا عدّاد');
@@ -6531,4 +6531,74 @@ test('حارس الخطة 21:26: مميّز مزوّر خفي وإظهار عر�
       : [] }) }) };
   const board = await getBoardData({ DB: boardDb });
   assert.equal(board.unknownStatusCount, 1, 'حالة معروفة عُدّت مجهولة أو مجهولة لم تُعدّ');
+});
+
+test('حارس الخطة 21:56: رأس fitTelegramText ومضيف عارٍ بمنفذ ومسح مجهول وخانة fullwidth وreadiness بلا مفاتيح', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { runReminders, reminderTimesForDate } = await import('../src/reminders.js');
+  const { cairoNowParts } = await import('../src/bot.js');
+  // رأس وحده فوق الميزانية (تدريب 21:56)
+  assert.ok(fitTelegramText(['x'.repeat(5000)], ['• سليم: حاضر'], ['✅ كامل']).length <= 4000,
+    'رأس fitTelegramText كسر حد Telegram');
+  // مضيف عارٍ بمنفذ افتراضي وصفر بادئ (مراجعة 21:56)
+  const pubEnv = { BOARD_URL: 'https://board.example/fajr-board/', OWNER_TELEGRAM_ID: '123456789' };
+  assert.equal(isPublicSecret(pubEnv, 'board.example:443/fajr-board'), true, 'مضيف عارٍ :443 أفلت');
+  assert.equal(isPublicSecret(pubEnv, '0123456789'), true, 'معرّف مالك بصفر بادئ أفلت');
+  assert.equal(isPublicSecret(pubEnv, 'board.example:8443/fajr-board'), false, 'منفذ غير افتراضي عُدّ عامًا');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const today = cairoNowParts().date;
+  // مسح expected=null فوق صف مجهول مع حجب صلاحية: لا نجاح كاذب (مراجعة 21:56)
+  db.exec('DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));');
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, '???')").run(today);
+  const del = await recordStatus(envBot, { date: today, participantId: 1, status: null, expected: null, authTelegramId: 555 });
+  assert.notEqual(del, true, 'مسح مجهول محجوب أُعلن نجاحًا والصف باقٍ');
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM records').get().c, 1);
+  // خانة fullwidth لا تذكير مكرر (مراجعة 21:56)
+  db.exec('DROP TABLE reminder_log; CREATE TABLE reminder_log (date TEXT NOT NULL, slot TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT (datetime(\'now\')), PRIMARY KEY (date, slot));');
+  db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(today, 'ｍｏｒｎｉｎｇ');
+  const hourUtc = reminderTimesForDate(today).morning.hour - 2;
+  const okFetch = async (url, init) => { const body = JSON.parse(init.body);
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 7, chat: { id: body.chat_id }, text: body.text } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const rem = await runReminders(envBot, new Date(`${today}T${String(hourUtc).padStart(2, '0')}:00:00Z`), okFetch);
+  assert.notEqual(rem.slot, 'morning', 'خانة fullwidth أرسلت صباحيًا ثانيًا');
+  // معرّف نصي مزوّر في شاشة المستخدمين + تحذير BOT_USERNAME (مراجعة 21:56)
+  db.exec('DROP TABLE telegram_users; CREATE TABLE telegram_users (telegram_id TEXT, display_name TEXT, role TEXT, can_view INTEGER DEFAULT 1, can_edit INTEGER DEFAULT 0, active INTEGER DEFAULT 1);');
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role) VALUES (?, 'غريب', 'viewer')")
+    .run('777\n• مالك مزوّر — owner — 123456789');
+  const sent = [];
+  const capFetch = async (url, init) => { const body = JSON.parse(init.body); sent.push(body.text ?? '');
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 9, chat: { id: body.chat_id }, text: body.text } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  await handleUpdate({ update_id: 215601, message: { message_id: 1, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/users' } }, envBot, capFetch);
+  assert.ok(!sent.join('\n').includes('مالك مزوّر — owner'), 'معرّف نصي زوّر سطر مالك في شاشة المستخدمين');
+  sent.length = 0;
+  await handleUpdate({ update_id: 215602, message: { message_id: 2, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/start' } }, envBot, capFetch);
+  assert.ok(sent.join('\n').includes('BOT_USERNAME'), 'غياب BOT_USERNAME بلا تحذير مالك');
+  // readiness بلا مفاتيح أساسية حمراء (تدريب 21:56)
+  const db2 = new DatabaseSync(':memory:');
+  db2.exec(`CREATE TABLE participants (id INTEGER, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT);
+    CREATE TABLE telegram_users (telegram_id INTEGER, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
+    CREATE TABLE settings (key TEXT, value TEXT);
+    CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT);
+    CREATE TABLE processed_updates (update_id INTEGER, seen_at TEXT, done INTEGER);
+    INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);`);
+  const DB2 = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db2.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db2.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db2.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const readyEnv = { DB: DB2, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x',
+    VIEW_TOKEN: 'v'.repeat(40), ADMIN_TOKEN: 'a'.repeat(40), WEBHOOK_SECRET: 'w'.repeat(40) };
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 503,
+    'readiness خضراء فوق مخطط بلا مفاتيح أساسية');
 });

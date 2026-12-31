@@ -1,4 +1,4 @@
-/* fajr-ui v110
+/* fajr-ui v111
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -397,7 +397,7 @@ function normalizeBoard(data, demo = false) {
     // مقارنة نوع ميتة: p.id نصي بعد canonId والمقارنة ضد رقم فالمرئي
     // لم يُستبعد أبدًا، ومعزول نصي سقط كليًا (مراجعة 13:56): canon للكل.
     isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)).map(Number))] : [],
-    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? data.isolatedParticipantIds.length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, 0) : ids; })(),
+    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? data.isolatedParticipantIds.length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد متناقض أصغر من قائمته أعلن اكتمالًا فوق معزول (تدريب 21:56)
   };
 }
 
@@ -1182,7 +1182,7 @@ function renderAll() {
   renderRecord();
   renderTable();
   if (focusKey) {
-    const next = document.querySelector('[data-focus-key="' + focusKey + '"]');
+    const next = [...document.querySelectorAll('[data-focus-key]')].find((el) => el.dataset.focusKey === focusKey); // اقتباس في معرّف تجريبي كسر المحدد النصي كل تحديث (مراجعة 21:56)
     if (next && !next.disabled) next.focus({ preventScroll: true });
   }
 }

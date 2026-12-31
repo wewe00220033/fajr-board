@@ -65,8 +65,10 @@ export function publicSecretForms(env) {
 const canonPublic = (v) => {
   const s = String(v ?? '').trim().toLowerCase();
   if (!s) return '';
+  // مضيف عارٍ بمنفذ (host:443) أفلت تجريد المنفذ الافتراضي (مراجعة 21:56)
   const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(s) ? s
-    : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/.test(s) ? `https://${s}` : null;
+    : /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/|$)/.test(s) ? `https://${s}` : null;
+  if (/^\d+$/.test(s)) return s.replace(/^0+(?=\d)/, ''); // صفر بادئ لا يغيّر الرقم العام (مراجعة 21:56)
   if (!urlLike) return s.replace(/\/+$/, '');
   try {
     const u = new URL(urlLike);
@@ -751,7 +753,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     // إعادة نفس الطلب بعد التزامه وضياع رده رجعت 409 «اتغيرت من سطح
     // تاني» رغم أن الحالة المطلوبة حاصلة أصلًا (تدريب 10:26 منفذ):
     // المطلوب حاصل = نجاح idempotent لا تعارض.
-    if (curNorm === status) return true;
+    // صف مجهول باقٍ ومسح مطلوب: curNorm=null كالمطلوب فنجاح كاذب
+    // والخلية باقية (مراجعة 21:56) — يقع لفحص البقاء تحت.
+    if (curNorm === status && !(status === null && curRows.length)) return true;
     if (curNorm !== expected) return 'conflict';
     if (status !== null) return false;
   }
@@ -1223,14 +1227,14 @@ const looksLikeCommand = (msg) => {
 // الكامل مهمة 619.
 export const fitTelegramText = (head, itemLines, tail) => {
   const budget = 4000;
-  const lines = [...head];
+  const headLines = [...head];
   // الذيل وحده (20 اسمًا عند سقف safeName) كسر 4096 رغم قص البنود
   // كلها (تدريب 23:56 منفذ): الميزانية على المخرج الكلي، والذيل
   // يُقص بعلامة معلنة لا بعدد ثابت.
   const tailLines = [...tail];
-  while ([...head, ...tailLines].join('\n').length > budget - 120 && tailLines.length) {
+  while ([...headLines, ...tailLines].join('\n').length > budget - 120 && tailLines.length) {
     const last = tailLines[tailLines.length - 1];
-    const over = [...head, ...tailLines].join('\n').length - (budget - 120);
+    const over = [...headLines, ...tailLines].join('\n').length - (budget - 120);
     // قص بوحدات UTF-16 كان يقطع إيموجي لنصف surrogate وحيد فيرفض
     // Telegram النص (مراجعة 00:26): إسقاط high surrogate أخير قبل العلامة.
     let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
@@ -1240,7 +1244,18 @@ export const fitTelegramText = (head, itemLines, tail) => {
     // (مراجعة 10:56 منفذة): احذفه وكمل للذي قبله لا break.
     if (tailLines[tailLines.length - 1] === '…') tailLines.pop();
   }
-  let used = [...head, ...tailLines].join('\n').length;
+  // الرأس وحده فوق الميزانية كسر حد Telegram رغم قص البنود والذيل
+  // (تدريب 21:56 منفذ): ثابت المخرج يشمل كل مقطع بلا استثناء.
+  while ([...headLines, ...tailLines].join('\n').length > budget - 120 && headLines.length) {
+    const last = headLines[headLines.length - 1];
+    const over = [...headLines, ...tailLines].join('\n').length - (budget - 120);
+    let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
+    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+    headLines[headLines.length - 1] = cut ? `${cut}…` : '…';
+    if (headLines[headLines.length - 1] === '…') headLines.pop();
+  }
+  const lines = [...headLines];
+  let used = [...headLines, ...tailLines].join('\n').length;
   let shown = 0;
   for (const line of itemLines) {
     // علامة القصّ أُلحقت بعد الحلقة خارج الميزانية فبقي الهامش ضمنيًا
@@ -1341,6 +1356,9 @@ function ownerHealthWarning(env, user) {
   if (!String(env.VIEW_TOKEN ?? '').trim()) parts.push('VIEW_TOKEN غير مضبوط فالمشاهدون ينزّلون للوضع التجريبي');
   if (!String(env.BOARD_URL ?? '').trim()) parts.push('BOARD_URL غير مضبوط فزرارا فتح اللوحة والمشرف مخفيين');
   if (!String(env.ALLOWED_ORIGIN ?? '').trim()) parts.push('ALLOWED_ORIGIN غير مضبوط فالموقع لا يقدر يكلم الـAPI من المتصفح');
+  // BOT_USERNAME فارغ: كل أمر موجّه /start@bot يُرفض بلا إشارة في أي
+  // سطح (مراجعة 21:56) — تحذير مالك صريح لا صمت.
+  if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
   if (adminTok && /[^\x21-\x7E]/.test(adminTok)) parts.push('ADMIN_TOKEN فيه مسافات/محارف غير ASCII فرابط المشرف قد لا يقبله الموقع — بدّله بسر ASCII بلا مسافات');
   // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
   // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.
@@ -1618,7 +1636,7 @@ async function usersScreen(env, page = 0, focusId = null) {
     lines.push(
       // مالك قاعدة قديم ظهر «مالك» بلا أي إشارة أنه يُعامل admin وبلا
       // مسار إلغاء (تدريب 22:26 منفذ): التسمية تسمّي حالته الفعلية.
-      `• ${userLabels.get(String(u.telegram_id))} — ${String(u.role ?? '').trim().toLowerCase() === 'owner' && Number(u.telegram_id) !== envOwnerId ? 'مالك قديم ⚠️ (يُعامل admin)' : roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${u.telegram_id}`,
+      `• ${userLabels.get(String(u.telegram_id))} — ${String(u.role ?? '').trim().toLowerCase() === 'owner' && Number(u.telegram_id) !== envOwnerId ? 'مالك قديم ⚠️ (يُعامل admin)' : roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${typeof u.telegram_id === 'number' && Number.isSafeInteger(u.telegram_id) ? u.telegram_id : 'غير رقمي'}`, // معرّف نصي خام بسطر زوّر سطر مالك وتجاوز الحجب (مراجعة 21:56)
     );
     // معرّف نصي النوع: التذكير كان يوصله والبوت يرفضه والإدارة لا تجده
     // (مراجعة 21:26): معزول معلن بلا زر إدارة ميت.

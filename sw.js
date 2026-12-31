@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v110';
+const CACHE = 'fajr-board-v111';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=110',
-  'app.js?v=110',
+  'styles.css?v=111',
+  'app.js?v=111',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -225,7 +225,7 @@ self.addEventListener('activate', (event) => {
         }));
         const complete = matched.length === ASSETS.length && identity.every(Boolean);
         if (!complete) { console.error('activate: current cache incomplete, keeping previous caches'); return; }
-        await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false)));
+        await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && Number(k.match(/v(\d+)$/)[1]) < Number(CACHE.match(/v(\d+)$/)[1])).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false))); // تفعيل نسخة أقدم مسح كاش أحدث منها (مراجعة 21:56)
       })
       .catch(() => {})
       .then(() => withTimeout(self.clients.claim(), 5000, undefined).catch(() => {}))
