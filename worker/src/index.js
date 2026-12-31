@@ -283,6 +283,9 @@ async function handleRecord(request, env, url) {
   if (!ok) {
     return json(request, env, { error: 'المشارك مش موجود أو غير نشط.' }, 404);
   }
+  if (ok !== true) { // نتيجة كتابة غير معروفة كانت نجاحًا مفتوحًا (مراجعة 09:56)
+    return json(request, env, { error: 'الكتابة فشلت في قاعدة البيانات — جرّب تاني.' }, 503);
+  }
   return json(request, env, { ok: true, date, participantId, status });
 }
 

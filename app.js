@@ -1,4 +1,4 @@
-/* fajr-ui v87
+/* fajr-ui v88
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -837,7 +837,7 @@ function renderRecord() {
       const clearBtn = el('button', 'btn btn-clear', 'مسح');
       clearBtn.type = 'button';
       clearBtn.dataset.focusKey = 'clear:' + p.id;
-      clearBtn.disabled = future || state.busy || !status;
+      clearBtn.disabled = state.busy || !status; // مسح سجل مستقبلي تصحيحي مفعّل كالخادم والبوت (تدريب 09:56)
       clearBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: null }]));
 
       actions.append(presentBtn, absentBtn, clearBtn);
@@ -867,7 +867,7 @@ function renderRecord() {
 
   const hint = $('recordHint');
   if (future) {
-    hint.textContent = 'اليوم ده لسه جاي — التسجيل بيفتح لما ييجي يومه.';
+    hint.textContent = state.participants.some((p) => statusOn(date, p.id)) ? 'اليوم ده لسه جاي وفيه سجل مستقبلي شاذ — تقدر تمسحه مسحًا تصحيحيًا، والتسجيل بيفتح لما ييجي يومه.' : 'اليوم ده لسه جاي — التسجيل بيفتح لما ييجي يومه.';
   } else if (!admin) {
     hint.textContent = 'إنت في وضع المشاهدة: تقدر تتنقل بين الأيام' + (state.settings.showTable ? ' وتشوف الجدول' : '') + '، والتسجيل من دخول المشرف فوق.';
   } else if (isMissingDay(date)) {
@@ -1068,7 +1068,7 @@ async function recordMany(entries, aggregateKind) {
     return;
   }
   if (state.busy || entries.length === 0) return;
-  if (entries.some((e) => e.date > state.today)) {
+  if (entries.some((e) => e.date > state.today && e.status !== null)) { // مسح مستقبلي تصحيحي يعدّي (تدريب 09:56)
     showMessage('اليوم ده لسه جاي، التسجيل بيفتح لما ييجي يومه.', 'error');
     return;
   }
@@ -1474,7 +1474,7 @@ async function refresh(manual) {
       let demoUnsavedWarning = '';
       if (state.demoUnsaved) {
         if (saveDemoData()) state.demoUnsaved = false;
-        else { demoUnsavedWarning = ' تنبيه: كان فيه تسجيل تجريبي في الذاكرة بس ما اتحفظش محليًا واختفى برجوع البيانات الحقيقية.'; state.demoUnsaved = false; }
+        else { demoUnsavedWarning = ' تنبيه: كان فيه تسجيل تجريبي في الذاكرة بس ما اتحفظش محليًا واختفى برجوع البيانات الحقيقية.'; } // العلم يفضل لحد نجاح applyBoard فلا يضيع لو رُفضت اللوحة (مراجعة 09:56)
       }
       // إعلان الرجوع قبل فحص تطبيق اللوحة كان نجاحًا كاذبًا لو رُفضت
       // كقديمة (مراجعة 14:56): الوضع والرسالة بعد التطبيق الفعلي بس.
@@ -1489,6 +1489,7 @@ async function refresh(manual) {
             : 'الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
         return;
       }
+      if (demoUnsavedWarning) state.demoUnsaved = false; // الاستهلاك بعد التطبيق الفعلي بس
       const demoAdminDropped = isAdmin() && !apiAdminToken(); // مشرف التجريبي كان يسقط صامتًا عند رجوع API (تدريب 21:56)
       state.modeReason = reason;
       state.mode = 'api';
@@ -1569,10 +1570,10 @@ async function init() {
       const clean = new URL(location.href);
       // نفس تنظيف فرع view وحده: VIEW و;view كانتا تفضلان في العنوان
       // والسجل عند اجتماعهما مع رابط مشرف (مراجعة 02:26).
+      clean.search = clean.search.replace(/;(?:view|admin)(?:=[^&]*)?/gi, ''); // الخام أولًا: حذف searchParams يرمّز ;admin= داخل قيمة أخرى فلا يطابقها التنظيف بعده (مراجعة 09:56)
       for (const key of [...clean.searchParams.keys()]) {
         if (key.toLowerCase() === 'view' || key.toLowerCase() === 'admin') clean.searchParams.delete(key);
       }
-      clean.search = clean.search.replace(/;(?:view|admin)(?:=[^&]*)?/gi, '');
       clean.hash = '';
       // رفض replaceState (iframe مقيد) كان يبتلع التوكن كله صامتًا
       // ويتركه في العنوان (مراجعة 08:26): التنظيف أفضل جهد، والحفظ
@@ -1596,10 +1597,10 @@ async function init() {
       // والسجل بلا استهلاك ولا تحذير، وقد سافر لخادم الاستضافة بخلاف
       // #admin= (تدريب 14:26 منفذ): نظّف ولا تستهلك وحذّر بالتدوير.
       const clean = new URL(location.href);
+      clean.search = clean.search.replace(/;(?:admin|view)(?:=[^&]*)?/gi, ''); // الخام أولًا قبل إعادة تسلسل searchParams (مراجعة 09:56)
       for (const key of [...clean.searchParams.keys()]) {
         if (key.toLowerCase() === 'admin' || key.toLowerCase() === 'view') clean.searchParams.delete(key);
       }
-      clean.search = clean.search.replace(/;(?:admin|view)(?:=[^&]*)?/gi, '');
       // صيغ #ADMIN= و#foo=admin= و#view= المرافق كانت تفضل في العنوان
       // (مراجعة 15:26): تنظيف كل مقطع يحمل admin/view بلا استهلاك.
       clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
@@ -1612,10 +1613,10 @@ async function init() {
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
       // أو بعد ; كانت تفلت (مراجعة 20:56).
       const clean = new URL(location.href);
+      clean.search = clean.search.replace(/;(?:admin|view)(?:=[^&]*)?/gi, ''); // الخام أولًا، و;admin= المضمّن يتنظف كمان (مراجعة 09:56)
       for (const key of [...clean.searchParams.keys()]) {
         if (key.toLowerCase() === 'view') clean.searchParams.delete(key);
       }
-      clean.search = clean.search.replace(/;view(?:=[^&]*)?/gi, '');
       // #view=TOKEN في الـfragment كان يفضل في العنوان والسجل (مراجعة 22:26)
       // #foo=view=TOKEN كان يفلت لأن view بعد = (مراجعة 22:56)
       clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*view=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
