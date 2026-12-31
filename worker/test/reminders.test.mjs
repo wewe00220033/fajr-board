@@ -1157,3 +1157,21 @@ test('حارس الخطة: فشل إعادة فحص التذكير وصفر مش
   assert.notEqual(zeroResult.completedDuringDelivery, true, 'صفر مشاركين اتصنف اكتمالًا');
   b.db.close();
 });
+
+test('حارس الخطة: صفر مستلمي تذكير سبب مسمّى لا فشل توصيل (03:26)', async () => {
+  // تدريب 03:26: مالك فاسد الإعداد ولا مشرف مؤهل = no-delivery
+  // بفشل فارغ وإعادة محاولة على سبب لا يعالجه الانتظار.
+  const { DB, writes } = reminderDb([
+    { telegram_id: 222, role: 'viewer', can_edit: 1, can_view: 1, active: 1 },
+  ]);
+  const env = { OWNER_TELEGRAM_ID: 'مش رقم', BOT_TOKEN: '424242424:x', DB };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const result = await runReminders(env, new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.reason, 'no-recipients', `صفر مستلمين اتصنف ${result.reason}`);
+  assert.deepEqual(result.failures, []);
+  assert.equal(sent.length, 0, 'رسالة تذكير بلا مستلمين');
+  assert.ok(writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
+    'حجز خانة صفر المستلمين ما اتفكش لإصلاح داخل النافذة');
+});

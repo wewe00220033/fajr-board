@@ -181,7 +181,10 @@ function normalizeBoard(data) {
       // سقف 64 grapheme واسم تنسيق-فقط = «بدون اسم» كالبوت (مراجعة
       // 17:56): اسم طويل مدّد الجدول وحوار التأكيد في الموقع وحده.
       name: (() => {
-        const flat = String(p.name).slice(0, 4096).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim();
+        // قصّ قبل trim محا اسمًا ببياض بادئ طويل (مراجعة 03:26).
+        const rawName = String(p.name);
+        const leadSkip = rawName.search(/\S/);
+        const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim();
         if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat)) return 'بدون اسم';
         const units = typeof Intl !== 'undefined' && Intl.Segmenter
           ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((x) => x.segment)

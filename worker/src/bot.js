@@ -342,16 +342,27 @@ export async function tg(env, method, payload, fetchFn = fetch) {
   // مغلّف بأنواع مشوّهة (ok:"false" نصية) اتحسب توصيلًا ناجحًا واستهلك
   // حجز التذكير (تدريب 02:56 منفذ): العقد بالنوع لا بالحقيقة العامة.
   if (!res.ok || data?.ok !== true) {
-    const err = new Error(`Telegram ${method} failed: ${data?.description ?? res.status}`);
+    // description غير نصية دخلت رسالة الخطأ [object Object] ففشلت
+    // كشوفات chat not found (مراجعة 03:26): النوع قبل النص.
+    const err = new Error(`Telegram ${method} failed: ${typeof data?.description === 'string' ? data.description : res.status}`);
     // 429 إشارة إيقاف عالمية بمهلة retry_after صريحة؛ رمي الوصف بس
     // ضيّعها وكملت الحلقة تفاقم الحظر (تدريب 17:14 منفذ).
-    const rawCode = Number(data?.error_code);
-    err.errorCode = Number.isFinite(rawCode) && rawCode > 0 ? rawCode : res.status; // "429" نصية ضيّعت إشارة flood-wait (تدريب 02:56)
+    // Number() على 429.5/true/[] حوّلها 429.5/1/0 فضاعت إشارة flood
+    // أو اختُرعت (مراجعة 03:26): عدد صحيح أو نص رقمي قانوني بس،
+    // و"429" النصية لسه مقبولة (تدريب 02:56).
+    const rawCode = typeof data?.error_code === 'number' && Number.isInteger(data.error_code)
+      ? data.error_code
+      : typeof data?.error_code === 'string' && /^\d+$/.test(data.error_code) ? Number(data.error_code) : NaN;
+    err.errorCode = rawCode > 0 ? rawCode : res.status;
     // 200 بجسم غير مقروء: الرسالة قد تكون وصلت فعلًا، فالنتيجة غامضة
     // لا فشل مؤكد (تدريب 19:56 منفذ: فك الحجز كرّر التذكير).
     if (res.ok && data?.ok !== true) err.ambiguous = true; // مغلّف مشوّه على 200: قد يكون وصل فعلًا
-    const retryAfter = Number(data?.parameters?.retry_after);
-    if (Number.isFinite(retryAfter) && retryAfter >= 0) err.retryAfter = retryAfter;
+    // retry_after:true/[] قُبلا 1/0 فحُفظت مهلة مخترعة (مراجعة 03:26).
+    const rawRetry = data?.parameters?.retry_after;
+    const retryAfter = typeof rawRetry === 'number' && Number.isInteger(rawRetry)
+      ? rawRetry
+      : typeof rawRetry === 'string' && /^\d+$/.test(rawRetry) ? Number(rawRetry) : NaN;
+    if (retryAfter >= 0) err.retryAfter = retryAfter;
     // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
     // رد بوت لم يوقف التذكير و429 التذكير لم يوقف الردود، وقيمة شاذة
     // (315360000) قفلت التذكيرات لسنين. الحفظ مركزي هنا بسقف معلن،
@@ -367,6 +378,14 @@ export async function tg(env, method, payload, fetchFn = fetch) {
         if (saved?.success === false) console.error('tg retry_until save success:false');
       } catch (e) { console.error('tg retry_until save failed:', e); }
     }
+    throw err;
+  }
+  // ok:true بلا result (undefined/null) اتحسب توصيلًا ناجحًا واستهلك
+  // حجز التذكير (مراجعة 03:26، مهمة 380): مغلّف ناقص = نتيجة غامضة
+  // قد تكون وصلت، فلا نجاح مؤكد ولا فك حجز.
+  if (data.result === undefined || data.result === null) {
+    const err = new Error(`Telegram ${method} ok without result`);
+    err.ambiguous = true;
     throw err;
   }
   return data.result;
@@ -512,7 +531,11 @@ export const safeName = (name) => {
   // كل قراءة رغم سقف المخرج (تدريب 02:56 منفذ).
   // قصّ UTF-16 كان يقطع إيموجي لنصف surrogate وحيد في رسالة Telegram
   // (مراجعة 15:26): القص بحدود code points وتنظيف الوحيد الوارد.
-  const flat = String(name ?? '').slice(0, 4096).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
+  // قصّ 4096 قبل trim محا اسمًا يبدأ ببياض طويل رغم وجوده (مراجعة
+  // 03:26): تخطي البياض البادئ أولًا ثم القص من أول حرف حقيقي.
+  const rawName = String(name ?? '');
+  const leadSkip = rawName.search(/\S/);
+  const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/\s+/g, ' ').trim();
   // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
@@ -669,9 +692,19 @@ function ownerHealthWarning(env, user) {
   // مشرف اختفى عنه زرارا اللوحة عند كسر BOARD_URL بلا تفسير فبدا
   // كعطل صلاحية (مراجعة 14:56 منفذة): سبب عام بلا تفاصيل إعداد.
   if (!isOwner(user)) {
-    return env.BOARD_URL && !safeBoardUrl(env) && (canView(user) || canEdit(user))
-      ? '\n\n⚠️ زرار فتح الموقع مخفي حاليًا بسبب كسر في إعداد الرابط — التسجيل من البوت شغال، وكلّم المالك يصلح الإعداد.'
-      : '';
+    if (env.BOARD_URL && !safeBoardUrl(env) && (canView(user) || canEdit(user))) {
+      return '\n\n⚠️ زرار فتح الموقع مخفي حاليًا بسبب كسر في إعداد الرابط — التسجيل من البوت شغال، وكلّم المالك يصلح الإعداد.';
+    }
+    // زر رابط المشرف اختفى صامتًا عن مشرف تسجيل بلا مشاهدة أو عند
+    // غياب ADMIN_TOKEN فبدا عطل صلاحية (مراجعة 03:26): سبب عام بلا
+    // تفاصيل إعداد لغير المالك.
+    if (canEdit(user) && !canView(user)) {
+      return '\n\n⚠️ زرار فتح الموقع كمشرف مخفي لأن صلاحية المشاهدة مقفولة لحسابك — التسجيل من البوت شغال، وكلّم المالك لو ده مش مقصود.';
+    }
+    if (canEdit(user) && canView(user) && safeBoardUrl(env) && !String(env.ADMIN_TOKEN ?? '').trim()) {
+      return '\n\n⚠️ زرار فتح الموقع كمشرف مخفي حاليًا بسبب إعداد ناقص عند المالك — التسجيل من البوت شغال.';
+    }
+    return '';
   }
   const parts = [];
   if (env.BOARD_URL && !safeBoardUrl(env)) parts.push('BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN');
@@ -752,7 +785,10 @@ async function snapshotTag(ids) {
 // الربط، وإلا زر قديم يحذف تجسيدًا جديدًا باسم آخر (تدريب 15:26).
 async function nameTag(name) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(name ?? '')));
-  return [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
+  // 4 بايتات تصادمت بعد ~11 ألف اسم ببحث عيد ميلاد فزر حذف قديم قد
+  // يحذف تجسيدًا باسم مصادم (تدريب 03:26 منفذ): 8 بايتات، وزر udel2
+  // بمعرّف 15 خانة يفضل داخل حد callback الـ64 بايت (61).
+  return [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function recordScreen(env, date, page = 0) {
@@ -875,7 +911,7 @@ async function usersScreen(env, page = 0, focusId = null) {
   // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
   const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: u.display_name || u.telegram_id })));
-  const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? safeName(role);
+  const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? `${safeName(role)} ⚠️ دور غير معروف`; // القائمة عرضته خامًا بلا علامة (مراجعة 03:26)
   const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
@@ -1810,11 +1846,19 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             // زر لهدف محذوف كان يخلق صف ugen شاهدًا بلا هدف (مراجعة
             // 01:56): الوجود قبل حجز الجيل، فلا صفوف لمعرّفات وهمية.
             const targetExists = await env.DB.prepare(
-              'SELECT telegram_id FROM telegram_users WHERE telegram_id = ?',
+              'SELECT telegram_id, role FROM telegram_users WHERE telegram_id = ?',
             ).bind(targetId).first();
             if (!targetExists) {
               await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'no-such-user' };
+            }
+            // زر urole قديم على دور مجهول حجز الجيل (أبطل أزرار أحدث)
+            // ثم رد «اتغيّر» كاذبًا (مراجعة 03:26): الرفض قبل حجز الجيل
+            // وبتشخيص الدور نفسه.
+            if (action === 'urole' && !['admin', 'viewer'].includes(String(targetExists.role ?? '').trim().toLowerCase())) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, `⚠️ دور المستخدم ده غير معروف فزر تغيير الدور ما ينفعش عليه — صلّحه بـ/adduser أو الحذف وإعادة الإضافة.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'unknown-role' };
             }
             // زر من شاشة أقدم من آخر قرار إداري (حذف/إعادة إضافة/تغيير)
             // كان يدهس القرار الأحدث صامتًا (تدريب 18:26 منفذ).
@@ -2035,13 +2079,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       }
       // أمر صلاحية قديم التوقيت وصل متأخرًا نفّذ فوق تخفيض أحدث منه
       // (تدريب 23:56 منفذ): قصد المنح يُقاس بوقت كتابته لا وصوله.
+      // غياب date أو تشوّهه كان يعفي الأمر من فحص العمر كله فينفّذ
+      // منحًا قديمًا فوق تخفيض أحدث (تدريب 03:26 منفذ): غياب دليل
+      // الوقت رفض لا إعفاء، كنمط update_id المشوّه.
       const msgDate = Number(update.message?.date);
-      if (Number.isFinite(msgDate) && msgDate > 0) {
-        const ageSec = Math.floor(Date.now() / 1000) - msgDate;
-        if (ageSec > 900 || ageSec < -300) {
-          await sendMessage(env, chatId, 'أمر إضافة المستخدمين ده قديم التوقيت فما اتنفذش عشان ما يدهسش قرار صلاحية أحدث — ابعته تاني دلوقتي لو لسه قصدك.', undefined, fetchFn, threadId);
-          return { handled: true, reason: 'stale-command' };
-        }
+      if (!Number.isFinite(msgDate) || msgDate <= 0) {
+        await sendMessage(env, chatId, 'توقيت أمر إضافة المستخدمين مش واضح فما اتنفذش عشان ما يدهسش قرار صلاحية أحدث — ابعته تاني دلوقتي لو لسه قصدك.', undefined, fetchFn, threadId);
+        return { handled: true, reason: 'bad-command-date' };
+      }
+      const ageSec = Math.floor(Date.now() / 1000) - msgDate;
+      if (ageSec > 900 || ageSec < -300) {
+        await sendMessage(env, chatId, 'أمر إضافة المستخدمين ده قديم التوقيت فما اتنفذش عشان ما يدهسش قرار صلاحية أحدث — ابعته تاني دلوقتي لو لسه قصدك.', undefined, fetchFn, threadId);
+        return { handled: true, reason: 'stale-command' };
       }
       const added = await parseAddUser(env, text);
       if (added === 'too-long') {

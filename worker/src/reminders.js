@@ -286,7 +286,9 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   // الفاسد يُمسح عند اكتشافه أفضل-جهد قبل الحجز.
   if (retryRow && Number.isFinite(retryUntil) && retryUntil > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
     try {
-      await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until'").run();
+      // مسح غير مشروط قد يمسح مهلة 429 صالحة حُفظت بين القراءة
+      // والمسح (مراجعة 03:26): المسح مقيد بالقيمة المسمومة المقروءة.
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until' AND value = ?").bind(retryRow.value).run();
     } catch { console.error('tg_retry_until poisoned cleanup failed'); }
   }
 
@@ -370,6 +372,14 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   // النص من القراءة الطازجة لا لقطة ما قبل الحجز: تسجيل جزئي أثناء
   // التشغيلة كان يخلي التذكير يطالب بشخص اتسجل فعلًا (تدريب ومراجعة
   // 06:56 منفذان).
+  // صفر مستلمين (مالك فاسد الإعداد ولا مشرف مؤهل) اتصنف no-delivery
+  // بفشل فارغ فدارت إعادة المحاولة على سبب لا يعالجه الانتظار
+  // (تدريب 03:26 منفذ): سبب مسمّى يسمّي كسر الإعداد، والحجز يُفك
+  // فإصلاح الإعداد داخل النافذة يلحق الخانة.
+  if (!recipients.length) {
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'no-recipients', recipients, failures: [], releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
+  }
   let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]));
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
