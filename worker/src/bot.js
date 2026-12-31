@@ -925,6 +925,10 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
         if (Number.isFinite(t)) err.retryAfter = Math.max(0, Math.ceil((t - Date.now()) / 1000));
       }
     }
+    // 429 بلا retry_after صالح (غائب/كسري/سالب وبلا هيدر) ضيّع حالة
+    // الحظر بين التشغيلات فضربت التشغيلة التالية فورًا (تدريب 22:56
+    // منفذ): 429 نفسه حالة تُحفظ، وغياب مدتها افتراضي معلن لا إسقاط.
+    if (err.errorCode === 429 && err.retryAfter === undefined) err.retryAfter = 60;
     // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
     // رد بوت لم يوقف التذكير و429 التذكير لم يوقف الردود، وقيمة شاذة
     // (315360000) قفلت التذكيرات لسنين. الحفظ مركزي هنا بسقف معلن،
@@ -953,6 +957,12 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
   return data.result;
 }
 
+// معرّف البوت من بادئة التوكن لفحص مرسل نتيجة Telegram (تدريب 22:56)
+function botIdFromToken(env) {
+  const m = /^(\d+):/.exec(String(env?.BOT_TOKEN ?? ''));
+  return m ? Number(m[1]) : null;
+}
+
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
   const checkResult = (result, expectedThread = threadId) => {
     // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
@@ -971,7 +981,13 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       // نص/أزرار مختلفة عن المرسل اتحسبت توصيلًا (مراجعة 14:56)
       || (typeof result.text === 'string' && result.text !== text)
       || (expectedCbs.length > 0 && result.reply_markup !== undefined
-        && !expectedCbs.every((c) => gotCbs.includes(c)));
+        && !expectedCbs.every((c) => gotCbs.includes(c)))
+      // نتيجة معادة من بوت آخر وبتاريخ 2020 قُبلت توصيلًا الآن (تدريب
+      // 22:56 منفذ): هوية النتيجة مَن+متى+أين+ماذا، والحاضر منها يُفحص.
+      || (result.from !== undefined && botIdFromToken(env) !== null
+        && (Number(result.from?.id) !== botIdFromToken(env) || result.from?.is_bot !== true))
+      || (result.date !== undefined
+        && (!Number.isSafeInteger(result.date) || Math.abs(result.date - Math.floor(Date.now() / 1000)) > 300));
     if (bad) {
       const err = new Error('Telegram sendMessage result contract mismatch');
       err.ambiguous = true;
@@ -1827,7 +1843,9 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
         // هوية صحيحة بنص/أزرار قديمة اتحسبت تعديلًا ناجحًا (مراجعة 15:26)
         || (typeof edited.text === 'string' && edited.text !== text)
         || (expectedCbs.length > 0 && edited.reply_markup !== undefined
-          && !expectedCbs.every((c) => gotCbs.includes(c)))) {
+          && !expectedCbs.every((c) => gotCbs.includes(c)))
+        || (edited.from !== undefined && botIdFromToken(env) !== null
+          && (Number(edited.from?.id) !== botIdFromToken(env) || edited.from?.is_bot !== true))) {
         throw new Error('Telegram editMessageText result contract mismatch');
       }
       return;
@@ -2687,7 +2705,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // تنظّف صيغ مفتاحها في نفس العملية.
           const visClean = visWrite && visWrite.success !== false
             ? await env.DB.prepare(
-              `DELETE FROM settings WHERE key != ? AND lower(trim(key, ${SQL_WS})) = lower(?)`,
+              // مفتاح بمحرف خفي (showTable\u200b) يُشخَّص ولا يُنظَّف فالتحذير
+              // يبقى للأبد رغم إصلاح المالك من البوت (مراجعة 22:56): نفس
+              // تجريد الجلب هنا.
+              `DELETE FROM settings WHERE key != ? AND lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) = lower(?)`,
             ).bind(key, key).run().catch(() => null)
             : null;
           const screen = await visibilityScreen(env);

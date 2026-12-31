@@ -4992,9 +4992,11 @@ test('حارس الخطة: تسميات حاضر/غائب مقترنة بصاح�
       parameters: { retry_after: 1.5 } }), { status: 429, headers: { 'content-type': 'application/json' } }))
     .then(() => null, (e) => e);
   assert.equal(err?.errorCode, 429);
-  assert.equal(err?.retryAfter, undefined, 'retry_after كسري اتقبل');
-  assert.equal(db.prepare("SELECT COUNT(*) c FROM settings WHERE key='tg_retry_until'").get().c, 0,
-    'مهلة كسرية اتحفظت');
+  // الكسري لا يُقبل قيمةً، لكن 429 نفسه حالة تُحفظ بافتراضي معلن 60
+  // بدل ضياع الحظر بين التشغيلات (تدريب 22:56): لا 1.5 ولا لا شيء.
+  assert.equal(err?.retryAfter, 60, 'retry_after كسري اتقبل أو 429 بلا افتراضي');
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM settings WHERE key='tg_retry_until'").get().c, 1,
+    'حالة حظر 429 ما اتحفظتش بالافتراضي');
   db.close();
 });
 
@@ -6664,4 +6666,54 @@ test('حارس الخطة 22:26: توكن جار ببت واحد وحافة جس
     VIEW_TOKEN: 'view-x', ADMIN_TOKEN: 'admin-x', WEBHOOK_SECRET: 'hook-x' };
   assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 503,
     'readiness خضراء فوق PK زائد الأعمدة');
+});
+
+test('حارس الخطة 22:56: 429 بلا مدة يُحفظ افتراضيًا ونتيجة بوت آخر مرفوضة وتنظيف vis للمخفي', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { tg, sendMessage, handleUpdate } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  // تدريب 22:56: 429 بلا retry_after وبلا هيدر ضيّع الحظر بين التشغيلات
+  const err = await tg({ BOT_TOKEN: '424242424:x', DB }, 'sendMessage', { chat_id: 999, text: 'x' },
+    async () => new Response(JSON.stringify({ ok: false, error_code: 429, description: 'flood' }),
+      { status: 429, headers: { 'content-type': 'application/json' } })).then(() => null, (e) => e);
+  assert.equal(err?.errorCode, 429);
+  assert.equal(err?.retryAfter, 60, '429 بلا مدة بلا افتراضي معلن');
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM settings WHERE key='tg_retry_until'").get().c, 1,
+    'حالة حظر 429 ما اتحفظتش');
+  // تدريب 22:56: نتيجة معادة من بوت آخر وبتاريخ 2020 قُبلت توصيلًا الآن
+  const replay = await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'hello', undefined,
+    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 5, date: 1577836800,
+      from: { id: 777, is_bot: true }, chat: { id: 999, type: 'private' }, text: 'hello' } }),
+      { headers: { 'content-type': 'application/json' } })).then(() => null, (e) => e);
+  assert.equal(replay?.ambiguous, true, 'نتيجة بوت آخر/قديمة اتحسبت توصيلًا');
+  const fresh = await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'hello', undefined,
+    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 6,
+      date: Math.floor(Date.now() / 1000), from: { id: 424242424, is_bot: true },
+      chat: { id: 999, type: 'private' }, text: 'hello' } }),
+      { headers: { 'content-type': 'application/json' } }));
+  assert.equal(fresh.message_id, 6, 'نتيجة سليمة من نفس البوت اترفضت');
+  // مهلة الحظر المحفوظة فوق تقفل كتابات البوت فعلًا، فتُمسح لعزل vis
+  db.prepare("DELETE FROM settings WHERE key='tg_retry_until'").run();
+  // مراجعة 22:56: مفتاح إعداد بمحرف خفي يُشخَّص ولا ينظّفه زر vis
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('showTable','1'),('visgen','0')").run();
+  db.prepare("INSERT INTO settings (key, value) VALUES ('showTable\u200b','0')").run();
+  await handleUpdate(
+    { callback_query: { id: 'cb-vis2', from: { id: 999 }, data: 'vis:showTable:0:0',
+      message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+    async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1,
+      chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+      { headers: { 'content-type': 'application/json' } }));
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM settings WHERE key LIKE 'showTable%'").get().c, 1,
+    'صيغة مفتاح بمحرف خفي بقيت بعد تنظيف vis');
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key='showTable'").get().value, '0',
+    'تبديل vis ما كتبش القيمة');
+  db.close();
 });

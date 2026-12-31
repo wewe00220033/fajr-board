@@ -1,4 +1,4 @@
-/* fajr-ui v112
+/* fajr-ui v113
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -397,7 +397,7 @@ function normalizeBoard(data, demo = false) {
     // مقارنة نوع ميتة: p.id نصي بعد canonId والمقارنة ضد رقم فالمرئي
     // لم يُستبعد أبدًا، ومعزول نصي سقط كليًا (مراجعة 13:56): canon للكل.
     isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)).map(Number))] : [],
-    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? data.isolatedParticipantIds.length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد متناقض أصغر من قائمته أعلن اكتمالًا فوق معزول (تدريب 21:56)
+    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)))].length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد من طول القائمة الخام اخترع معزولًا شبحًا من مرئي/مكررات (تدريب 22:56)؛ المنظفة بس
   };
 }
 
@@ -877,7 +877,7 @@ function renderHeader() {
   } else {
     banner.className = 'mode-banner api';
     banner.appendChild(el('strong', '', 'متصل بالخادم'));
-    banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.'
+    banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها دوريًا (كل دقيقة، أو خمس دقائق مع توفير البيانات)، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.'
       + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.map((k) => k + (k.startsWith('show') ? ': مخفية' : k === 'title' ? ': العنوان الافتراضي' : ': بداية افتراضية')).join('، ') + ') لحد ما تتصلح في قاعدة البيانات.' : '')
       + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')
       + (state.settingsNearMatchKeys?.length ? ' ⚠ مفاتيح إعدادات شبه مطابقة بمحارف غير مرئية (' + state.settingsNearMatchKeys.join('، ') + ') متجاهلة.' : '')

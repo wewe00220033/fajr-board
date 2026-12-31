@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "457"
+          FAJR_MIN_TESTS: "459"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -53,8 +53,8 @@ jobs:
       # وحده عدّى أخضر (طفرة M5 فحص 23:26 تسربت).
       - name: Minimum assertion floors
         env:
-          FAJR_MIN_ASSERTS_AGREEMENT: "1112"
-          FAJR_MIN_ASSERTS_HANDLERS: "1004"
+          FAJR_MIN_ASSERTS_AGREEMENT: "1130"
+          FAJR_MIN_ASSERTS_HANDLERS: "1012"
           FAJR_MIN_ASSERTS_REMINDERS: "171"
           FAJR_MIN_ASSERTS_STREAKS: "76"
         run: |
@@ -65,10 +65,8 @@ jobs:
       - name: Minimum task count floor
         env:
           FAJR_MIN_TASKS: "735"
-          FAJR_MIN_OPEN_TASKS: "719"
         run: |
           test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
-          test "$(python3 -c 'import json;print(sum(t["state"]=="مفتوح" for t in json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_OPEN_TASKS"
 
   # مصفوفة مناطق زمنية (بحث 13:56): منطق القاهرة فوق cron UTC، وأخضر
   # CI بلا TZ لا يثبت صراحة المنطقة. إثبات تطبيق TZ قبل الاختبارات

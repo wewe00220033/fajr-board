@@ -39,7 +39,7 @@
 
 `BOARD_URL` و`ALLOWED_ORIGIN` و`BOT_USERNAME` ليست أسرارًا: مصدرها الواحد
 بلوك `[vars]` في `worker/wrangler.toml`، عدّلها هناك وأعد النشر — لا تضبطها
-بـ`wrangler secret put` فيصير للاسم مصدران لا يُعرف أيّهما يكسب.
+بـ`npx wrangler secret put` فيصير للاسم مصدران لا يُعرف أيّهما يكسب.
 
 توليد توكن عشوائي طويل (مثال): `openssl rand -hex 32`
 
@@ -80,14 +80,13 @@
 3. من مجلد `worker/` أنشئ قاعدة البيانات:
 
    ```bash
-   cd worker
-   wrangler d1 create fajr-board
+   npx wrangler d1 create fajr-board
    ```
 
 4. حط معرّف القاعدة اللي هيظهر لك في إعدادات الـ Worker
    (`wrangler.toml` داخل `worker/`) في مكان ربط D1 المخصص له.
 5. طبّق مخطط القاعدة من `worker/schema.sql` (الأمر جاهز في `worker/package.json`: `npm run db:schema:remote`)
-   بأمر `wrangler d1 execute` على القاعدة اللي أنشأتها، حسب اسم الملف
+   بأمر `npx wrangler d1 execute` على القاعدة اللي أنشأتها، حسب اسم الملف
    الموجود فعليًا في المجلد.
 
 ### 3) ضبط أسرار الـ Worker ونشره وربط الـ webhook
@@ -96,11 +95,11 @@
    فمش هتظهر في أي ملف):
 
    ```bash
-   wrangler secret put BOT_TOKEN
-   wrangler secret put ADMIN_TOKEN
-   wrangler secret put VIEW_TOKEN
-   wrangler secret put OWNER_TELEGRAM_ID
-   wrangler secret put WEBHOOK_SECRET
+   npx wrangler secret put BOT_TOKEN
+   npx wrangler secret put ADMIN_TOKEN
+   npx wrangler secret put VIEW_TOKEN
+   npx wrangler secret put OWNER_TELEGRAM_ID
+   npx wrangler secret put WEBHOOK_SECRET
    ```
 
    ملحوظة: `BOARD_URL` و`ALLOWED_ORIGIN` و`BOT_USERNAME` في بلوك `[vars]`
@@ -109,7 +108,7 @@
 
 2. انشر الـ Worker (من مجلد `worker/`؛ الأمر ده بيشغّل اختبارات
    الـworker والاتفاق الأول، والنشر بيقف لو أي اختبار وقع — ما تستخدمش
-   `wrangler deploy` مباشرة عشان ما تتخطاش البوابة):
+   `npx wrangler deploy` مباشرة عشان ما تتخطاش البوابة):
 
    ```bash
    npm run deploy
@@ -182,13 +181,13 @@
 - رابط اللوحة خاص بالمجموعة؛ لا تنشره علنًا، لأن المشاهدة من غير حساب
   للزائر تعتمد على سرية الرابط وتوكن المشاهدة.
 - لو أي توكن اتسرب: غيّره فورًا وأكمل خطوات سطحه كلها، لا خطوة واحدة:
-  - `BOT_TOKEN`: `/revoke` في BotFather ثم `wrangler secret put BOT_TOKEN`
+  - `BOT_TOKEN`: `/revoke` في BotFather ثم `npx wrangler secret put BOT_TOKEN`
     وإعادة نشر وربط الـ webhook بالتوكن الجديد.
-  - `WEBHOOK_SECRET`: `wrangler secret put WEBHOOK_SECRET` ثم إعادة ربط
+  - `WEBHOOK_SECRET`: `npx wrangler secret put WEBHOOK_SECRET` ثم إعادة ربط
     الـ webhook بنفس القيمة الجديدة.
-  - `ADMIN_TOKEN`: `wrangler secret put ADMIN_TOKEN` ثم رابط مشرف جديد
+  - `ADMIN_TOKEN`: `npx wrangler secret put ADMIN_TOKEN` ثم رابط مشرف جديد
     لكل مشرف (القديم يموت فورًا).
-  - `VIEW_TOKEN`: `wrangler secret put VIEW_TOKEN` **و** تحديث سرّ
+  - `VIEW_TOKEN`: `npx wrangler secret put VIEW_TOKEN` **و** تحديث سرّ
     GitHub Actions الذي يولّد `config.js` وقت النشر ثم إعادة نشر Pages —
     تدوير سرّ الـworker وحده يترك الموقع المنشور بالتوكن القديم المرفوض
     والمشاهدين في التجريبي.
