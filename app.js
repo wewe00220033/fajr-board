@@ -1,4 +1,4 @@
-/* fajr-ui v109
+/* fajr-ui v110
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -125,7 +125,7 @@ const state = {
   isolatedCount: 0,
   settingsConflictKeys: [], // تعارض صفوف إعدادات يصل المشرف لا حقل ميت (مراجعة 16:56)
   settingsTypeInvalidKeys: [], // قيم إعدادات غير نصية تصل المشرف بعلم صريح (مراجعة 17:56)
-  settingsNearMatchKeys: [], orphanParticipantCount: 0, orphanRecordCount: 0, invalidRecordCount: 0, // تشخيصات مشرف كانت تسقط في التطبيع (مراجعة 19:56)
+  settingsNearMatchKeys: [], settingsBoolInvalidKeys: [], orphanParticipantCount: 0, orphanRecordCount: 0, invalidRecordCount: 0, // تشخيصات مشرف كانت تسقط في التطبيع (مراجعة 19:56)
   recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
@@ -255,12 +255,17 @@ function normalizeBoard(data, demo = false) {
   // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
   // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
   // التسميات النهائية لحد التفرّد.
+  const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
+  const foldForged = (s) => String(s).normalize('NFKC')
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{M}]/gu, '')
+    .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); })
+    .trim();
   for (let round = 0; round < 4; round += 1) {
     const nameCounts = new Map();
     for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
     let changed = false;
     for (const p of participants) {
-      const forged = p.name.replace(/[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g, (c) => { const n = c.codePointAt(0); return String(n >= 0xFF10 ? n - 0xFF10 : n >= 0x06F0 ? n - 0x06F0 : n - 0x0660); }).match(/\(#(\d+)\)$/); // أرقام عربية/كاملة العرض في مميّز مزوّر (تدريب 15:56)
+      const forged = foldForged(p.name).match(/\(#\s*(\d+)\s*\)$/); // محرف خفي/رقم نظام آخر/مسافة في مميّز مزوّر (تدريب 21:26)
       if ((nameCounts.get(nameKey(p.name)) > 1 || (forged && forged[1] !== String(p.id)))
         && !p.name.endsWith(`(#${p.id})`)) { p.name = `${p.name} (#${p.id})`; changed = true; }
     }
@@ -378,6 +383,8 @@ function normalizeBoard(data, demo = false) {
     startDateOutOfRange: isValidKey(data.startDateOutOfRange) ? data.startDateOutOfRange : null,
     settingsNearMatchKeys: Array.isArray(data.settingsNearMatchKeys)
       ? [...new Set(data.settingsNearMatchKeys.filter((k) => ['title', 'showStreaks', 'showTable', 'showRecordCard', 'start_date'].includes(k)))] : [],
+    settingsBoolInvalidKeys: Array.isArray(data.settingsBoolInvalidKeys)
+      ? [...new Set(data.settingsBoolInvalidKeys.filter((k) => ['showStreaks', 'showTable', 'showRecordCard'].includes(k)))] : [],
     orphanParticipantCount: Number.isSafeInteger(data.orphanParticipantCount) && data.orphanParticipantCount >= 0 ? data.orphanParticipantCount : 0,
     orphanRecordCount: Number.isSafeInteger(data.orphanRecordCount) && data.orphanRecordCount >= 0 ? data.orphanRecordCount : 0,
     invalidRecordCount: Number.isSafeInteger(data.invalidRecordCount) && data.invalidRecordCount >= 0 ? data.invalidRecordCount : 0,
@@ -445,6 +452,7 @@ function applyBoard(board, keepSelected) {
   state.settingsConflictKeys = board.settingsConflictKeys || [];
   state.settingsTypeInvalidKeys = board.settingsTypeInvalidKeys || [];
   state.settingsNearMatchKeys = board.settingsNearMatchKeys || [];
+  state.settingsBoolInvalidKeys = board.settingsBoolInvalidKeys || [];
   state.orphanParticipantCount = board.orphanParticipantCount || 0;
   state.orphanRecordCount = board.orphanRecordCount || 0;
   state.invalidRecordCount = board.invalidRecordCount || 0;
@@ -851,7 +859,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -873,6 +881,7 @@ function renderHeader() {
       + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.map((k) => k + (k.startsWith('show') ? ': مخفية' : k === 'title' ? ': العنوان الافتراضي' : ': بداية افتراضية')).join('، ') + ') لحد ما تتصلح في قاعدة البيانات.' : '')
       + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')
       + (state.settingsNearMatchKeys?.length ? ' ⚠ مفاتيح إعدادات شبه مطابقة بمحارف غير مرئية (' + state.settingsNearMatchKeys.join('، ') + ') متجاهلة.' : '')
+      + (state.settingsBoolInvalidKeys?.length ? ' ⚠ قيم إظهار غير معروفة (' + state.settingsBoolInvalidKeys.join('، ') + ') فالعنصر مخفي لحد ما تتصلح القيمة.' : '')
       + (state.orphanRecordCount ? ' ⚠ ' + state.orphanRecordCount + ' سجل يتيم بلا مشارك (' + state.orphanParticipantCount + ' معرّف شبح) مش محسوب.' : '')
       + (state.invalidRecordCount ? ' ⚠ ' + state.invalidRecordCount + ' سجل بتاريخ غير صالح مش محسوب.' : '')
       + (state.unknownStatusCount ? ' ⚠ ' + state.unknownStatusCount + ' سجل بحالة غير معروفة مش محسوب.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)

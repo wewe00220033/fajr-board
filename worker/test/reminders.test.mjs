@@ -1379,3 +1379,34 @@ test('حارس الخطة 20:26: فوات الصباح يُبلَّغ مرة و�
   assert.ok(second.reason !== 'missed-morning' && !second.missedMorning,
     `فوات الصباح تكرر أحمر بلا إقرار: ${JSON.stringify(second)}`);
 });
+
+test('حارس الخطة 21:26: معرّف تذكير نصي النوع معزول وخانة/تاريخ بمحرف خفي لا يكرران', async () => {
+  const recipDb = { prepare: () => ({ all: async () => ({ results: [
+    { telegram_id: '0123456789', role: 'admin', can_edit: 1, can_view: 1 },
+    { telegram_id: '1.23456789e8', role: 'admin', can_edit: 1, can_view: 1 },
+    { telegram_id: 777, role: 'admin', can_edit: 1, can_view: 1 },
+  ] }) }) };
+  const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: recipDb });
+  assert.deepEqual(recipients.sort((a, b) => a - b), [777, 999], 'معرّف نصي النوع وصلته أسماء الناقصين');
+  // خانة morning بمحرف صفري وتاريخ بمسافة أخيرة: لا تذكير صباحي ثانٍ.
+  const date = '2026-12-29';
+  const { morning } = reminderTimesForDate(date);
+  const DB = { prepare: (sql) => ({
+    bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }] };
+      if (sql.includes('FROM records')) return { results: [] };
+      if (sql.includes('FROM reminder_log')) return { results: this.args?.[0] === date
+        ? [{ date: `${date} `, slot: 'morning​' }] : [{ date: '2026-12-28', slot: 'evening' }] };
+      return { results: [] };
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }) };
+  let sends = 0;
+  const fetchFn = async () => { sends += 1; return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }),
+    { headers: { 'content-type': 'application/json' } }); };
+  const at = new Date(Date.UTC(2026, 11, 29, morning.hour - 2, 0)); // القاهرة UTC+2
+  const result = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, at, fetchFn);
+  assert.equal(sends, 0, 'خانة بمحرف خفي كررت التذكير الصباحي');
+  assert.equal(result.reason, 'not-due', `نتيجة غير متوقعة: ${JSON.stringify(result)}`);
+});

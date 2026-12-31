@@ -4837,7 +4837,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
 });
 
 test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
-  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status']],['telegram_users',['telegram_id','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot']],['processed_updates',['update_id','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
@@ -6153,7 +6153,7 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
 test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق وإعدادات مطبّعة', async () => {
   const dead = await worker.fetch(new Request('https://x.test/'), {});
   assert.equal(dead.status, 503, 'صحة خضراء كاذبة بلا env/DB');
-  const db = { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status']],['telegram_users',['telegram_id','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot']],['processed_updates',['update_id','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
+  const db = { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
   const alive = await worker.fetch(new Request('https://x.test/'),
     { DB: db, OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: '424242424:b1856', WEBHOOK_SECRET: 'w-1856' });
   assert.equal(alive.status, 200, 'readiness سليمة مرفوضة');
@@ -6192,7 +6192,7 @@ test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق �
 test('حارس الخطة 19:26: readiness عميقة وصيغ عامة مكافئة وويبهوك بفاصلة وتشخيص خام', async () => {
   const tables = ['participants', 'records', 'telegram_users', 'settings', 'reminder_log', 'processed_updates'];
   const dbOf = (names) => ({ prepare: (sql) => ({ bind() { return this; },
-    all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status']],['telegram_users',['telegram_id','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot']],['processed_updates',['update_id','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : names.map((name) => ({ name })) }),
+    all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : names.map((name) => ({ name })) }),
     first: async () => null, run: async () => ({ success: true, meta: { changes: 1 } }) }) });
   const good = { DB: dbOf(tables), OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1926', ADMIN_TOKEN: 'a-1926', BOT_TOKEN: '424242424:b1926', WEBHOOK_SECRET: 'w-1926' };
   assert.equal((await worker.fetch(new Request('https://x.test/'), good)).status, 200, 'readiness سليمة مرفوضة');
@@ -6483,4 +6483,52 @@ test('حارس الخطة 20:56: موضوع رد مزاح وخانة Morning وr
   assert.equal((await worker.fetch(new Request('https://x.test/api/record', { method: 'OPTIONS', headers: optHeaders }), optEnv)).status, 204,
     'preflight التسجيل الحقيقي اتكسر');
   db.close();
+});
+
+test('حارس الخطة 21:26: مميّز مزوّر خفي وإظهار عربي وسر عام مكافئ وهوية تعديل وحالة معروفة', async () => {
+  // تدريب 21:26: مزوّر وحيد بمحرف خفي أخير أو رقم نظام آخر أو مسافة
+  // داخل القوس أفلت فبدا مميَّزًا بمعرّف غيره في البوت.
+  for (const forgedName of ['أحمد (#1)‏', 'أحمد (#1)​', 'أحمد (#𝟏)', 'أحمد (# 1)', 'أحمد (#१)']) {
+    const labels = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: forgedName }]);
+    assert.ok(labels.get('2').endsWith('(#2)'), `مميّز مزوّر أفلت: ${JSON.stringify(forgedName)} -> ${labels.get('2')}`);
+  }
+  // تدريب 21:26: «١» قصد إظهار أخفت العنصر و«ture» بلا علم تشخيص.
+  const settingsDb = { prepare: () => ({ all: async () => ({ results: [
+    { key: 'showStreaks', value: '١' }, { key: 'showTable', value: 'ture' }, { key: 'showRecordCard', value: 'yes' },
+  ] }) }) };
+  const settings = await getSettings({ DB: settingsDb });
+  assert.equal(settings.showStreaks, true, 'قيمة إظهار برقم عربي أخفت العنصر');
+  assert.equal(settings.showTable, false, 'قيمة إظهار مجهولة فتحت العنصر');
+  assert.deepEqual([...settings.settingsBoolInvalidKeys].sort(), ['showRecordCard', 'showTable'],
+    'قيمة إظهار مجهولة بلا علم تشخيص');
+  // تدريب+مراجعة 21:26: سر يساوي رابط اللوحة بصيغة مكافئة أو مضيف
+  // الـworker أو database_id لا يفتح اللوحة كمشرف.
+  const boardEnv = { VIEW_TOKEN: 'view-2126-long', BOT_TOKEN: '424242424:x', WEBHOOK_SECRET: 'hook-2126-long',
+    BOARD_URL: 'https://board.example/fajr-board/', DATABASE_ID: 'db-id-public-2126',
+    DB: { prepare: () => ({ all: async () => ({ results: [] }) }) } };
+  for (const adminTok of ['https://board.example:443/fajr-board/', 'https://board.example./fajr-board/',
+    'https://board.example/%66ajr-board/', 'x.test', 'https://x.test', 'db-id-public-2126']) {
+    const res = await worker.fetch(new Request('https://x.test/api/board',
+      { headers: { authorization: `Bearer ${adminTok}` } }), { ...boardEnv, ADMIN_TOKEN: adminTok });
+    assert.equal(res.status, 401, `سر عام مكافئ فتح اللوحة: ${adminTok}`);
+  }
+  // طفرة M6: edited_message بمحادثة لا تخص المحرِّر لا يرد لأي طرف.
+  let sends = 0;
+  const fetchFn = async () => { sends += 1; return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }),
+    { headers: { 'content-type': 'application/json' } }); };
+  const edited = await handleUpdate({ update_id: 212601, edited_message: {
+    message_id: 5, chat: { id: 111, type: 'private' }, from: { id: 999 }, text: '/adduser 555 أحمد admin',
+  } }, { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fakeDb().DB ?? fakeDb() }, fetchFn);
+  assert.equal(sends, 0, 'رد تعديل وصل محادثة لا تخص المحرِّر');
+  assert.equal(edited.reason, 'edited-message');
+  // مراجعة 21:26: missing/future معروفتان فلا عدّاد مجهول، وxyz وحدها تعدّ.
+  const boardDb = { prepare: (sql) => ({ all: async () => ({ results: sql.includes('FROM participants')
+    ? [{ id: 1, name: 'سليم', base_streak: 0, sort: 1, active: 1 }]
+    : sql.includes('FROM records')
+      ? [{ date: '2026-12-29', participant_id: 1, raw_participant_id: 1, status: 'missing' },
+         { date: '2026-12-30', participant_id: 1, raw_participant_id: 1, status: 'future' },
+         { date: '2026-12-31', participant_id: 1, raw_participant_id: 1, status: 'xyz' }]
+      : [] }) }) };
+  const board = await getBoardData({ DB: boardDb });
+  assert.equal(board.unknownStatusCount, 1, 'حالة معروفة عُدّت مجهولة أو مجهولة لم تُعدّ');
 });

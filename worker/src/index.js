@@ -22,7 +22,7 @@ import {
   getBoardData,
   allowedOrigin,
   handleUpdate,
-  publicSecretForms,
+  isPublicSecret,
   INITIATIVE_START,
   isValidDateString,
   recordStatus,
@@ -43,8 +43,7 @@ const envSecret = (v) => (typeof v === 'string' ? v.trim()
 // عدّت مصادقة (مراجعتا 18:56 و19:26): مصدر صيغ واحد مشترك مع البوت.
 // مقارنة الصيغ العامة بلا حساسية حالة: سر بحروف كبيرة لمضيف عام عدّى
 // لأن القائمة خزّنت الصغيرة بس (مراجعة 19:26).
-const secretIsPublic = (env, secret) => !!secret
-  && publicSecretForms(env).some((f) => safeEqual(secret.toLowerCase(), f.toLowerCase()));
+const secretIsPublic = (env, secret) => isPublicSecret(env, secret);
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   let diff = a.length ^ b.length;
@@ -216,7 +215,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount, unknownStatusCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, settingsBoolInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount, unknownStatusCount } = await getBoardData(env);
   const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -229,7 +228,7 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0, unknownStatusCount: unknownStatusCount ?? 0 } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], settingsBoolInvalidKeys: settingsBoolInvalidKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0, unknownStatusCount: unknownStatusCount ?? 0 } : {}),
     // توكن مشرف غلط صامت طول ما رابط المشاهدة سليم (مراجعة 20:56):
     // علم صريح لحامل الهيدر وحده، بلا مسح تلقائي عند العميل.
     ...(bearerToken(request) ? { adminTokenValid: isAdmin } : {}),
@@ -461,6 +460,9 @@ async function handleWebhook(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // مضيف الـworker نفسه قيمة عامة منشورة في config.js: سر يساويه يعدّي
+    // كل حراس القيمة العامة (مراجعة 21:26) فأصل الطلب يدخل الفحص.
+    env = { ...env, API_BASE: env.API_BASE || url.origin };
 
     if (request.method === 'OPTIONS') {
       // preflight ناجح لأي مسار عقد CORS أوسع من الحقيقي (مراجعة 20:56)
@@ -515,7 +517,7 @@ export default {
                 "SELECT 'participants' AS t, name FROM pragma_table_info('participants') UNION ALL SELECT 'records', name FROM pragma_table_info('records') UNION ALL SELECT 'telegram_users', name FROM pragma_table_info('telegram_users') UNION ALL SELECT 'settings', name FROM pragma_table_info('settings') UNION ALL SELECT 'reminder_log', name FROM pragma_table_info('reminder_log') UNION ALL SELECT 'processed_updates', name FROM pragma_table_info('processed_updates')",
               ).all();
               const have = new Set((cols?.results ?? []).map((x) => `${x.t}.${x.name}`));
-              const need = ['participants.id','participants.name','participants.base_streak','participants.sort','participants.active','records.date','records.participant_id','records.status','telegram_users.telegram_id','telegram_users.role','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','settings.key','settings.value','reminder_log.date','reminder_log.slot','processed_updates.update_id','processed_updates.done'];
+              const need = ['participants.id','participants.name','participants.base_streak','participants.sort','participants.active','records.date','records.participant_id','records.status','records.updated_by','records.updated_at','telegram_users.telegram_id','telegram_users.display_name','telegram_users.role','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','settings.key','settings.value','reminder_log.date','reminder_log.slot','reminder_log.sent_at','processed_updates.update_id','processed_updates.seen_at','processed_updates.done']; // أعمدة مستخدمة غائبة من القائمة فصحة خضراء فوق بوت مكسور (مراجعة 21:26)
               ready = cols?.success !== false && need.every((c) => have.has(c));
             }
             if (ready) {

@@ -141,7 +141,10 @@ export async function reminderRecipients(env) {
   ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {
-    const id = Number(row.telegram_id);
+    // معرّف نصي النوع ('0123…' أو صيغة علمية) حوّله Number لشخص قد يكون
+    // آخر بينما البوت يرفضه (مراجعة 21:26): النوع الرقمي شرط هوية.
+    if (typeof row.telegram_id !== 'number') { console.error('reminder recipient non-numeric id type dropped'); continue; }
+    const id = row.telegram_id;
     // مالك قاعدة قديم بعد نقل env لا يبقى مستلمًا بصلاحية مالك
     // (تدريب 19:56): يدخل فقط لو admin فعليًا بـcan_edit.
     const staleOwner = String(row.role ?? '').trim().toLowerCase() === 'owner' && id !== ownerId; // env فاسدة/غائبة لا تُحيي مالك قاعدة في التذكير (تدريب 21:56)
@@ -243,12 +246,15 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
   const sentRows = assertD1Read(await env.DB.prepare(
-    'SELECT slot FROM reminder_log WHERE date = ?',
-  ).bind(date).all(), 'reminder-log');
+    `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ?`,
+  ).bind(date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
-  // (تدريب 20:56 منفذ): تطبيع عند حد القراءة ككل تعدادات القاعدة.
-  const normSlot = (v) => String(v ?? '').trim().toLowerCase();
-  const sentSlots = sentRows.map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
+  // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
+  // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
+  const normSlot = (v) => String(v ?? '').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase();
+  const normLogDate = (v) => String(v ?? '').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
+  const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
+    .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
   // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
   // والخانات المرسلة فعلًا تُقرأ قبل التصنيف: تعطيل الكل بعد إرسال
@@ -272,9 +278,9 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // كاذب وcron أحمر عن يوم غير قابل للتسجيل (مراجعة 11:26)
     if (yesterday >= INITIATIVE_START && !(startDate && yesterday < startDate) && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
-        'SELECT slot FROM reminder_log WHERE date = ?',
-      ).bind(yesterday).all(), 'reminder-log-yesterday');
-      missedEveningFlag = !yRows.some((r) => String(r.slot ?? '').trim().toLowerCase() === 'evening');
+        `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ?`,
+      ).bind(yesterday, yesterday).all(), 'reminder-log-yesterday');
+      missedEveningFlag = !yRows.some((r) => (r.date === undefined || normLogDate(r.date) === yesterday) && normSlot(r.slot) === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد
         // (مراجعة 22:56 منفذة): إقرار مرة واحدة لكل أمس يُقرأ هنا

@@ -38,7 +38,7 @@ export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8
 export function publicSecretForms(env) {
   const forms = new Set();
   const add = (v) => { if (v) { forms.add(v); forms.add(v.toLowerCase()); } };
-  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
+  for (const k of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID', 'API_BASE', 'DATABASE_ID']) { // مضيف الـworker وdatabase_id منشوران فسر يساويهما عام (مراجعة 21:26)
     const v = String(env?.[k] ?? '').trim();
     if (!v) continue;
     add(v); add(v.replace(/\/+$/, '')); add(v + '/');
@@ -57,6 +57,31 @@ export function publicSecretForms(env) {
     }
   }
   return [...forms];
+}
+
+// تعداد الصيغ النصية يفلت منه كل مكافئ URL جديد (:443 الافتراضي، نقطة
+// المضيف الأخيرة، percent في المسار — تدريب 21:26 منفذ): المقارنة على
+// صيغة قانونية واحدة للطرفين، لا قائمة صيغ تتسع كل فحص.
+const canonPublic = (v) => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return '';
+  const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(s) ? s
+    : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/.test(s) ? `https://${s}` : null;
+  if (!urlLike) return s.replace(/\/+$/, '');
+  try {
+    const u = new URL(urlLike);
+    const host = u.hostname.replace(/\.$/, '');
+    const port = u.port && !((u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80')) ? `:${u.port}` : '';
+    let path = u.pathname.split('/').map((seg) => { try { return decodeURIComponent(seg); } catch { return seg; } }).join('/');
+    path = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    return host + port + path;
+  } catch { return s.replace(/\/+$/, ''); }
+};
+export function isPublicSecret(env, secret) {
+  const s = String(secret ?? '').trim();
+  if (!s) return false;
+  const canon = canonPublic(s);
+  return publicSecretForms(env).some((f) => f.toLowerCase() === s.toLowerCase() || canonPublic(f) === canon);
 }
 
 // ── التاريخ بتوقيت القاهرة ────────────────────────────────────────────────
@@ -295,8 +320,22 @@ export async function getSettings(env) {
   }
   // تعارض صفوف مكررة لمفتاح إظهار سقط للافتراضي «إظهار» فانكشفت
   // السلاسل رغم صف يقول إخفاء (مراجعة 16:26): فشل مغلق كالقيمة المجهولة.
-  const bool = (key) => conflictKeys.has(key) ? false
-    : raw[key] === undefined ? SETTING_DEFAULTS[key] : ['1', 'true'].includes(String(raw[key]).trim().toLowerCase()); // بياض لصق/حروف كبيرة أخفت عناصر اللوحة صامتًا (تدريب 05:56)
+  // قيمة إظهار «١» من جدول عربي أخفت العنصر صامتًا و«ture» بلا أي علم
+  // (تدريب 21:26 منفذ): طي أرقام عربية/مشرقية كـbase_streak، والمجهول
+  // غير الفارغ علم تشخيص يصل المالك مع بقاء الفشل مغلقًا.
+  const boolInvalidKeys = new Set();
+  const bool = (key) => {
+    if (conflictKeys.has(key)) return false;
+    if (raw[key] === undefined) return SETTING_DEFAULTS[key];
+    const v = String(raw[key]).trim().toLowerCase()
+      .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+      .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    if (['1', 'true'].includes(v)) return true;
+    if (['0', 'false', ''].includes(v)) return false;
+    boolInvalidKeys.add(key);
+    console.error('settings bool value unknown, hidden:', key);
+    return false;
+  };
   return {
     // عنوان بسطر جديد زوّر سطر اكتمال في /board (مراجعة 16:26 منفذة):
     // تعقيم عند حد القراءة فيُحمى كل مستهلك، ومسافات فقط = الافتراضي.
@@ -304,6 +343,7 @@ export async function getSettings(env) {
     showStreaks: bool('showStreaks'),
     showTable: bool('showTable'),
     showRecordCard: bool('showRecordCard'),
+    settingsBoolInvalidKeys: [...boolInvalidKeys],
     // تاريخ بداية التسجيل على اللوحة: إعداد يضبطه المالك، فارغ = كل السجلات.
     // قيمة غير تاريخ (سر ملصوق) كانت تخرج خامًا في رد اللوحة لكل
     // مشاهد (مراجعة 07:26 منفذة): تاريخ صالح فقط وإلا فارغ معلن.
@@ -526,7 +566,7 @@ export async function getBoardData(env) {
         continue;
       }
       (records[row.date] ??= {})[row.participant_id] = norm;
-    } else if (row.status !== null && row.status !== undefined && String(row.status).trim() !== '') {
+    } else if (norm === null && row.status !== null && row.status !== undefined && String(row.status).trim() !== '') { // missing/future معروفتان دلاليًا فلا عدّاد مجهول يوجه لعلاج وهمي (مراجعة 21:26)
       // حالة مجهولة سقطت في الخادم قبل لوج الواجهة فاختفت بلا أثر
       // (مراجعة 12:56): إعلان بالتاريخ والمعرّف فقط، بلا قيمة خام.
       unknownStatusCount += 1; // لوج بس خفى قيمة فاسدة عن المالك (مراجعة 20:56)
@@ -534,7 +574,7 @@ export async function getBoardData(env) {
     }
   }
 
-  const { startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, ...publicSettings } = settings;
+  const { startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, settingsBoolInvalidKeys, ...publicSettings } = settings;
   // مرئي صالح لا يُعدّ معزولًا ولو له صف شاذ مطوي/مرافق (مراجعة 17:56)
   const isolatedIdSet = new Set([...conflictParticipantIds].map(String).concat([...invalidIds]));
   for (const p of validParticipants) isolatedIdSet.delete(String(p.id));
@@ -588,6 +628,7 @@ export async function getBoardData(env) {
     settingsConflictKeys: settingsConflictKeys ?? [],
     settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [],
     settingsNearMatchKeys: settingsNearMatchKeys ?? [],
+    settingsBoolInvalidKeys: settingsBoolInvalidKeys ?? [],
   };
 }
 
@@ -1032,7 +1073,7 @@ export async function getBotUser(env, telegramId) {
   // أعلام صلاحية بقيم غير قانونية ('false' نصية/2) كانت truthy فتعطيل
   // يدوي في D1 يبان ناجحًا والمستخدم يسجّل (مراجعة 18:26 منفذة):
   // العلم 1 الرقمي فقط، وغيره مقفول — فشل مغلق كـSQL التذكير.
-  if (!row || row.active !== 1) return null;
+  if (!row || row.active !== 1 || typeof row.telegram_id !== 'number') return null; // معرّف نصي النوع هوية معزولة لا تُكرَه (مراجعة 21:26)
   // دور Admin بمسافة/حروف كبيرة أسقط الصلاحية وعرض undefined (مراجعة
   // 17:14 منفذة): تطبيع الدور عند حد القراءة لكل مستهلك.
   const dbRole = String(row.role ?? '').trim().toLowerCase();
@@ -1128,6 +1169,13 @@ const labelKeyOf = (label) => normalizeNameKey(label);
 // يفحص المدخلات بس، فاسم حرفي «أحمد (#1)» لشخص ثالث صارع المميَّز
 // الأول، واسم ينتهي بـ(#رقم غيره) زوّر مميّزًا. الفحص على المخرجات
 // النهائية ويتكرر لحد التفرّد، وعدّاد Map لا كائن عادي (16:56).
+// كشف المميّز المزوّر على صيغة مطبّعة كالمقارنة: تجريد غير المرئي وطي
+// كل أرقام Nd (لا العربية/كاملة العرض فقط) فلا يفلت مزوّر وحيد بصريًا.
+const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
+const foldForgedLabel = (s) => String(s).normalize('NFKC')
+  .replace(/[\p{Default_Ignorable_Code_Point}\p{M}]/gu, '')
+  .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); })
+  .trim();
 export const displayLabels = (items) => {
   const labels = items.map((it) => ({ id: it.id, label: safeName(it.name) }));
   for (let round = 0; round < 4; round += 1) {
@@ -1137,7 +1185,7 @@ export const displayLabels = (items) => {
     for (const l of labels) {
       // مميّز مزوّر بأرقام عربية/مشرقية/كاملة العرض فلت من \d ASCII
       // فبدا مميَّزًا بمعرّف غيره (تدريب 15:56): طيّ الأرقام قبل الفحص.
-      const forged = l.label.replace(/[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g, (c) => { const n = c.codePointAt(0); return String(n >= 0xFF10 ? n - 0xFF10 : n >= 0x06F0 ? n - 0x06F0 : n - 0x0660); }).match(/\(#(\d+)\)$/);
+      const forged = foldForgedLabel(l.label).match(/\(#\s*(\d+)\s*\)$/); // محرف خفي أخير/رقم نظام آخر/مسافة داخل القوس أفلتت (تدريب 21:26)
       if (counts.get(labelKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
         if (!l.label.endsWith(`(#${l.id})`)) { l.label = `${l.label} (#${l.id})`; changed = true; }
       }
@@ -1218,7 +1266,7 @@ const adminDistributable = (env) => {
   if (['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN'].some((k) => String(env[k] ?? '').trim() === adminTok)) return false;
   // صيغة مكافئة لقيمة عامة وُزّعت كمشرف (مراجعتا 18:56 و19:26):
   // نفس مصدر صيغ مصادقة الويب فلا ينحرف سطح عن سطح.
-  return !publicSecretForms(env).some((f) => f.toLowerCase() === adminTok.toLowerCase());
+  return !isPublicSecret(env, adminTok);
 };
 
 function mainMenu(env, user) {
@@ -1304,10 +1352,9 @@ function ownerHealthWarning(env, user) {
   // فيسجّل كمشرف/يزوّر ويبهوك بلا تحذير (تدريب 16:26).
   for (const k of secretNames) {
     const v = String(env[k] ?? '').trim();
-    if (!v) continue;
-    for (const pub of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
-      if (v === String(env[pub] ?? '').trim()) parts.push(`${k} يساوي ${pub} وهي قيمة عامة معروفة — بدّله بسر عشوائي فورًا`);
-    }
+    // المقارنة الحرفية بقيم env عمت عن الصيغ المكافئة فاختفى الزر بلا
+    // تحذير (مراجعة 21:26): نفس فحص الحظر القانوني، واسم السر فقط.
+    if (v && isPublicSecret(env, v)) parts.push(`${k} يساوي قيمة عامة معروفة أو صيغة مكافئة لها — بدّله بسر عشوائي فورًا`);
   }
   return parts.length ? `\n\n⚠️ تنبيه للمالك: ${parts.join('؛ ')}.` : '';
 }
@@ -1319,7 +1366,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, unknownStatusCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, unknownStatusCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [], settingsBoolInvalidKeys = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1365,6 +1412,7 @@ async function boardText(env, user) {
   }
   const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : dayComplete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.'];
   if (isolatedCount) tail.push(`⚠️ ${isolatedCount} مشارك معزول لتعارض هوية في القاعدة — اليوم مش مكتمل لحد ما يتصلح.`);
+  if (isOwner(user) && settingsBoolInvalidKeys.length) tail.push(`⚠️ قيم إظهار غير معروفة (${settingsBoolInvalidKeys.join('، ')}) فالعنصر مخفي لحد ما تتصلح القيمة في القاعدة.`);
   if (isOwner(user) && settingsConflictKeys.length) tail.push(`⚠️ إعدادات متعارضة الصفوف (${settingsConflictKeys.join('، ')}) فشغالة بالافتراضي/مقفولة لحد ما تتصلح الصفوف المكررة.`); // تعارض title/start_date بلا سطح بوت (مراجعة 19:56)
   if (isOwner(user) && settingsNearMatchKeys.length) tail.push(`⚠️ مفاتيح إعدادات شبه مطابقة بمحارف غير مرئية (${settingsNearMatchKeys.join('، ')}) متجاهلة — راجعها في القاعدة.`);
   // تشخيص {id,reason} للمالك/المشرف بس لا المشاهد (مراجعة 17:56)
@@ -1572,7 +1620,10 @@ async function usersScreen(env, page = 0, focusId = null) {
       // مسار إلغاء (تدريب 22:26 منفذ): التسمية تسمّي حالته الفعلية.
       `• ${userLabels.get(String(u.telegram_id))} — ${String(u.role ?? '').trim().toLowerCase() === 'owner' && Number(u.telegram_id) !== envOwnerId ? 'مالك قديم ⚠️ (يُعامل admin)' : roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${u.telegram_id}`,
     );
-    rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
+    // معرّف نصي النوع: التذكير كان يوصله والبوت يرفضه والإدارة لا تجده
+    // (مراجعة 21:26): معزول معلن بلا زر إدارة ميت.
+    if (typeof u.telegram_id === 'number') rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
+    else lines.push('  ⚠️ الصف اللي فوق معرّفه غير رقمي النوع فمعزول: لا تذكير ولا دخول ولا إدارة — صلّح نوعه في القاعدة.');
   }
   lines.push(
     '',
@@ -1599,7 +1650,7 @@ async function userDetailScreen(env, telegramId) {
   )
     .bind(telegramId)
     .first();
-  if (!rawU) return { text: 'المستخدم ده مش موجود.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
+  if (!rawU || typeof rawU.telegram_id !== 'number') return { text: 'المستخدم ده مش موجود أو معرّفه غير رقمي النوع فمعزول — صلّح نوعه في القاعدة.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
   const u = { ...rawU, role: String(rawU.role ?? '').trim().toLowerCase(),
     can_view: rawU.can_view === 1 ? 1 : 0, can_edit: rawU.can_edit === 1 ? 1 : 0,
     active: rawU.active === 1 ? 1 : 0 }; // أعلام غير قانونية مقفولة (مراجعة 18:26)
@@ -1696,6 +1747,7 @@ async function visibilityScreen(env, initGen = true) {
   // settingsConflictKeys كان حقلًا ميتًا بلا مستهلك فالمالك يدور في حلقة
   // إخفاء بلا تفسير (مراجعة 16:56): يُسمّى هنا في شاشة الإظهار نفسها.
   const showConflictKeys = (settings.settingsConflictKeys ?? []).filter((k) => k.startsWith('show'));
+  const boolInvalidNote = (settings.settingsBoolInvalidKeys ?? []).length ? `\n⚠️ قيم إظهار غير معروفة (${settings.settingsBoolInvalidKeys.join('، ')}) فمخفية لحد ما تتصلح القيمة.` : '';
   const conflictNote = showConflictKeys.length
     ? `\n⚠️ إعدادات إظهار متعارضة الصفوف (${showConflictKeys.join('، ')}) فمخفية فشلًا مغلقًا لحد ما تتصلح الصفوف المكررة في قاعدة البيانات.`
     : '';
@@ -1703,7 +1755,7 @@ async function visibilityScreen(env, initGen = true) {
     ? `\n⚠️ إعدادات بقيم غير نصية (${settings.settingsTypeInvalidKeys.join('، ')}) فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوع القيمة في قاعدة البيانات.`
     : '';
   return {
-    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.' + conflictNote + typeNote,
+    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.' + conflictNote + boolInvalidNote + typeNote,
     replyMarkup: inline(rows),
   };
 }
