@@ -5790,3 +5790,48 @@ test('حارس الخطة 16:26: active شاذ/متعارض يُعزل وسجل 
   const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
   assert.match(toml, /\[vars\][\s\S]*BOT_USERNAME\s*=/, 'BOT_USERNAME غائب من [vars]');
 });
+
+test('حارس الخطة 16:56: أزواج أسرار BOT/WEBHOOK فشل مغلق وحجب مطوي ومعزول active لا يُكتب', async () => {
+  const board = await worker.fetch(new Request('https://x.test/api/board?view=bot-secret-value'),
+    { VIEW_TOKEN: 'bot-secret-value', BOT_TOKEN: 'bot-secret-value', ADMIN_TOKEN: 'admin-secret' });
+  assert.equal(board.status, 401, 'VIEW=BOT_TOKEN قُبل في اللوحة');
+  for (const shared of ['bot-secret-value', 'hook-secret-value']) {
+    const rec = await worker.fetch(new Request('https://x.test/api/record', { method: 'POST',
+      headers: { authorization: `Bearer ${shared}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ date: '2026-12-31', participantId: 1, status: 'present' }) }),
+    { ADMIN_TOKEN: shared, BOT_TOKEN: 'bot-secret-value', WEBHOOK_SECRET: 'hook-secret-value' });
+    assert.equal(rec.status, 401, 'ADMIN يساوي سرًا أعلى قُبل');
+  }
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'bot-secret-value' },
+    body: JSON.stringify({ update_id: 165601 }) }),
+  { WEBHOOK_SECRET: 'bot-secret-value', BOT_TOKEN: 'bot-secret-value' });
+  assert.equal(hook.status, 403, 'WEBHOOK=BOT_TOKEN قُبل');
+  const tok = 'Ab3xY9zQ7wR2tK5mN8pL4sD6fG1hJ0k';
+  const swapped = [...tok].map((c) => c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, swapped), '«محجوب»', 'سر بتبديل حالة الأحرف فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: '1234567890abcdef1234567890abcdef' },
+    '١٢٣٤٥٦٧٨٩٠abcdef1234567890abcdef'), '«محجوب»', 'سر بأرقام عربية فلت');
+  // معزول active=1/0: كتابة فردية مرفوضة و«الكل حاضر» يسمّيه ولا يكتبه.
+  const rows = [
+    { id: 1, name: 'سليم', base_streak: 0, sort: 1, active: 1 },
+    { id: 1, name: 'سليم', base_streak: 0, sort: 1, active: 0 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2, active: 1 },
+  ];
+  const writes = [];
+  const DB = { prepare(sql) { return { bind(...a) { this.a = a; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('WHERE id = ?')) return { results: rows.filter((r) => r.id === this.a[0]) };
+      if (sql.includes('FROM participants')) return { results: rows };
+      return { results: [] };
+    },
+    async first() { return null; },
+    async run() { writes.push(sql); return { success: true, meta: { changes: 1 } }; } }; } };
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-31', participantId: 1, status: 'present' }), false,
+    'كتابة لمعزول active نجحت');
+  const all = await recordAllPresent({ DB }, '2026-12-31', 'admin');
+  assert.deepEqual(all.isolated, [1], 'الكل حاضر لم يسمِّ المعزول');
+  assert.equal(all.recorded, 1, 'الكل حاضر عدّ المعزول نجاحًا');
+  assert.equal(writes.length, 1, 'كتابة وصلت لغير النشط الوحيد');
+});

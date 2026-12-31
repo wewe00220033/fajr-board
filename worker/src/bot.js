@@ -142,6 +142,12 @@ export const scrubSecrets = (env, text) => {
   // سر كامل غير مرئي في اسم (تدريب 13:56): فكّها صيغة مقارنة مستقلة.
   const tagDecoded = out.replace(/[\u{E0001}-\u{E007E}]/gu, (c) => String.fromCharCode(c.codePointAt(0) - 0xE0000));
   const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded), tagDecoded, squash(tagDecoded)];
+  // تبديل حالة الأحرف وأرقام عربية مشرقية تحويل قابل للعكس فلت من الحجب
+  // (تدريب 16:56): مقارنة بالمكافئ القانوني المطوي قبل عائلة الترميزات.
+  const foldSecret = (s) => String(s).normalize('NFKC').toLowerCase()
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.codePointAt(0) - 0x660))
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - 0x6F0));
+  const foldedForms = forms.map(foldSecret);
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint')
@@ -183,6 +189,11 @@ export const scrubSecrets = (env, text) => {
     // نصفا سر في حقلين اتبثا قابلين للتركيب (مراجعة 14:56): أي حقل
     // مقطع متصل طويل من سر يُحجب وحده.
     const seg = out.trim();
+    if (v.length >= 4 && (foldedForms.some((f) => f.includes(foldSecret(v)))
+      || (seg.length >= 12 && foldSecret(v).includes(foldSecret(seg))))) {
+      console.error('display field contained env secret, redacted:', k);
+      return '«محجوب»';
+    }
     if ((seg.length >= 12 && v.includes(seg)) || (v && out.trim() === v)
       || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || (reversed && (f.includes(reversed) || f.includes(squash(reversed))))
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
@@ -456,11 +467,14 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   if (!Number.isSafeInteger(participantId) || participantId <= 0) return false; // معرّف مقرَّب فوق 2^53 (تدريب 12:26)
   if (status !== null && status !== 'present' && status !== 'absent') return false;
   const participantRows = assertD1Read(await env.DB.prepare(
-    'SELECT id, name, base_streak, sort FROM participants WHERE id = ? AND active = 1',
+    'SELECT id, name, base_streak, sort, active FROM participants WHERE id = ?',
   )
     .bind(participantId)
     .all(), 'participant');
-  if (!participantRows.length) return false;
+  // صفّا active=1/0 معزولان في العرض لكن ترشيح active=1 أخفى التعارض عن
+  // الكتابة فاتكتب لمعزول غير مرئي (تدريب 16:56): العزل يسري كتابةً أيضًا.
+  if (!participantRows.some((r) => r.active === 1 || r.active === undefined)) return false;
+  if (participantRows.some((r) => r.active !== 1 && r.active !== undefined)) return false;
   // معرّف متعارض الهوية معزول من كل شاشة كان قابلًا للكتابة من API
   // وزر set (مراجعة 07:56): المتطابق يُطوى والمتعارض يُرفض كالعرض.
   if (participantRows.some((r) => String(r.name) !== String(participantRows[0].name)
@@ -568,12 +582,14 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
 /** يسجّل الكل حاضر في يوم. يرجع عدد المشاركين اللي اتسجلوا. */
 export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const results = assertD1Read(await env.DB.prepare(
-    'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id', // حقول الهوية كاملة وإلا تعارض base_streak وحده غير مرئي (مراجعة 14:26)
+    'SELECT id, name, base_streak, sort, active FROM participants ORDER BY sort IS NULL, sort, id', // كل الصفوف: تعارض active معزول يُسمّى لا يُكتب (تدريب 16:56)
   ).all(), 'participants');
-  const validResults = dedupeParticipants(results);
+  const activeConflictIds = new Set(results.filter((p) => p.active !== 1 && p.active !== undefined).map((p) => p.id));
+  const validResults = dedupeParticipants(results.filter((p) => (p.active === 1 || p.active === undefined) && !activeConflictIds.has(p.id)));
   // معزول متعارض الهوية كان يختفي من النتيجة فيُعلن «الكل حاضر» ويومه
   // ناقص (مراجعة 08:56): يُعدّ ويُسمّى في الرد لا نجاح كامل.
-  const isolated = [...new Set(results.map((p) => p.id))].filter((id) => !validResults.some((p) => p.id === id));
+  const isolated = [...new Set(results.filter((p) => p.active === 1 || p.active === undefined || activeConflictIds.has(p.id)).map((p) => p.id))]
+    .filter((id) => !validResults.some((p) => p.id === id)); // معطّل وحده (active=0 بلا نشط) ليس معزولًا
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
@@ -605,10 +621,11 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   // مشارك أُضيف أثناء الحلقة لم يُسجَّل ومع ذلك أُعلن «الكل حاضر»
   // (مراجعة 19:56 منفذة): إعادة قراءة بعد الحلقة تسمّي المتأخرين.
   const after = assertD1Read(await env.DB.prepare(
-    'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
+    'SELECT id, name, base_streak, sort, active FROM participants ORDER BY sort IS NULL, sort, id',
   ).all(), 'participants-after');
   const seen = new Set(validResults.map((x) => x.id));
-  const lateAll = dedupeParticipants(after).filter((x) => !seen.has(x.id));
+  const afterConflictIds = new Set(after.filter((p) => p.active !== 1 && p.active !== undefined).map((p) => p.id));
+  const lateAll = dedupeParticipants(after.filter((p) => (p.active === 1 || p.active === undefined) && !afterConflictIds.has(p.id))).filter((x) => !seen.has(x.id));
   // متأخر سجّله سطح آخر حاضرًا أُعلن «لسه ناقص» بلا قراءة حالته
   // (مراجعة 06:26 منفذة): المتأخر الناقص بس يُسمّى ناقصًا.
   const late = [];
@@ -619,8 +636,8 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   }
   // معزول ظهر أثناء الحلقة اختفى من isolated وlate معًا فأُعلن نجاح
   // كلي ثم حذّرت الشاشة التالية (مراجعة 13:26): إعادة حساب من after.
-  const isolatedAfter = [...new Set(after.map((p) => p.id))]
-    .filter((id) => !dedupeParticipants(after).some((p) => p.id === id));
+  const isolatedAfter = [...new Set(after.filter((p) => p.active === 1 || p.active === undefined || afterConflictIds.has(p.id)).map((p) => p.id))]
+    .filter((id) => !dedupeParticipants(after.filter((p) => (p.active === 1 || p.active === undefined) && !afterConflictIds.has(p.id))).some((p) => p.id === id));
   return { recorded, skipped, failed, total: validResults.length, late, isolated: [...new Set([...isolated, ...isolatedAfter])] };
 }
 
@@ -1437,8 +1454,13 @@ async function visibilityScreen(env) {
     btn(`${label}: ${settings[key] ? 'ظاهرة 👁️' : 'مخفية 🙈'}`, `vis:${key}:${settings[key] ? '0' : '1'}:${gen}`),
   ]);
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
+  // settingsConflictKeys كان حقلًا ميتًا بلا مستهلك فالمالك يدور في حلقة
+  // إخفاء بلا تفسير (مراجعة 16:56): يُسمّى هنا في شاشة الإظهار نفسها.
+  const conflictNote = settings.settingsConflictKeys?.length
+    ? `\n⚠️ إعدادات متعارضة الصفوف (${settings.settingsConflictKeys.join('، ')}) فمخفية فشلًا مغلقًا لحد ما تتصلح الصفوف المكررة في قاعدة البيانات.`
+    : '';
   return {
-    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.',
+    text: '👁️ إظهار/إخفاء عناصر اللوحة في الموقع:\nدوس على العنصر عشان تبدّل حالته.' + conflictNote,
     replyMarkup: inline(rows),
   };
 }

@@ -1,4 +1,4 @@
-/* fajr-ui v101
+/* fajr-ui v102
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -122,6 +122,7 @@ const state = {
   demoTombstones: new Set(), // خلايا مسحتها للتو: دمج التبويبين لا يحييها (مراجعة 07:56)
   isolatedParticipantIds: [],
   isolatedCount: 0,
+  settingsConflictKeys: [], // تعارض صفوف إعدادات يصل المشرف لا حقل ميت (مراجعة 16:56)
   recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
@@ -361,6 +362,8 @@ function normalizeBoard(data, demo = false) {
     serverDate: isValidKey(data.serverDate) ? data.serverDate : null,
     startDate: isValidKey(data.startDate) ? data.startDate : null,
     startDateInvalid: data.startDateInvalid === true,
+    settingsConflictKeys: Array.isArray(data.settingsConflictKeys)
+      ? [...new Set(data.settingsConflictKeys.filter((k) => ['title', 'showStreaks', 'showTable', 'showRecordCard', 'start_date'].includes(k)))] : [],
     startDateOutOfRange: isValidKey(data.startDateOutOfRange) ? data.startDateOutOfRange : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
@@ -420,6 +423,7 @@ function applyBoard(board, keepSelected) {
   state.demoSeedDay = board.seedDay || null;
   state.startDate = board.startDate || null;
   state.startDateInvalid = board.startDateInvalid === true;
+  state.settingsConflictKeys = board.settingsConflictKeys || [];
   state.startDateOutOfRange = board.startDateOutOfRange || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
@@ -779,7 +783,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -796,7 +800,8 @@ function renderHeader() {
   } else {
     banner.className = 'mode-banner api';
     banner.appendChild(el('strong', '', 'متصل بالخادم'));
-    banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.');
+    banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها كل دقيقة، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.'
+      + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.join('، ') + ') فمخفية لحد ما تتصلح في قاعدة البيانات.' : ''));
   }
   }
 
@@ -1235,6 +1240,7 @@ async function recordMany(entries, aggregateKind) {
       const unverified = 'اتسجل واتحفظ على الخادم ✓ (' + savedDates + ') — ما قدرناش نتحقق من نتيجة اليوم كله، حدّث الصفحة.';
       try {
         const fresh = await fetchBoardData();
+        state.modeReason = fresh.reason; // تحقق تجميعي أبقى بانرًا قديمًا (مراجعة 16:56)
         if (applyBoard(fresh.board, true)) {
           const remaining = aggregateKind === 'all-present'
             ? state.participants.filter((p) => statusOn(entries[0].date, p.id) !== 'present')
@@ -1704,12 +1710,12 @@ async function init() {
         // يستبدل قائمًا مختلفًا صامتًا — الخروج الصريح أولًا.
         const stored = apiAdminToken();
         if (stored && stored !== token) {
-          adminLinkError = '⚠ رابط المشرف ده فيه توكن مختلف عن المحفوظ في المتصفح فما استبدلناش المحفوظ — لو قصدك تدوير التوكن اخرج من وضع المشرف الأول وبعدين افتح الرابط تاني.';
+          adminLinkError = (adminLinkError ? adminLinkError + ' ' : '') + '⚠ رابط المشرف ده فيه توكن مختلف عن المحفوظ في المتصفح فما استبدلناش المحفوظ — لو قصدك تدوير التوكن اخرج من وضع المشرف الأول وبعدين افتح الرابط تاني.';
         } else {
           try { localStorage.setItem(ADMIN_KEY, token); }
-          catch (e) { adminLinkError = 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
+          catch (e) { adminLinkError = (adminLinkError ? adminLinkError + ' ' : '') + 'ما قدرناش نحفظ توكن المشرف في المتصفح (التخزين ممتلئ أو محظور) فما اتفعّلش — حرّر مساحة أو اسمح بالتخزين واطلب رابطًا جديدًا.'; }
         }
-      } else adminLinkError = 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
+      } else adminLinkError = (adminLinkError ? adminLinkError + ' ' : '') + 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
     } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])admin(?:=|&|;|$)/i.test(location.hash)) {
       // توكن مشرف في ?admin= (تحويل مشاركة/نسخ خاطئ) كان يبقى في العنوان
       // والسجل بلا استهلاك ولا تحذير، وقد سافر لخادم الاستضافة بخلاف

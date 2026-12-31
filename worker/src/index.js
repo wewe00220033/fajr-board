@@ -144,8 +144,14 @@ async function handleBoard(request, env, url) {
     return json(request, env, { error: 'هيدر Authorization مكرر أو مشوّه — ابعت واحدًا بس.' }, 400);
   }
   const viewToken = url.searchParams.get('view');
+  // VIEW المنشور مساوٍ BOT_TOKEN ينشر توكن البوت، وADMIN مساوٍ BOT/WEBHOOK
+  // يسلّمه لكل مشرف: فشل مغلق بشكل الرفض العادي (مراجعة 16:56).
+  const viewBad = envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.VIEW_TOKEN), envSecret(env.BOT_TOKEN));
+  const adminBad = envSecret(env.ADMIN_TOKEN) && (safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.BOT_TOKEN))
+    || safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.WEBHOOK_SECRET)));
   const authorized =
-    safeEqual(viewToken, envSecret(env.VIEW_TOKEN)) || safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
+    (!viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)))
+    || (!adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN)));
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
@@ -186,7 +192,9 @@ async function handleRecord(request, env, url) {
     console.error('token config error: ADMIN_TOKEN equals a public value; record blocked');
     return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401);
   }
-  if (envSecret(env.ADMIN_TOKEN) && envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))) {
+  if (envSecret(env.ADMIN_TOKEN) && ((envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN)))
+    || safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.BOT_TOKEN))
+    || safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.WEBHOOK_SECRET)))) { // ADMIN=BOT/WEBHOOK يسلّم السر الأعلى لكل مشرف (مراجعة 16:56)
     // الرد الخارجي لازم يطابق رفض أي توكن غلط حرفيًا: رسالة 503 صريحة
     // قبل المصادقة كانت عرّافًا يؤكد لأي غريب أن التوكن المنشور هو
     // توكن التسجيل (تدريب 22:56). التشخيص في السجل الداخلي فقط.
@@ -316,7 +324,7 @@ async function handleWebhook(request, env) {
   // في روابط المشرفين) يحوّل حامله لمزوّر ويبهوك: فشل مغلق (مراجعة 15:56).
   const webhookSecret = envSecret(env.WEBHOOK_SECRET);
   const secretShared = webhookSecret && (safeEqual(webhookSecret, envSecret(env.VIEW_TOKEN))
-    || safeEqual(webhookSecret, envSecret(env.ADMIN_TOKEN)) || secretIsPublic(env, webhookSecret));
+    || safeEqual(webhookSecret, envSecret(env.ADMIN_TOKEN)) || safeEqual(webhookSecret, envSecret(env.BOT_TOKEN)) || secretIsPublic(env, webhookSecret));
   if (!webhookSecret || secretShared || !safeEqual(secret, webhookSecret)) {
     return new Response('forbidden', { status: 403 });
   }

@@ -175,7 +175,7 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch, sched
       ).bind(`missed_evening_reported:${yesterday}`, result.date).run();
       const old = new Date(`${result.date}T00:00:00Z`); old.setUTCDate(old.getUTCDate() - 8);
       await env.DB.prepare(
-        "DELETE FROM settings WHERE key LIKE 'missed_evening_reported:%' AND key < ?",
+        "DELETE FROM settings WHERE substr(key, 1, 24) = 'missed_evening_reported:' AND key < ?" // _ في LIKE wildcard (مراجعة 16:56),
       ).bind(`missed_evening_reported:${old.toISOString().slice(0, 10)}`).run();
     } catch (err) { console.error('missed-evening ack failed:', err); }
   }

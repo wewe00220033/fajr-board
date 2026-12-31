@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v101';
+const CACHE = 'fajr-board-v102';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=101',
-  'app.js?v=101',
+  'styles.css?v=102',
+  'app.js?v=102',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -154,7 +154,7 @@ const previousCacheMatch = async (req, opts = {}) => {
   try {
     const keys = (await withTimeout(caches.keys(), 3000, []))
       .filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE)
-      .sort((a, b) => Number(b.slice(11)) - Number(a.slice(11)));
+      .sort((a, b) => Number(b.match(/v(\d+)$/)[1]) - Number(a.match(/v(\d+)$/)[1])); // القص عند 11 رجّع v89 فالمقارن NaN والفرز لا-عملية (تدريب 16:56)
     for (const k of keys) {
       const hit = await withTimeout(caches.open(k).then((c) => c.match(req, { ...opts, ignoreVary: true })).catch(() => undefined), 1500, undefined);
       if (hit) return hit;
@@ -200,7 +200,7 @@ self.addEventListener('activate', (event) => {
         // للقديم إلا وكاش النسخة الحالية فيه كل الأصول الحرجة فعلًا.
         const cache = await withTimeout(caches.open(CACHE), 5000, null).catch(() => null);
         const complete = cache && typeof cache.match === 'function'
-          && (await Promise.all(ASSETS.map((a) => withTimeout(cache.match(a), 1500, undefined).catch(() => undefined)))).every(Boolean);
+          && (await Promise.all(ASSETS.map((a) => withTimeout(cache.match(a, { ignoreVary: true }), 1500, undefined).catch(() => undefined)))).every(Boolean); // ignoreVary وإلا بقيت الكاشات القديمة للأبد (مراجعة 16:56)
         if (!complete) { console.error('activate: current cache incomplete, keeping previous caches'); return; }
         await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false)));
       })
