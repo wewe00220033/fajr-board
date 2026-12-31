@@ -50,7 +50,10 @@ function corsHeaders(request, env) {
   if (!origin || !allowed) return {};
   // ALLOWED_ORIGIN أصل واحد مضبوط من المالك (مثل https://example.pages.dev).
   // لا نعكس أي Origin جاي من المتصفح، ولا نستخدم * مع بيانات محمية بتوكن.
-  if (origin !== allowed) return {};
+  // الوارد كان يُقارن خامًا بالمطبَّع فمكافئ دلالي (نقطة أخيرة/:443)
+  // ياخد preflight 403 صامتًا (تدريب 04:26 منفذ): نفس التطبيع للطرفين،
+  // والمكرر/غير القابل للتحليل لا CORS كما كان.
+  if (allowedOrigin({ ALLOWED_ORIGIN: origin }) !== allowed) return {};
   return {
     'Access-Control-Allow-Origin': allowed,
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
@@ -116,11 +119,23 @@ function bearerToken(request) {
   return match ? match[1].trim() : null;
 }
 
+// هيدرا Authorization مكرران يندمجان بفاصلة في Fetch فيرجعان 401
+// عامًا حتى لو القيمتان صحيحتين، بلا إشارة للتكرار (تدريب 04:26
+// منفذ) — عكس view/charset/مفاتيح JSON المكررة المسمّاة. الرفض
+// يسمّي التكرار ولا يكشف صحة أي قيمة فليس عرّافًا.
+function hasDuplicateAuth(request) {
+  const header = request.headers.get('Authorization') ?? '';
+  return /,\s*Bearer\s/i.test(header) || /\s/.test(bearerToken(request) ?? '');
+}
+
 async function handleBoard(request, env, url) {
   // بارامتر أمني مكرر غموض عقد: الأول-يكسب كان قرار مكتبة تحليل لا قرارنا،
   // ونفس الرابط ينجح أو يفشل بترتيب البارامترات (تدريب 14:26).
   if (url.searchParams.getAll('view').length > 1) {
     return json(request, env, { error: 'بارامتر المشاهدة مكرر.' }, 400);
+  }
+  if (hasDuplicateAuth(request)) {
+    return json(request, env, { error: 'هيدر Authorization مكرر أو مشوّه — ابعت واحدًا بس.' }, 400);
   }
   const viewToken = url.searchParams.get('view');
   const authorized =
@@ -149,6 +164,9 @@ async function handleRecord(request, env, url) {
     // توكن التسجيل (تدريب 22:56). التشخيص في السجل الداخلي فقط.
     console.error('token config error: VIEW_TOKEN equals ADMIN_TOKEN; record blocked');
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);
+  }
+  if (hasDuplicateAuth(request)) {
+    return json(request, env, { error: 'هيدر Authorization مكرر أو مشوّه — ابعت واحدًا بس.' }, 400);
   }
   if (!safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN))) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.' }, 401);

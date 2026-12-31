@@ -159,8 +159,12 @@ export async function getBoardData(env) {
       // القراءة، وغير الصالح صفر معلن في اللوج لا تمرير خام.
       baseStreak: (() => {
         const raw = typeof p.base_streak === 'string'
-          ? p.base_streak.trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) : p.base_streak;
-        const n = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+          ? p.base_streak.trim()
+            .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+            .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) : p.base_streak;
+        // كسر نصي «17.5» كان يصفّر بينما الرقمي 17.5 يقصّ لـ17، وفارسي
+        // «۱۷» يصفّر معلنًا (مراجعة 04:26): نفس القاعدة لكل صيغة.
+        const n = typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
         if (Number.isSafeInteger(n) && n >= 0) return n;
         if (typeof n === 'number' && Number.isFinite(n) && n > 0) { console.error('board base_streak fractional truncated:', p.id); return Math.trunc(n); }
         if (p.base_streak !== 0 && p.base_streak != null) console.error('board base_streak invalid, zeroed:', p.id);
@@ -190,9 +194,12 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // و«أقدم ناقص» ثم تظهر لو تحركت البداية (مراجعة 04:00 منفذة):
   // الرفض في طبقة الكتابة المشتركة، والمسح التصحيحي يفضل مسموحًا.
   if (status !== null) {
-    const sd = await getSettings(env).then((x) => x.startDate).catch(() => '');
-    const today = cairoNowParts().date;
-    if (isValidDateString(sd) && sd >= INITIATIVE_START && sd <= today && date < sd) return false;
+    // فشل قراءة الإعدادات كان يبتلع بـcatch فيعدّي كتابة قبل البداية —
+    // بالضبط الكتابة المخفية اللي البوابة ضدها (مراجعة 04:26 منفذة):
+    // الخطأ يطلع فشلًا مغلقًا والمتصلون يعالجونه. وبداية مستقبلية
+    // تعني «لسه ما بدأش» فكتابة قبلها مخفية عند تفعيلها: تُرفض كمان.
+    const sd = (await getSettings(env)).startDate;
+    if (isValidDateString(sd) && sd >= INITIATIVE_START && date < sd) return false;
   }
   // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
@@ -1285,8 +1292,12 @@ async function claimUpdate(env, updateId) {
   // ختم الإتمام +2 يوم مع تنظيف -2 يوم جعل الاحتفاظ الفعلي ~4 أيام
   // لا 48 ساعة (مراجعة 17:56 بالحساب): المتمم (done=1، seen_at =
   // لحظة انتهاء الاحتفاظ) يُحذف عند بلوغها، والجارٍ البائت بعد يومين.
+  // حجز seen_at مستقبلي/فاسد كان عالقًا للأبد رغم إعلان إصلاحه في
+  // فحص 04:00 — الإصلاح ما وصلش الكود أصلًا (مراجعة 04:26 بتنفيذ
+  // SQLite فعلي): جارٍ مستقبلي/فاسد يُسترد، ومتمم فاسد أو مستقبلي
+  // أبعد من الاحتفاظ المقصود (+2 يوم) يُمسح، والمتمم الشرعي يبقى.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE (done = 1 AND seen_at < datetime('now')) OR (done = 0 AND seen_at < datetime('now', '-2 days'))",
+    "DELETE FROM processed_updates WHERE datetime(seen_at) IS NULL OR (done = 1 AND (seen_at < datetime('now') OR seen_at > datetime('now', '+3 days'))) OR (done = 0 AND (seen_at < datetime('now', '-2 days') OR seen_at > datetime('now', '+10 minutes')))",
   ).run().catch((err) => console.error('bot claim cleanup failed:', err)); // فشل تنظيف صامت يراكم صفوفًا تبتلع معرّفًا معاد تدويره (مراجعة 13:26)
   // حجز بلا إتمام: موت التنفيذ بعد الحجز وقبل الأثر كان يبتلع الأمر
   // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). الاسترداد
@@ -1294,7 +1305,7 @@ async function claimUpdate(env, updateId) {
   // كانت تتداخل مع الاسترداد فإعادة تسليم بينهما أعادت منح admin فوق
   // تخفيض أحدث (تدريب 02:56 منفذ)؛ بعد 21 الأمر منتهي العمر أصلًا.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE update_id = ? AND (done NOT IN (0, 1) OR (seen_at < datetime('now', '-21 minutes') AND seen_at > datetime('now', '-2 days')))",
+    "DELETE FROM processed_updates WHERE update_id = ? AND (done NOT IN (0, 1) OR datetime(seen_at) IS NULL OR (done = 0 AND seen_at > datetime('now', '+10 minutes')) OR (done = 1 AND seen_at > datetime('now', '+3 days')) OR (seen_at < datetime('now', '-21 minutes') AND seen_at > datetime('now', '-2 days')))",
   ).bind(updateId).run().catch(() => {});
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
@@ -1749,11 +1760,14 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         const notFound = failed.length - writeFailed - authRevoked;
         // أجزاء النتيجة كانت تسقط بالأولوية (فشل يخفي متخطّى ومتأخر)
         // فيظن المشرف الباقي تمامًا (مراجعة 04:00 منفذة): تركيب الكل.
+        // الأجزاء الخمسة معًا بعدّادات ثنائية كانت 201 حرفًا فذيلها
+        // يتقص صامتًا عند سقف إجابة callback 200 (مراجعة 04:26):
+        // صيغ مختصرة يبقى مجموعها الأسوأ تحت السقف بعلاماته.
         const allParts = [
-          ...(authRevoked ? ['صلاحيتك اتغيّرت أثناء التسجيل فالباقي ما اتسجلش'] : []),
+          ...(authRevoked ? ['صلاحيتك اتغيّرت فالباقي ما اتسجلش'] : []),
           ...(writeFailed ? [`فشلت كتابة ${writeFailed} — جرّب تاني`] : []),
-          ...(notFound ? [`${notFound} مش موجود/معطّل فما اتسجلش`] : []),
-          ...(skipped.length ? [`فضل غائب لم يُسمَّ في التأكيد (${skipped.length})`] : []),
+          ...(notFound ? [`${notFound} مش موجود/معطّل`] : []),
+          ...(skipped.length ? [`فضل غائب بلا تأكيد (${skipped.length})`] : []),
           ...(late.length ? [`اتضاف ${late.length} أثناء التسجيل ولسه ناقص`] : []),
         ];
         const allAnswered = await answerCallback(allParts.length

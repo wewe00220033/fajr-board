@@ -2291,7 +2291,7 @@ test('حارس الخطة: الرد يصدي موضوع المحادثة وتن�
   const reply = sent.find((s) => s.url.endsWith('/sendMessage'));
   assert.equal(reply?.body.message_thread_id, 42, 'الرد ما صدّاش موضوع المحادثة');
   const sqls = fake.writes.map((w) => w.sql);
-  const cleanup = sqls.findIndex((s) => s.includes("done = 1 AND seen_at < datetime('now')"));
+  const cleanup = sqls.findIndex((s) => s.includes("datetime(seen_at) IS NULL"));
   const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
   assert.ok(cleanup !== -1 && claim !== -1 && cleanup < claim,
     'تنظيف الحجز البائت لا يسبق الحجز أو الاحتفاظ مش 48 ساعة');
@@ -2348,6 +2348,7 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
 
   const failDb = { prepare: (sql) => ({
     bind() { return this; },
+    async all() { return { results: [] }; },
     async first() { return sql.includes('FROM participants') ? { id: 1 } : null; },
     async run() { return { success: false, meta: { changes: 0 } }; },
   }) };
@@ -3300,6 +3301,7 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
   assert.equal(store['2026-12-21'][1], undefined);
   // مراجعة 14:56: غياب نتيجة الكتابة أصلًا كان نجاحًا معلنًا
   const noResultDb = { prepare: () => ({ bind() { return this; },
+    async all() { return { results: [] }; },
     async first() { return { id: 1 }; }, async run() { return undefined; } }) };
   assert.equal(await recordStatus({ DB: noResultDb },
     { date: '2026-12-28', participantId: 11, status: 'present', updatedBy: 't' }), 'write-failed');
@@ -4385,6 +4387,7 @@ test('حارس الخطة: ustale SQL صالح وغياب meta فشل وصلاح
   // غياب meta في كتابة تسجيل = فشل صريح لا «اتسجل»
   const noMetaDb = { prepare: (sql) => ({
     bind() { return this; },
+    async all() { return { results: [] }; },
     async first() { return { id: 1 }; },
     async run() { return { success: true }; },
   }) };
@@ -4854,4 +4857,82 @@ test('حارس الخطة 04:00: base_streak عربي/كسري وstart_date وte
   // معرّف مقرَّب فوق 2^53 لا يدخل المستلمين، والسليم يدخل مرتبًا.
   assert.deepEqual(await reminderRecipients({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }), [999, 555]);
   db.close();
+});
+
+test('حارس الخطة: حجز مستقبلي/فاسد يُسترد وبوابة بداية فاشلة مغلقة وأساس فارسي/كسري (04:26)', async () => {
+  // مراجعة 04:26 بتنفيذ فعلي: إصلاح seen_at المعلن في 04:00 ما كانش
+  // في الكود، وcatch قراءة الإعدادات فتح بوابة start_date، وبداية
+  // مستقبلية سمحت بكتابة مخفية، وأساس «۱۷»/«17.5» صفّر السلسلة.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { getBoardData } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare("INSERT INTO participants (id, name, base_streak, sort, active) VALUES (11,'سليم','۱۷',11,1),(12,'أحمد','17.5',12,1)").run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  db.prepare("INSERT INTO settings (key,value) VALUES ('start_date','2027-01-05') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  db.exec("CREATE TABLE IF NOT EXISTS processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime('now')), done INTEGER NOT NULL DEFAULT 0)");
+  db.prepare("INSERT INTO processed_updates (update_id, seen_at, done) VALUES (7001,'2999-01-01',0),(7002,'garbage',0),(7003,datetime('now','+2 days'),1)").run();
+  let settingsDown = false;
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (settingsDown && sql.includes('FROM settings')) throw new Error('settings down');
+      return { results: db.prepare(sql).all(...(this.args ?? [])) };
+    },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const msg = (update_id) => handleUpdate({ update_id, message: {
+    from: { id: 999 }, chat: { id: 999, type: 'private' },
+    date: Math.floor(Date.now() / 1000), text: '/today' } }, envBot, fetchFn);
+
+  assert.notEqual((await msg(7001)).reason, 'duplicate-in-progress', 'حجز مستقبلي عالق');
+  assert.notEqual((await msg(7002)).reason, 'duplicate-in-progress', 'حجز فاسد عالق');
+  assert.equal((await msg(7003)).reason, 'duplicate-update', 'متمم شرعي باحتفاظ +2 يوم اتمسح');
+
+  const board = await getBoardData({ DB });
+  assert.deepEqual(board.participants.filter((x) => x.id > 10).map((x) => x.baseStreak), [17, 17],
+    'أساس فارسي/كسري نصي صفّر السلسلة');
+
+  // بداية مستقبلية: كتابة قبلها مخفية عند التفعيل فتُرفض بلا صف.
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-30', participantId: 11, status: 'present', updatedBy: 't' }), false);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM records WHERE date='2026-12-30'").get().c, 0);
+  // فشل قراءة الإعدادات فشل مغلق لا بوابة مفتوحة.
+  settingsDown = true;
+  await assert.rejects(recordStatus({ DB }, { date: '2026-12-30', participantId: 11, status: 'present', updatedBy: 't' }));
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM records WHERE date='2026-12-30'").get().c, 0);
+  db.close();
+});
+
+test('حارس الخطة: Authorization مكرر رفض مسمّى وOrigin مكافئ دلاليًا مقبول (04:26)', async () => {
+  // تدريب 04:26 منفذ: صحيح+صحيح رجع 401 عامًا، وOrigin بنقطة أخيرة
+  // أخد preflight 403 بينما قيمة الإعداد نفسها مطبّعة.
+  const envCors = { ...env, ALLOWED_ORIGIN: 'https://example.test' };
+  const dup = new Headers();
+  dup.append('Authorization', `Bearer ${env.ADMIN_TOKEN}`);
+  dup.append('Authorization', `Bearer ${env.ADMIN_TOKEN}`);
+  dup.set('content-type', 'application/json');
+  const dupRes = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', headers: dup,
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), envCors);
+  assert.equal(dupRes.status, 400, 'Authorization مكرر ما اتسمّاش');
+  assert.match((await dupRes.json()).error, /مكرر/);
+
+  for (const origin of ['https://example.test.', 'https://example.test:443']) {
+    const pre = await worker.fetch(new Request('https://x.test/api/record', {
+      method: 'OPTIONS', headers: { Origin: origin },
+    }), envCors);
+    assert.equal(pre.status, 204, `Origin مكافئ ${origin} اترفض`);
+    assert.equal(pre.headers.get('access-control-allow-origin'), 'https://example.test');
+  }
+  const evil = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'OPTIONS', headers: { Origin: 'https://example.test.evil.example' },
+  }), envCors);
+  assert.equal(evil.status, 403, 'أصل غريب قريب الصيغة اتقبل');
 });

@@ -1175,3 +1175,30 @@ test('حارس الخطة: صفر مستلمي تذكير سبب مسمّى لا
   assert.ok(writes.some((w) => w.sql.startsWith('DELETE FROM reminder_log')),
     'حجز خانة صفر المستلمين ما اتفكش لإصلاح داخل النافذة');
 });
+
+test('حارس الخطة: سقف أسماء التذكير 3500 مثبّت سلوكيًا بعدد الباقي (04:26)', async () => {
+  // طفرة 04:26 تسربت: تخفيض السقف 3500→2500 عدّى أخضر فأخفى أسماء
+  // ناقصين كانوا هيظهروا. 60 اسمًا × 60 حرفًا: عند 3500 يظهر 56
+  // ويبقى 4، وعند 2500 يبقى 20 — العدد الدقيق يثبّت موضع القصّ.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare('DELETE FROM participants').run();
+  const ins = db.prepare('INSERT INTO participants (id, name, base_streak, sort, active) VALUES (?, ?, 0, ?, 1)');
+  for (let i = 1; i <= 60; i += 1) ins.run(i, 'ا'.repeat(57) + String(i).padStart(3, '0'), i);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const result = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+    new Date('2026-12-29T09:00:00Z'), fetchFn);
+  assert.equal(result.delivered, 1);
+  assert.match(sent[0].text, /و4 تانيين/, 'موضع قصّ أسماء التذكير اتحرك صامتًا');
+  db.close();
+});
