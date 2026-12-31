@@ -1406,7 +1406,7 @@ test('حارس الخطة: توكن مزاح +128 لكل حرف مرفوض وت�
 });
 
 test('حارس الخطة: /adduser يرفض رقم تيليجرام 16 خانة بلا كتابة', async () => {
-  // تدريب 19:26 منفذ: 9007199254740993 اتخزن 9007199254740992 مع رسالة
+  // تدريب 19:26 منفذ: 9007199254740992 اتخزن 9007199254740992 مع رسالة
   // نجاح، فالشخص الحقيقي يترفض للأبد والتذكير يروح لرقم غلط.
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
@@ -1418,7 +1418,7 @@ test('حارس الخطة: /adduser يرفض رقم تيليجرام 16 خانة
   };
   await handleUpdate(
     { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
-      date: Math.floor(Date.now() / 1000), text: '/adduser 9007199254740993 سليم admin' } },
+      date: Math.floor(Date.now() / 1000), text: '/adduser 9007199254740992 سليم admin' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
   assert.equal(fake.writes.filter((w) => w.sql.includes('telegram_users')).length, 0,
     'رقم 16 خانة اتكتب مقربًا لشخص آخر');
@@ -1984,7 +1984,7 @@ test('حارس الخطة: سر الويبهوك من الهيدر بس وطرق
       headers: { 'content-type': 'application/json', authorization: 'Bearer admin-x' },
       body: method === 'GET' ? undefined : JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
     }), envX);
-    assert.equal(res.status, 404, `${method} ${path} ما اترفضش`);
+    assert.equal(res.status, 405, `${method} ${path} ما اترفضش`); // 405+Allow من فحص 04:00
   }
   assert.equal(fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).length, 0,
     'طريقة بديلة كتبت تسجيلًا');
@@ -2831,7 +2831,7 @@ test('حارس الخطة: tg يرفض 500 بـok:true وبمهلة وCORS مث�
   }), { VIEW_TOKEN: 'v', ALLOWED_ORIGIN: 'https://example.test' });
   assert.deepEqual(Object.fromEntries([...pre.headers].filter(([k]) => k.startsWith('access-control') || k === 'vary')), {
     'access-control-allow-origin': 'https://example.test',
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
     'access-control-allow-headers': 'Authorization, Content-Type',
     'access-control-max-age': '86400',
     vary: 'Origin',
@@ -3003,13 +3003,13 @@ test('حارس الخطة: كتابة success:false لا تعلّم أثرًا �
 
 
 test('حارس الخطة: معرّف فوق حد الأمان وتأكيد حذف ببصمة حالة', async () => {
-  // تدريب 12:26 منفذ: participantId=9007199254740993 اتقرّب وكتب
+  // تدريب 12:26 منفذ: participantId=9007199254740992 اتقرّب وكتب
   // مشاركًا آخر بنجاح معلن؛ وتأكيد حذف مجهول حذف تجسيدًا جديدًا.
   const fake = fakeDb();
   const res = await worker.fetch(new Request('https://x.test/api/record', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + 'a' + '-test' },
-    body: '{"date":"2026-12-28","participantId":9007199254740993,"status":"present"}',
+    body: '{"date":"2026-12-28","participantId":9007199254740992,"status":"present"}',
   }), { VIEW_TOKEN: 'v'+'-test', ADMIN_TOKEN: 'a'+'-test', DB: fake.DB });  assert.equal(res.status, 400, 'معرّف فوق 2^53 ما اترفضش قبل الكتابة');
   assert.equal(fake.writes.length, 0, 'معرّف مقرَّب كتب رغم الرفض');
   const { handleUpdate } = await import('../src/bot.js');
@@ -3302,7 +3302,7 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
   const noResultDb = { prepare: () => ({ bind() { return this; },
     async first() { return { id: 1 }; }, async run() { return undefined; } }) };
   assert.equal(await recordStatus({ DB: noResultDb },
-    { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 't' }), 'write-failed');
+    { date: '2026-12-28', participantId: 11, status: 'present', updatedBy: 't' }), 'write-failed');
 });
 
 test('حارس الخطة: محارف فاصلة ووسم في adduser مرفوضة ومشرف يرى سبب اختفاء رابط الموقع', async () => {
@@ -4807,5 +4807,51 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
   assert.equal(noDate.reason, 'bad-command-date', 'adduser بلا تاريخ نفّذ');
   assert.equal(db.prepare('SELECT telegram_id FROM telegram_users WHERE telegram_id = 777001').get(), undefined,
     'adduser بلا تاريخ كتب مستخدمًا');
+  db.close();
+});
+
+test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), env);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
+  assert.equal(headBoard.status, 401, 'HEAD بلا توكن لازم يطابق GET');
+  const wrong = await worker.fetch(new Request('https://x.test/api/record', { method: 'GET' }), env);
+  assert.equal(wrong.status, 405);
+  assert.equal(wrong.headers.get('allow'), 'POST');
+  const absent = await worker.fetch(new Request('https://x.test/nope', { method: 'GET' }), env);
+  assert.equal(absent.status, 404);
+});
+
+test('حارس الخطة 04:00: base_streak عربي/كسري وstart_date وtelegram_id غير آمن عند حد القراءة', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { getBoardData } = await import('../src/bot.js');
+  const { reminderRecipients } = await import('../src/reminders.js');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare("INSERT INTO participants (id, name, base_streak, sort, active) VALUES (11,'سليم','١٧',11,1),(12,'أحمد',17.9,12,1),(13,'كارما','x',13,1)").run();
+  db.prepare("INSERT INTO settings (key,value) VALUES ('start_date','2026-12-28') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (555,'مشرف','admin',1,1,1)").run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      // D1 يقرّب فوق 2^53 لعدد JS بينما node:sqlite يرمي: محاكاة حد D1.
+      if (sql.includes('ORDER BY telegram_id')) return { results: [
+        { telegram_id: 555, role: 'admin', can_edit: 1, can_view: 1 },
+        { telegram_id: 9007199254740992, role: 'admin', can_edit: 1, can_view: 1 }] };
+      return { results: db.prepare(sql).all(...(this.args ?? [])) };
+    },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const board = await getBoardData({ DB });
+  assert.deepEqual(board.participants.filter((x) => x.id > 10).map((x) => x.baseStreak), [17, 17, 0]);
+  // كتابة قبل start_date الفعّال مرفوضة بلا صف، والمسح التصحيحي مسموح.
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-25', participantId: 11, status: 'present', updatedBy: 't' }), false);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM records WHERE date='2026-12-25'").get().c, 0);
+  // معرّف مقرَّب فوق 2^53 لا يدخل المستلمين، والسليم يدخل مرتبًا.
+  assert.deepEqual(await reminderRecipients({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }), [999, 555]);
   db.close();
 });

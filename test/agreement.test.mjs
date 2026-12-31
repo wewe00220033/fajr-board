@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 356, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 358, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,13 +593,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 658, `عدد المهام نقص: ${tasks.tasks.length} < 658`);
-  assert.ok(Math.max(...ids) >= 658, 'أعلى رقم مهمة نقص عن 658: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 662, `عدد المهام نقص: ${tasks.tasks.length} < 662`);
+  assert.ok(Math.max(...ids) >= 662, 'أعلى رقم مهمة نقص عن 662: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 567, `قواعد مرآة الحارس نقصت: ${rules.length} < 567`);
+  assert.ok(rules.length >= 573, `قواعد مرآة الحارس نقصت: ${rules.length} < 573`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -608,8 +608,8 @@ test('حارس الخطة: مؤشر تركيز مرئي وطرق CORS بالضب
   // وإسناد دليل بند لاختبار موجود غلط عدّوا 65/65 (طفرات 06:26)
   const focus = stylesCss.match(/:focus-visible[^{]*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(focus, /outline:\s*[1-9]\d*px solid/, 'مؤشر تركيز لوحة المفاتيح اختفى أو ضعف');
-  assert.ok(workerIndex.includes("'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'"),
-    'قائمة طرق CORS اتوسعت بره GET/POST/OPTIONS');
+  assert.ok(workerIndex.includes("'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS'"),
+    'قائمة طرق CORS اتوسعت بره GET/HEAD/POST/OPTIONS');
   // فحص عكسي: كل اختبار اسمه يبدأ بـ«الاتفاق:» لازم مربوط ببند في الخريطة،
   // وإلا إسناد دليل غلط يسيب الدليل الحقيقي يتيمًا والبوابة خضراء
   const referenced = new Set(coverage.items.flatMap((item) =>
@@ -1342,7 +1342,7 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
     'test/agreement.test.mjs': 824,
-    'worker/test/handlers.test.mjs': 660,
+    'worker/test/handlers.test.mjs': 670,
     'worker/test/reminders.test.mjs': 141,
     'worker/test/streaks.test.mjs': 52,
   };
@@ -2308,7 +2308,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 658, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 662, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 

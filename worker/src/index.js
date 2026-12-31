@@ -53,7 +53,7 @@ function corsHeaders(request, env) {
   if (origin !== allowed) return {};
   return {
     'Access-Control-Allow-Origin': allowed,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -309,17 +309,28 @@ export default {
     }
 
     try {
-      if (request.method === 'GET' && url.pathname === '/') {
-        return json(request, env, { ok: true, service: 'fajr-board' });
+      // HEAD من مراقب uptime كان 404 رغم صحة الخدمة فانذار كاذب،
+      // ومسار معروف بطريقة غلط لا يفرّق عن مسار غائب (تدريب 04:00
+      // منفذ): HEAD يعكس حالة GET بلا جسم، والباقي 405 بـAllow.
+      if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/') {
+        const res = json(request, env, { ok: true, service: 'fajr-board' });
+        return request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
-      if (request.method === 'GET' && url.pathname === '/api/board') {
-        return await handleBoard(request, env, url);
+      if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/api/board') {
+        const res = await handleBoard(request, env, url);
+        return request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
       if (request.method === 'POST' && url.pathname === '/api/record') {
         return await handleRecord(request, env, url);
       }
       if (request.method === 'POST' && url.pathname === '/telegram/webhook') {
         return await handleWebhook(request, env);
+      }
+      const known = { '/': 'GET, HEAD', '/api/board': 'GET, HEAD', '/api/record': 'POST', '/telegram/webhook': 'POST' }[url.pathname];
+      if (known) {
+        const res = json(request, env, { error: 'الطريقة غير مدعومة على المسار ده.' }, 405);
+        res.headers.set('allow', known);
+        return res;
       }
       return json(request, env, { error: 'المسار مش موجود.' }, 404);
     } catch (err) {

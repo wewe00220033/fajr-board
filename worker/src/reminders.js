@@ -135,7 +135,7 @@ export async function reminderRecipients(env) {
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const results = assertD1Read(await env.DB.prepare(
     `SELECT telegram_id, role, can_edit, can_view FROM telegram_users
-      WHERE active = 1 AND (lower(trim(role, ${SQL_WS})) = 'owner' OR (lower(trim(role, ${SQL_WS})) = 'admin' AND can_edit = 1 AND can_view = 1))`,
+      WHERE active = 1 AND (lower(trim(role, ${SQL_WS})) = 'owner' OR (lower(trim(role, ${SQL_WS})) = 'admin' AND can_edit = 1 AND can_view = 1)) ORDER BY telegram_id`,
   ).all(), 'reminder-recipients'); // فشل قراءة كان يسقط مشرفًا ويستهلك الخانة (تدريب 15:26)
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   for (const row of results) {
@@ -146,6 +146,9 @@ export async function reminderRecipients(env) {
     // مالك قديم يسجّل كـadmin في البوت لكنه مستبعد من التذكير كليًا
     // فسطحا صلاحية متناقضان (مراجعة 22:26 منفذة): التخفيض كامل — يدخل
     // التذكير كـadmin بأعلامه، لا بصلاحية مالك.
+    // معرّف فوق 2^53 يُقرَّب عند القراءة فيروح التذكير لشخص آخر
+    // صامتًا (تدريب 04:00 منفذ): بوابة عدد آمن عند حد القراءة.
+    if (!Number.isSafeInteger(id)) { console.error('reminder recipient unsafe id dropped'); continue; }
     if (id > 0 && id !== botId && (!staleOwner || (row.can_edit === 1 && row.can_view === 1))) ids.add(id);
   }
   return [...ids];

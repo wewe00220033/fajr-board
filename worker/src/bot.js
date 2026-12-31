@@ -154,7 +154,18 @@ export async function getBoardData(env) {
     participants: validParticipants.map((p) => ({
       id: p.id,
       name: safeName(p.name), // سقف/تعقيم عند حد القراءة لكل الأسطح (مراجعة 17:56)
-      baseStreak: p.base_streak,
+      // base_streak نصي بأرقام عربية (١٧) أو كسري من استيراد كان يصفّر
+      // السلسلة صامتًا (تدريب 04:00 منفذ): تطبيع أرقام عربية عند حد
+      // القراءة، وغير الصالح صفر معلن في اللوج لا تمرير خام.
+      baseStreak: (() => {
+        const raw = typeof p.base_streak === 'string'
+          ? p.base_streak.trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) : p.base_streak;
+        const n = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+        if (Number.isSafeInteger(n) && n >= 0) return n;
+        if (typeof n === 'number' && Number.isFinite(n) && n > 0) { console.error('board base_streak fractional truncated:', p.id); return Math.trunc(n); }
+        if (p.base_streak !== 0 && p.base_streak != null) console.error('board base_streak invalid, zeroed:', p.id);
+        return 0;
+      })(),
       sort: p.sort,
     })),
     records,
@@ -175,6 +186,14 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // سجل شاذ قبل البداية كان لا يُمسح تصحيحيًا من أي سطح (مراجعة
   // 14:56): الكتابة قبل البداية مرفوضة، والمسح التصحيحي مسموح.
   if (date < INITIATIVE_START && status !== null) return false;
+  // كتابة قبل start_date الفعّال كانت تُكتب وتختفي من الجدول والسلسلة
+  // و«أقدم ناقص» ثم تظهر لو تحركت البداية (مراجعة 04:00 منفذة):
+  // الرفض في طبقة الكتابة المشتركة، والمسح التصحيحي يفضل مسموحًا.
+  if (status !== null) {
+    const sd = await getSettings(env).then((x) => x.startDate).catch(() => '');
+    const today = cairoNowParts().date;
+    if (isValidDateString(sd) && sd >= INITIATIVE_START && sd <= today && date < sd) return false;
+  }
   // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
   if (!Number.isSafeInteger(participantId) || participantId <= 0) return false; // معرّف مقرَّب فوق 2^53 (تدريب 12:26)
@@ -936,7 +955,9 @@ async function usersScreen(env, page = 0, focusId = null) {
     rows.push(nav);
   }
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
-  return { text: lines.join('\n'), replyMarkup: inline(rows) };
+  // 20 اسمًا عند سقف safeName كسروا حد Telegram 4096 فماتت شاشة
+  // الإدارة نفسها (مراجعة 04:00 منفذة): قصّ معلن بالمساعد المشترك.
+  return { text: fitTelegramText(lines.slice(0, 3), lines.slice(3, -5), lines.slice(-5)), replyMarkup: inline(rows) };
 }
 
 async function userDetailScreen(env, telegramId) {
@@ -1707,7 +1728,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
               // اسم مزوّر «أحمد (#1)» بره نظام التمييز ضلّل التأكيد
               // (مراجعة 18:56): تسميات على كل النشطين لا الغائبين بس.
-              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id').all(), 'participants'); const labels = displayLabels(all); return absentRows.slice(0, 20).map((r) => labels.get(String(r.id)) ?? safeName(r.name)).join('، '); })()}${absentRows.length > 20 ? ` … و${absentRows.length - 20} تانيين` : ''}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id').all(), 'participants'); const labels = displayLabels(all); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(r.name)); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
@@ -1726,11 +1747,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         const writeFailed = failed.filter((p) => p.reason === 'write-failed').length;
         const authRevoked = failed.filter((p) => p.reason === 'auth-revoked').length;
         const notFound = failed.length - writeFailed - authRevoked;
-        const allAnswered = await answerCallback(failed.length
-          ? `⚠️ اتسجل حاضر (${count})` + (authRevoked ? ' وصلاحيتك اتغيّرت أثناء التسجيل فالباقي ما اتسجلش' : '') + (writeFailed ? ` وفشلت كتابة ${writeFailed} — جرّب تاني` : '') + (notFound ? ` و${notFound} مش موجود/معطّل فما اتسجلش` : '') + '.'
-          : skipped.length
-          ? `اتسجل حاضر (${count}) ✅ — وفضل غائب لم يُسمَّ في التأكيد (${skipped.length}).`
-          : late.length ? `اتسجل حاضر (${count}) ✅ — بس اتضاف ${late.length} أثناء التسجيل ولسه ناقص.` : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
+        // أجزاء النتيجة كانت تسقط بالأولوية (فشل يخفي متخطّى ومتأخر)
+        // فيظن المشرف الباقي تمامًا (مراجعة 04:00 منفذة): تركيب الكل.
+        const allParts = [
+          ...(authRevoked ? ['صلاحيتك اتغيّرت أثناء التسجيل فالباقي ما اتسجلش'] : []),
+          ...(writeFailed ? [`فشلت كتابة ${writeFailed} — جرّب تاني`] : []),
+          ...(notFound ? [`${notFound} مش موجود/معطّل فما اتسجلش`] : []),
+          ...(skipped.length ? [`فضل غائب لم يُسمَّ في التأكيد (${skipped.length})`] : []),
+          ...(late.length ? [`اتضاف ${late.length} أثناء التسجيل ولسه ناقص`] : []),
+        ];
+        const allAnswered = await answerCallback(allParts.length
+          ? `${failed.length ? '⚠️' : '✅'} اتسجل حاضر (${count}) — ${allParts.join('، و')}.`
+          : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         if (!allAnswered) return { handled: true, reason: 'rate-limited' };
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);
