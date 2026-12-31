@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 367, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 370, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,13 +593,13 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 666, `عدد المهام نقص: ${tasks.tasks.length} < 666`);
-  assert.ok(Math.max(...ids) >= 666, 'أعلى رقم مهمة نقص عن 666: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 668, `عدد المهام نقص: ${tasks.tasks.length} < 668`);
+  assert.ok(Math.max(...ids) >= 668, 'أعلى رقم مهمة نقص عن 668: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 573, `قواعد مرآة الحارس نقصت: ${rules.length} < 573`);
+  assert.ok(rules.length >= 593, `قواعد مرآة الحارس نقصت: ${rules.length} < 593`);
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=80"><script src="app.js?v=80"></script> fajr-ui v80',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=80') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=81') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=80"><script src="app.js?v=80"></script> fajr-ui v80',
+      text: async () => '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1342,8 +1342,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 837,
-    'worker/test/handlers.test.mjs': 695,
+    'test/agreement.test.mjs': 852,
+    'worker/test/handlers.test.mjs': 714,
     'worker/test/reminders.test.mjs': 143,
     'worker/test/streaks.test.mjs': 52,
   };
@@ -1492,7 +1492,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=80"><script src="app.js?v=80"></script> fajr-ui v80',
+      text: async () => '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=80', 'index.html', 'styles.css?v=80'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=81', 'index.html', 'styles.css?v=81'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=80']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=81']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2309,7 +2309,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 666, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 668, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2822,7 +2822,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=80"><script src="app.js?v=80"></script> fajr-ui v80',
+      '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3175,15 +3175,20 @@ test('حارس الخطة: هوية قانونية وسجلات غريبة مس�
     ${normalize}
     this.canon = normalizeBoard({ participants: [
       { id: '01', name: 'سليم', sort: 1 }, { id: '+2', name: 'أحمد', sort: 2 },
-      { id: {}, name: 'شبح', sort: 3 }, { id: true, name: 'وهم', sort: 4 },
-      { id: '9007199254740993', name: 'مقرَّب', sort: 5 },
     ], records: { '9999-12-31': { 777: 'present' }, '2026-12-30': { '01': 'present', 777: 'absent' } }, settings: {} });
+    // مشارك شبح كان يُسقط صامتًا فيكتمل اليوم بدونه (مراجعة 06:26):
+    // الرد كله يُرفض الآن لا ترشيح صامت.
+    this.ghosts = [{}, true, '9007199254740993', '0x10'].map((badId) => {
+      try { normalizeBoard({ participants: [{ id: 1, name: 'سليم' }, { id: badId, name: 'شبح' }], records: {}, settings: {} }); return 'no-throw'; }
+      catch (e) { return 'threw'; }
+    });
     try {
       normalizeBoard({ participants: [{ id: '01', name: 'أ' }, { id: 1, name: 'ب' }], records: {}, settings: {} });
       this.dup = 'no-throw';
     } catch (e) { this.dup = 'threw'; }
   `, sandbox);
   assert.deepEqual([...sandbox.canon.participants.map((p) => p.id)], ['1', '2'], 'هوية غير قانونية عدّت');
+  assert.deepEqual([...sandbox.ghosts], ['threw','threw','threw','threw'], 'مشارك شبح/0x10 لم يرفض الرد كله');
   assert.deepEqual(Object.keys(sandbox.canon.records), ['2026-12-30'], 'سجل غريب مدّد الجدول');
   assert.equal(sandbox.canon.records['2026-12-30']['1'], 'present', 'مفتاح سجل مكافئ لم يُطبَّع');
   assert.equal(sandbox.dup, 'threw', '01 و1 شخصان في العرض وشخص عند الكتابة');
@@ -3303,4 +3308,31 @@ test('حارس الخطة: أسماء حالة عربية وإعدادات مط�
   assert.match(serviceWorker, /refs\.length < 2/, 'حزمة precache بمرجع نسخة واحد تعدّي');
   assert.ok((serviceWorker.match(/runtimeVersionOk\(request, copy/g) || []).length >= 2,
     'كتابة كاش وقت التشغيل بلا فحص علامة نسخة في فرع');
+});
+
+test('حارس الخطة: سجلات مصفوفة وتاريخ خادم قديم أول جلسة وسبب رفض التجريبي (06:26)', () => {
+  // مراجعة 06:26: records بصيغة مصفوفة اخترعت حضورًا من فهرس، ومشارك
+  // بلا اسم أُسقط صامتًا. تدريب 06:26: serverDate قديم أول تحميل قُبل
+  // «النهاردة». ورسالة رجوع التجريبي سمّت كل رفض «أقدم».
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = (k) => /^\\d{4}-\\d{2}-\\d{2}$/.test(k || '');
+    ${normalize}
+    const base = { participants: [{ id: 1, name: 'سليم' }], settings: {} };
+    this.cases = [
+      { ...base, records: { '2026-12-31': ['x', 'present'] } },
+      { ...base, records: ['present'] },
+      { participants: [{ id: 1, name: 'سليم' }, { id: 2, name: 0 }], records: {}, settings: {} },
+      { ...base, records: {}, settings: [] },
+    ].map((b) => { try { normalizeBoard(b); return 'no-throw'; } catch (e) { return 'threw'; } });
+  `, sandbox);
+  assert.deepEqual([...sandbox.cases], ['threw', 'threw', 'threw', 'threw'],
+    'شكل سجلات/مشارك غلط لم يرفض الرد كله');
+  assert.match(appJs, /floorDate\.setDate\(floorDate\.getDate\(\) - 2\)[\s\S]*?board\.serverDate < floorKey/,
+    'لا حد أدنى متناظر لتاريخ الخادم القديم أول جلسة');
+  assert.match(appJs, /staleReason === 'future'[\s\S]*?ساعة الجهاز متأخرة/,
+    'رسالة رجوع التجريبي لا تسمّي سبب الرفض المستقبلي');
 });

@@ -605,7 +605,7 @@ test('حارس الخطة: حذف مستخدم البوت يربط المسته�
   await handleUpdate({ callback_query: { id: 'cb-del', from: { id: 999 }, data: 'udel2:555:d35ca5051b82ffc3:1:1:1:d616c0043458dfb0',
     message: { message_id: 43, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   const del = fake.writes.find((w) => w.sql.startsWith('DELETE FROM telegram_users'));
-  assert.deepEqual(del?.args, [555], 'حذف مستخدم البوت ربط رقمًا غير المستهدف');
+  assert.deepEqual(del?.args, [555, 'مشاهد', 'viewer', 1, 1, 1], 'حذف مستخدم البوت بلا CAS حالة كاملة داخل DELETE (06:26)');
 });
 
 test('حارس الخطة: قائمة فارغة تشرح السبب ورابط المشرف يرمّز التوكن كاملًا', async () => {
@@ -5046,4 +5046,51 @@ test('حارس الخطة: سر مقسوم/مرمّز/رقمي محجوب وغي
   assert.match(readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'),
     /del\.meta\?\.changes === 1/, 'حذف changes=0 يُعلن نجاحًا');
   db.close();
+});
+
+test('حارس الخطة: حجب سر بترميز مزدوج وكيانات وbase64 وdisplay_name ومتأخر حاضر (06:26)', async () => {
+  // مراجعة 06:26 منفذة: ترميز percent مزدوج وكيان HTML وbase64 وسر
+  // قصير مساوٍ للحقل مرّت، وdisplay_name خارج الحجب أصلًا، ومتأخر
+  // «الكل حاضر» أُعلن ناقصًا بلا قراءة حالته.
+  const { readFileSync } = await import('node:fs');
+  const { scrubSecrets, recordAllPresent: rap } = await import('../src/bot.js');
+  const secret = 'a+b/c=d!e~f';
+  const envS = { ADMIN_TOKEN: secret };
+  assert.equal(scrubSecrets(envS, 'a%252Bb%252Fc%253Dd!e~f'), '«محجوب»', 'ترميز مزدوج فلت');
+  assert.equal(scrubSecrets(envS, 'a&#43;b/c=d!e~f'), '«محجوب»', 'كيان HTML فلت');
+  assert.equal(scrubSecrets(envS, Buffer.from(secret, 'utf8').toString('base64')), '«محجوب»', 'base64 فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'abc' }, 'abc'), '«محجوب»', 'سر قصير مساوٍ للحقل فلت');
+  assert.equal(scrubSecrets(envS, 'سليم'), 'سليم', 'اسم عادي اتحجب');
+  const botJs = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.ok((botJs.match(/scrubSecrets\(env, (?:u|target|user)\.display_name\)/g) || []).length >= 3,
+    'display_name لسه بره الحجب في سطح عرض');
+  let participantsCalls = 0;
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) {
+        participantsCalls += 1;
+        return { results: participantsCalls === 1 ? [{ id: 1, name: 'سليم' }]
+          : [{ id: 1, name: 'سليم' }, { id: 2, name: 'أحمد' }] };
+      }
+      return { results: [] };
+    },
+    async first() {
+      if (sql.includes('FROM records')) return this.args?.[1] === 2 ? { status: 'present' } : null;
+      return null;
+    },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const out = await rap({ DB }, '2026-12-31', 'test', []);
+  assert.deepEqual(out.late, [], 'متأخر حاضر أُعلن ناقصًا');
+});
+
+test('حارس الخطة: حذف udel2 بـCAS داخل DELETE وأهلية تذكير تُعاد قبل كل إرسال (06:26)', async () => {
+  // تدريب+مراجعة 06:26: بصمة الحذف فُحصت بقراءة والحذف بلا شرطها،
+  // ومستلم تذكير أُلغيت صلاحيته أثناء الإرسال وصله التذكير كاملًا.
+  const { readFileSync } = await import('node:fs');
+  const botJs = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.match(botJs, /DELETE FROM telegram_users[\s\S]*?display_name IS \? AND role IS \? AND can_view IS \? AND can_edit IS \? AND active IS \?/,
+    'حذف udel2 بلا حالة متوقعة داخل DELETE');
+  const remindersJs = readFileSync(new URL('../src/reminders.js', import.meta.url), 'utf8');
+  assert.match(remindersJs, /const eligibleNow = await reminderRecipients\(env\)[\s\S]*?if \(!eligibleNow\.includes\(chatId\)\) \{ revokedDuringDelivery \+= 1; continue; \}/,
+    'أهلية مستلم التذكير لا تُعاد قبل الإرسال التالي');
 });

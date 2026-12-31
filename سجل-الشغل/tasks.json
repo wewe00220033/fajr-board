@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31 05:56",
+  "updated": "2026-12-31 06:26",
   "states": [
     "مفتوح",
     "شغال",
@@ -2310,7 +2310,7 @@
       "id": 384,
       "title": "قرار استضافة الواجهة لهيدرات التأطير وتعطيل الكتابة عند التأطير مؤقتًا",
       "state": "مفتوح",
-      "why": "بحث 13:26 بدليل OWASP/MDN: frame-ancestors لا تعمل في meta وGitHub Pages بلا هيدرات؛ البديل Cloudflare Pages بحساب موجود مع أثر تغيير الأصل على الرابط القانوني وlocalStorage"
+      "why": "بحث 13:26 بدليل OWASP/MDN: frame-ancestors لا تعمل في meta وGitHub Pages بلا هيدرات؛ البديل Cloudflare Pages بحساب موجود مع أثر تغيير الأصل على الرابط القانوني وlocalStorage؛ بحث 06:26 أضاف خيار Workers Static Assets على نفس الـWorker (مهمة 668) كبديل أقوى من Cloudflare Pages لأنه يلغي وحدتي النشر والأصلين معًا"
     },
     {
       "id": 385,
@@ -4009,6 +4009,12 @@
       "title": "اختبارات worker داخل runtime الحقيقي بـ@cloudflare/vitest-plugin",
       "state": "مفتوح",
       "why": "بحث 05:56: اختبارات Node على fakeDb نصية توافق على SQL غلط لأنها تقرأ النص لا تنفّذه؛ مجموعة تكامل ضيقة 5-8 اختبارات (schema.sql على D1 محلي، تسجيل/مسح/قراءة، رفض FK، تراجع batch، scheduled بـTelegram مموّه) بـremoteBindings:false وتوكنات وهمية، وطفرة إثبات: كسر عمود SQL تقع في الجديدة وتعدّي في fake وإلا لا تُحتسب (developers.cloudflare.com/workers/testing/vitest-integration)"
+    },
+    {
+      "id": 668,
+      "title": "نقل الواجهة لـWorkers Static Assets على نفس الـWorker بدل Pages",
+      "state": "متأجل",
+      "why": "بحث 06:26 بدليل Cloudflare الرسمي: أصول ثابتة داخل نفس Worker الـAPI بهيدرات _headers حقيقية (frame-ancestors) وطلبات أصول مجانية غير محدودة، فيبقى نشر واحد مبوّب وأصل واحد بلا CORS وrollback واحد؛ قرار zizo لأنه يغيّر الأصل القانوني github.io لـworkers.dev فتوكن المشرف وPWA لا ينتقلان والرابط يُعاد توزيعه، وrun_worker_first يقتصر على /api/* والويبهوك لا /* (429 عند تجاوز الحصة)، ومجلد الأصول staging بقائمة سماح لا جذر الريبو (developers.cloudflare.com/workers/static-assets)"
     }
   ]
 }

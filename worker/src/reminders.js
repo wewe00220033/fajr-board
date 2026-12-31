@@ -387,13 +387,15 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
   let completedDuringDelivery = false;
+  let revokedDuringDelivery = 0;
+  let attemptedRecipients = 0;
   let recheckFailed = false;
   let noParticipantsDuringDelivery = false;
   for (const chatId of recipients) {
     // نص لقطة واحدة تقادم أثناء الإرسال التسلسلي: اكتمال اليوم بعد
     // أول مستلم كان يبعت لباقيهم اتهامًا لمسجَّلين (تدريب 01:56 منفذ).
     // إعادة فحص قبل كل أثر خارجي، والنص يُبنى من أحدث ناقصين.
-    if (delivered > 0 || failures.length) {
+    if (attemptedRecipients > 0) { // متخطّى ملغي لا يعيد فتح باب بلا فحص لمن بعده
       const nowFresh = await getBoardData(env).catch(() => null);
       if (!nowFresh) {
         // فشل قراءة إعادة الفحص كان fail-open: نص قديم يتهم مسجَّلين
@@ -413,7 +415,15 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
         break;
       }
       text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]));
+      // أهلية المستلم لقطة واحدة: مشرف أُلغيت صلاحيته بعد أول إرسال
+      // وصله التذكير بأسماء الناقصين وزر التسجيل (تدريب 06:26 منفذ؛
+      // شق الصلاحية من مهمة 551). إعادة فحص «لمن» قبل كل إرسال تالٍ،
+      // وفشل قراءتها يقف مغلقًا كفشل إعادة فحص الاكتمال.
+      const eligibleNow = await reminderRecipients(env).catch(() => null);
+      if (!eligibleNow) { recheckFailed = true; break; }
+      if (!eligibleNow.includes(chatId)) { revokedDuringDelivery += 1; continue; }
     }
+    attemptedRecipients += 1;
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);
       delivered += 1;
@@ -466,5 +476,5 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     }
   }
 
-  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
+  return { sent: true, date, hour, slot, recipients, delivered, failures, ...(revokedDuringDelivery ? { revokedDuringDelivery } : {}), ...(completedDuringDelivery ? { completedDuringDelivery: true } : {}), ...(recheckFailed ? { recheckFailed: true } : {}), ...(noParticipantsDuringDelivery ? { noParticipantsDuringDelivery: true } : {}), ...(ownerNotified ? { ownerNotified } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart, ...(retryAfter !== null ? { retryAfter } : {}) };
 }

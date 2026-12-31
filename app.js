@@ -1,4 +1,4 @@
-/* fajr-ui v80
+/* fajr-ui v81
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -166,14 +166,23 @@ function normalizeBoard(data) {
   const canonId = (raw) => {
     if (typeof raw !== 'string' && typeof raw !== 'number') return null;
     const text = String(raw).trim();
+    // 0x10/0b101 مرّت نصًا ثم Number() عند الكتابة كتب مشاركًا آخر
+    // ورد الخادم طابق فأُعلن نجاح (مراجعة 06:26 منفذة): صيغ قواعد
+    // الأعداد ليست هوية، والنصي الصريح للتجريبي بس (salim).
+    if (/^[+-]?0[xXbBoO]/.test(text)) return null;
     if (/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text)) {
       const n = Number(text);
       return Number.isSafeInteger(n) && n > 0 ? String(n) : null;
     }
     return text || null;
   };
+  // مشارك بمعرّف/اسم غير صالح كان يُسقط صامتًا فيكتمل اليوم بدونه
+  // (مراجعة 06:26 منفذة): الرد كله يُرفض بصوت عالٍ كالهوية المكررة.
+  if (data.participants.some((p) => !p || canonId(p.id) === null
+    || typeof p.name !== 'string' || !p.name.trim())) {
+    throw new Error('الرد فيه مشارك غير صالح الهوية أو الاسم');
+  }
   const participants = data.participants
-    .filter((p) => p && canonId(p.id) !== null && p.name)
     .map((p, i) => ({
       id: canonId(p.id),
       // اسم ببياض مزدوج/أخير ينهار بصريًا في HTML فيطابق جاره بلا مميّز
@@ -254,10 +263,19 @@ function normalizeBoard(data) {
     for (const p of dup) p.name = `${p.name} (#${p.id})`;
   }
 
+  // records/يوم بصيغة مصفوفة: فهارسها صارت معرّفات واخترعت حضورًا
+  // (مراجعة 06:26 منفذة). الشكل الغلط يُرفض، والغائب بس افتراضي.
+  if (data.records !== undefined && (!data.records || typeof data.records !== 'object' || Array.isArray(data.records))) {
+    throw new Error('الرد فيه سجلات بصيغة غلط');
+  }
+  if (data.settings !== undefined && (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings))) {
+    throw new Error('الرد فيه إعدادات بصيغة غلط');
+  }
   const records = {};
   if (data.records && typeof data.records === 'object') {
     for (const [date, day] of Object.entries(data.records)) {
-      if (!isValidKey(date) || !day || typeof day !== 'object') continue;
+      if (!isValidKey(date)) continue;
+      if (!day || typeof day !== 'object' || Array.isArray(day)) throw new Error('الرد فيه يوم سجلات بصيغة غلط');
       const clean = Object.create(null); // pid __proto__ كان يسقط صامتًا (مراجعة 06:26)
       for (const [rawPid, status] of Object.entries(day)) {
         const pid = canonId(rawPid);
@@ -322,6 +340,17 @@ function applyBoard(board, keepSelected) {
   if (board.serverDate && board.serverDate > capKey) {
     state.staleServerDate = true;
     state.staleReason = 'future';
+    return false;
+  }
+  // حارس القدم النسبي بلا مرساة أول جلسة: رد قديم قبل 9 أيام قُبل
+  // «النهاردة» ببانر متصل (تدريب 06:26 منفذ). نافذة متناظرة حول
+  // ساعة الجهاز: أقدم من يومين يُرفض كالمستقبلي البعيد.
+  const floorDate = new Date(); floorDate.setDate(floorDate.getDate() - 2);
+  const floorKey = floorDate.getFullYear() + '-' + String(floorDate.getMonth() + 1).padStart(2, '0')
+    + '-' + String(floorDate.getDate()).padStart(2, '0');
+  if (board.serverDate && board.serverDate < floorKey) {
+    state.staleServerDate = true;
+    state.staleReason = 'old';
     return false;
   }
   if (board.serverDate && state.lastServerDate && board.serverDate < state.lastServerDate) {
@@ -1304,7 +1333,13 @@ async function refresh(manual) {
       // كقديمة (مراجعة 14:56): الوضع والرسالة بعد التطبيق الفعلي بس.
       if (!applyBoard(board, true)) {
         renderAll();
-        showMessage('الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
+        // سبب الرفض كان يُسمّى «أقدم» دائمًا ولو مستقبلي/غائب فيوجّه
+        // لعلاج وهمي (مراجعة 06:26 منفذة): التسمية من staleReason.
+        showMessage(state.staleReason === 'future'
+          ? 'تاريخ الخادم أبعد من ساعة جهازك بيومين — غالبًا ساعة الجهاز متأخرة، فما طبّقناش الرد ولسه في التجريبي.'
+          : state.staleReason === 'missing'
+            ? 'رد الخادم بلا تاريخ خادم صالح، فما طبّقناهوش ولسه في التجريبي.'
+            : 'الخادم رد ببيانات أقدم من آخر تاريخ معروف، فما طبّقناهاش ولسه في التجريبي.', 'error');
         return;
       }
       const demoAdminDropped = isAdmin() && !apiAdminToken(); // مشرف التجريبي كان يسقط صامتًا عند رجوع API (تدريب 21:56)

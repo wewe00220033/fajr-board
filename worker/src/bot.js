@@ -92,14 +92,32 @@ export const scrubSecrets = (env, text) => {
   // المطابقة الحرفية واتبث قابلًا للتركيب (تدريب+مراجعة 05:56): الكشف
   // على الصيغة المطبّعة، وعند الإصابة يُحجب الحقل كله لا الجزء بس.
   const squash = (s) => s.replace(/[\s\u200B-\u200F\uFEFF\u061C]/g, '');
+  // ترميز percent مزدوج وكيانات HTML رقمية مرّت بفكّ واحد (مراجعة
+  // 06:26 منفذة): فكّ متكرر بحدّ وكيانات عشرية/ست عشرية قبل المطابقة.
   let decoded = out;
-  try { decoded = decodeURIComponent(out); } catch { /* ترميز فاسد: الخام بس */ }
-  const forms = [out, squash(out), decoded, squash(decoded)];
+  for (let i = 0; i < 3; i += 1) {
+    let next;
+    try { next = decodeURIComponent(decoded); } catch { break; }
+    if (next === decoded) break;
+    decoded = next;
+  }
+  const entityDecoded = decoded.replace(/&#(x[0-9a-fA-F]+|\d+);/g, (m, code) => {
+    const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
+    return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+  });
+  const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded)];
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint')
       ? String(raw).trim() : '';
-    if (v.length >= 4 && forms.some((f) => f.includes(v))) {
+    // base64 السر وسر قصير يساوي الحقل كله مرّا (مراجعة 06:26): صيغ
+    // base64 قياسية وurl-safe بلا حشو، ومساواة كاملة مهما قصُر السر.
+    const b64 = v.length >= 4 && typeof Buffer !== 'undefined'
+      ? [Buffer.from(v, 'utf8').toString('base64'), Buffer.from(v, 'utf8').toString('base64url')]
+      : [];
+    const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
+    if ((v && out.trim() === v)
+      || (v.length >= 4 && forms.some((f) => f.includes(v) || b64Forms.some((b) => b.length >= 8 && f.includes(b))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
@@ -362,8 +380,16 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all(), 'participants-after');
   const seen = new Set(validResults.map((x) => x.id));
-  const late = after.filter((x) => !seen.has(x.id));
-  return { recorded, skipped, failed, total: validResults.length, late: late.filter((x) => Number.isSafeInteger(x.id) && x.id > 0) };
+  const lateAll = after.filter((x) => !seen.has(x.id) && Number.isSafeInteger(x.id) && x.id > 0);
+  // متأخر سجّله سطح آخر حاضرًا أُعلن «لسه ناقص» بلا قراءة حالته
+  // (مراجعة 06:26 منفذة): المتأخر الناقص بس يُسمّى ناقصًا.
+  const late = [];
+  for (const x of lateAll) {
+    const st = await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
+      .bind(date, x.id).first().catch(() => null);
+    if (normalizeStatus(st?.status) !== 'present') late.push(x);
+  }
+  return { recorded, skipped, failed, total: validResults.length, late };
 }
 
 // ── Telegram API ──────────────────────────────────────────────────────────
@@ -964,7 +990,7 @@ async function usersScreen(env, page = 0, focusId = null) {
   if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
   // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
-  const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: u.display_name || u.telegram_id })));
+  const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: scrubSecrets(env, u.display_name || u.telegram_id) }))); // display_name خارج الحجب سلّم توكنًا لصاحبه (مراجعة 06:26)
   const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? `${safeName(role)} ⚠️ دور غير معروف`; // القائمة عرضته خامًا بلا علامة (مراجعة 03:26)
   const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
@@ -1014,7 +1040,7 @@ async function userDetailScreen(env, telegramId) {
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
   const staleOwner = u.role === 'owner' && Number(u.telegram_id) !== envOwnerId;
   const text = [
-    `👤 ${safeName(u.display_name)}`,
+    `👤 ${safeName(scrubSecrets(env, u.display_name))}`,
     `الرقم: ${u.telegram_id}`,
     `الدور: ${staleOwner ? 'مالك قديم ⚠️ — يُعامل admin لحد ما تخفّضه من الزرار تحت' : (ROLE_AR[u.role] ?? `${safeName(u.role)} ⚠️ دور غير معروف — أزرار الدور مقفولة، صلّحه بـ/adduser أو الحذف وإعادة الإضافة`)}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
@@ -2008,7 +2034,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             await reply(
               env,
               ctx,
-              `متأكد إنك عاوز تحذف «${safeName(target.display_name)}» (${target.telegram_id}، ${ROLE_AR[targetRole] ?? safeName(targetRole)}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
+              `متأكد إنك عاوز تحذف «${safeName(scrubSecrets(env, target.display_name))}» (${target.telegram_id}، ${ROLE_AR[targetRole] ?? safeName(targetRole)}) نهائيًا؟\n(التعطيل أأمن لو ممكن يرجع.)`,
               inline([
                 [btn('🗑️ أيوه، احذف', `udel2:${targetId}:${await nameTag(targetRole)}:${target.can_view === 1 ? 1 : 0}:${target.can_edit === 1 ? 1 : 0}:${target.active === 1 ? 1 : 0}:${await nameTag(target.display_name)}`)],
                 [btn('⬅️ رجوع', `user:${targetId}`)],
@@ -2033,15 +2059,24 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, '⚠️ ده مالك — ما بيتحذفش من هنا.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'owner-protected' };
             }
-            const del = await env.DB.prepare(`DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`)
-              .bind(targetId)
-              .run();
+            // البصمة فُحصت بقراءة والحذف كان بلا شرطها فتجسيد جديد وصل
+            // بينهما حُذف بإعلان نجاح (تدريب+مراجعة 06:26 منفذان): الحالة
+            // الخام المتوقعة داخل DELETE نفسه، وصفر تغييرات = اتغيّر.
+            const del = await env.DB.prepare(
+              `DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'
+                 AND display_name IS ? AND role IS ? AND can_view IS ? AND can_edit IS ? AND active IS ?`,
+            ).bind(targetId, target.display_name ?? null, target.role ?? null,
+              target.can_view ?? null, target.can_edit ?? null, target.active ?? null).run();
             const deleted = del && del.success !== false && del.meta?.changes === 1;
             const genOk = deleted ? await bumpUserGen(env, targetId) : true;
             const screen = await usersScreen(env);
             if (!deleted) { // changes=0 أُعلن «اتحذف» والمستخدم باقٍ (مراجعة 05:56)
-              await reply(env, ctx, `⚠️ الحذف ما اتكتبش في قاعدة البيانات فالمستخدم لسه موجود — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
-              return { handled: true, reason: 'write-failed' };
+              const stillThere = await env.DB.prepare('SELECT telegram_id FROM telegram_users WHERE telegram_id = ?')
+                .bind(targetId).first().catch(() => null);
+              await reply(env, ctx, stillThere && del?.success !== false
+                ? `⚠️ المستخدم اتغيّر لحظة الحذف فما اتحذفش — راجع وأكّد من جديد.\n\n${screen.text}`
+                : `⚠️ الحذف ما اتكتبش في قاعدة البيانات فالمستخدم لسه موجود — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
+              return { handled: true, reason: stillThere && del?.success !== false ? 'stale-delete' : 'write-failed' };
             }
             await reply(env, ctx, genOk ? `اتحذف ✅\n\n${screen.text}` : `اتحذف ✅ بس إبطال الأزرار القديمة فشل — ما تستخدمش أزرار شاشات قديمة.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
             return { handled: true, action };
@@ -2138,7 +2173,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       await sendMessage(
         env,
         chatId,
-        menuText(env, user, `أهلًا ${safeName(user.display_name)} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`) + boardUrlWarning,
+        menuText(env, user, `أهلًا ${safeName(scrubSecrets(env, user.display_name))} 🌙\n🕌 مبادرة رجال الفجر — اختار من القائمة:`) + boardUrlWarning,
         mainMenu(env, user),
         fetchFn,
         threadId,
