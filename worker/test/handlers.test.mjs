@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, fitTelegramText, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage } from '../src/bot.js';
+import { displayLabels, fitTelegramText, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -5644,4 +5644,35 @@ test('حارس الخطة: توأم قرآني وترميزات سر ومعزو�
   }) };
   assert.equal(await rs2({ DB: dbCell }, { date: '2026-12-31', participantId: 1, status: null, updatedBy: 'test', expected: null }),
     'conflict', 'مسح مجهول+معروف أعلن نجاحًا كاذبًا');
+});
+
+test('حارس الخطة: حدود 14:56 — مالك 15 رقمًا وcharset كبيرة وHTTP حاسم ونص نتيجة وسر مقسوم وstart_date متعارض ونوع مجهول', async () => {
+  const owner = await getBotUser({ OWNER_TELEGRAM_ID: '123456789012345', BOT_TOKEN: '1:x' }, 123456789012345);
+  assert.equal(owner?.role, 'owner', 'مالك 15 رقمًا اتقفل برّه البوت');
+  const cs = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json; charset=UTF-8', authorization: 'Bearer admintoken' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1 }),
+  }), { VIEW_TOKEN: 'viewtoken', ADMIN_TOKEN: 'admintoken' });
+  assert.notEqual(cs.status, 415, 'charset=UTF-8 كبيرة اترفضت كترميز غير مدعوم');
+  await assert.rejects(
+    tg({ BOT_TOKEN: '1:x' }, 'sendMessage', {}, async () => new Response(
+      JSON.stringify({ ok: false, error_code: 400, parameters: { retry_after: 600 } }),
+      { status: 429, headers: { 'content-type': 'application/json' } })),
+    (e) => e.errorCode === 429 && e.retryAfter === 600, 'HTTP 429 بجسم 400 أخفى flood');
+  await assert.rejects(
+    sendMessage({ BOT_TOKEN: '1:x' }, 999, 'نص أصلي', undefined, async () => new Response(
+      JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 }, text: 'نص تاني' } }),
+      { status: 200, headers: { 'content-type': 'application/json' } })),
+    /contract mismatch/, 'نص نتيجة مختلف اتحسب توصيلًا');
+  const secret = 'A'.repeat(20) + 'B'.repeat(20);
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'A'.repeat(20)), '«محجوب»', 'نصف سر في حقل اتبث');
+  const db = { prepare: () => ({ bind() { return this; },
+    all: async () => ({ results: [
+      { key: 'start_date', value: '2026-12-25' }, { key: 'start_date', value: '2026-12-27' }] }),
+    first: async () => null, run: async () => ({ success: true, meta: { changes: 1 } }) }) };
+  assert.equal((await getSettings({ DB: db })).startDateInvalid, true, 'تعارض start_date بلا علم تحذير');
+  const unknown = await handleUpdate({ update_id: 5, my_chat_member: { from: { id: 999 } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x' }, async () => { throw new Error('no call'); });
+  assert.equal(unknown.reason, 'unsupported-update:my_chat_member');
 });

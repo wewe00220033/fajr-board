@@ -214,3 +214,12 @@ test('حارس الخطة: علامة صفرية ومسافة وحالة بنف�
   assert.equal(normalizeStatus('\uFE0F حاضر'), STATUS.PRESENT);
   assert.equal(computeStreak(5, ['\u200B غائب']).streak, 0, 'غياب بعلامة ومسافة ضخّم السلسلة');
 });
+
+test('حارس الخطة: حالة مؤنثة/مصدر لا تسقط ناقصًا (14:56)', () => {
+  assert.equal(normalizeStatus('حاضرة'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('حضور'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('غائبة'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('غايبة'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('غياب'), STATUS.ABSENT);
+  assert.equal(computeStreak(15, ['present', 'غائبة', 'present']).streak, 1, 'غياب مؤنث ضخّم السلسلة');
+});

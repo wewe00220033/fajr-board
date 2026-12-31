@@ -19,11 +19,16 @@ export const STATUS = Object.freeze({
 const STATUS_ALIASES = new Map([
   ['present', STATUS.PRESENT],
   ['حاضر', STATUS.PRESENT],
+  ['حاضرة', STATUS.PRESENT], // مؤنث كارما سقط ناقصًا فضخّم السلسلة (تدريب 14:56)
+  ['حضور', STATUS.PRESENT],
   ['✓', STATUS.PRESENT],
   ['✔', STATUS.PRESENT],
   ['absent', STATUS.ABSENT],
   ['غائب', STATUS.ABSENT],
   ['غايب', STATUS.ABSENT], // إملاء مصري بلا همزة سقط ناقصًا فضخّم السلسلة (تدريب 12:26)
+  ['غائبة', STATUS.ABSENT],
+  ['غايبة', STATUS.ABSENT],
+  ['غياب', STATUS.ABSENT],
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],
   ['✕', STATUS.ABSENT],

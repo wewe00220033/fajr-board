@@ -176,7 +176,10 @@ export const scrubSecrets = (env, text) => {
       ? [b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, '')].filter((x) => x.length >= 8)
       : [];
-    if ((v && out.trim() === v)
+    // نصفا سر في حقلين اتبثا قابلين للتركيب (مراجعة 14:56): أي حقل
+    // مقطع متصل طويل من سر يُحجب وحده.
+    const seg = out.trim();
+    if ((seg.length >= 12 && v.includes(seg)) || (v && out.trim() === v)
       || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || (reversed && (f.includes(reversed) || f.includes(squash(reversed))))
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
           || (hex.length >= 8 && f.toLowerCase().includes(hex))
@@ -238,8 +241,11 @@ export async function getSettings(env) {
     })(),
     // قيمة فاسدة ابتُلعت في اللوج بس فكل الأسطح سقطت للبداية الثابتة
     // والمالك لا يعرف (مراجعة 10:26): علم صريح يصل لشاشة المالك.
-    startDateInvalid: typeof raw.start_date === 'string' && raw.start_date.trim() !== ''
-      && !isValidDateString(raw.start_date.trim()),
+    // تعارض مكرر/blob ابتُلع بلا علم عكس الفاسد النصي (مراجعة 14:56)
+    startDateInvalid: conflictKeys.has('start_date')
+      || (raw.start_date !== undefined && typeof raw.start_date !== 'string')
+      || (typeof raw.start_date === 'string' && raw.start_date.trim() !== ''
+        && !isValidDateString(raw.start_date.trim())),
     // صالح الصيغة خارج النطاق (قبل البداية أو مستقبلي بخطأ سنة) ابتُلع
     // بلا تحذير والتذكيرات وقفت خضراء (تدريب 13:26): علم نطاق صريح.
     startDateOutOfRange: (() => {
@@ -444,8 +450,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // expected=present، والمقارنة الحرفية قفلت الخلية للأبد (مراجعة 01:26
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
-  const PRESENT_ALIASES = "'present', 'حاضر', '✓', '✔'";
-  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘'";
+  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔'"; // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
+  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘'";
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -470,7 +476,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -629,7 +635,10 @@ export async function tg(env, method, payload, fetchFn = fetch) {
     const rawCode = typeof data?.error_code === 'number' && Number.isInteger(data.error_code)
       ? data.error_code
       : typeof data?.error_code === 'string' && /^\d+$/.test(data.error_code) ? Number(data.error_code) : NaN;
-    err.errorCode = rawCode > 0 ? rawCode : res.status;
+    // حالة HTTP حاسمة لـ429/403: جسم بجسم error_code مخالف (وسيط/WAF)
+    // أخفى flood فكملت الحلقة ولم تُحفظ المهلة (مراجعة 14:56).
+    err.errorCode = (res.status === 429 || res.status === 403) ? res.status
+      : rawCode > 0 ? rawCode : res.status;
     // 200 بجسم غير مقروء: الرسالة قد تكون وصلت فعلًا، فالنتيجة غامضة
     // لا فشل مؤكد (تدريب 19:56 منفذ: فك الحجز كرّر التذكير).
     if (res.ok && data?.ok !== true) err.ambiguous = true; // مغلّف مشوّه على 200: قد يكون وصل فعلًا
@@ -639,12 +648,13 @@ export async function tg(env, method, payload, fetchFn = fetch) {
       ? rawRetry
       : typeof rawRetry === 'string' && /^\d+$/.test(rawRetry) ? Number(rawRetry) : NaN;
     if (retryAfter >= 0) err.retryAfter = retryAfter;
+    else { const hs = res.headers?.get?.('retry-after'); if (typeof hs === 'string' && /^\d+$/.test(hs.trim())) err.retryAfter = Number(hs.trim()); }
     // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
     // رد بوت لم يوقف التذكير و429 التذكير لم يوقف الردود، وقيمة شاذة
     // (315360000) قفلت التذكيرات لسنين. الحفظ مركزي هنا بسقف معلن،
     // وفشل الحفظ لا يخفي خطأ Telegram الأصلي.
-    if (err.errorCode === 429 && env.DB && Number.isFinite(retryAfter) && retryAfter >= 0) {
-      const capped = Math.min(retryAfter, TG_RETRY_CAP_SECONDS);
+    if (err.errorCode === 429 && env.DB && Number.isFinite(err.retryAfter) && err.retryAfter >= 0) {
+      const capped = Math.min(err.retryAfter, TG_RETRY_CAP_SECONDS);
       try {
         const saved = await env.DB.prepare(
           // قيمة مخزنة فوق السقف فساد كان يمنع أي حفظ مسقوف جديد للأبد
@@ -674,9 +684,15 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     // نتيجة لكل طريقة، والمخالف غامض لا نجاح مؤكد.
     // كائن فارغ/بلا chat/message_id كان توصيلًا مؤكدًا يستهلك حجز
     // التذكير (مراجعة 07:26 منفذة): الهوية شرط حضور لا غياب خطأ.
+    const expectedCbs = (replyMarkup?.inline_keyboard ?? []).flat().map((b) => b.callback_data).filter(Boolean);
+    const gotCbs = (result?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data);
     const bad = !result || typeof result !== 'object' || Array.isArray(result)
       || Number(result.chat?.id) !== Number(chatId)
-      || !Number.isSafeInteger(result.message_id) || result.message_id <= 0;
+      || !Number.isSafeInteger(result.message_id) || result.message_id <= 0
+      // نص/أزرار مختلفة عن المرسل اتحسبت توصيلًا (مراجعة 14:56)
+      || (typeof result.text === 'string' && result.text !== text)
+      || (expectedCbs.length > 0 && result.reply_markup !== undefined
+        && !expectedCbs.every((c) => gotCbs.includes(c)));
     if (bad) {
       const err = new Error('Telegram sendMessage result contract mismatch');
       err.ambiguous = true;
@@ -1768,6 +1784,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     }
     return { handled: true, reason: 'edited-message' };
   }
+  // أنواع غير معروفة (my_chat_member/inline_query/reaction) ابتُلعت
+  // بسبب no-sender المضلل وبلا لوج (تدريب 14:56): تُسمّى وتُسجَّل.
+  if (!update?.message && !update?.callback_query) {
+    const kind = Object.keys(update ?? {}).find((k) => k !== 'update_id') ?? 'empty';
+    console.error('bot unsupported update type ignored:', kind);
+    return { handled: false, reason: `unsupported-update:${kind}` };
+  }
   const callback = update?.callback_query;
   // مرسل بوت لا يُعامل كشخص مسجل مهما طابق رقمه (مراجعة 23:56)
   if (callback?.from?.is_bot || update?.message?.from?.is_bot) {
@@ -1887,7 +1910,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     callbackAnswered = true;
     try {
       // قص code points لا UTF-16 يقطع surrogate (مراجعة 17:56)
-      await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? [...String(text)].slice(0, 200).join('') : text }, fetchFn);
+      const answered = await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: text ? [...String(text)].slice(0, 200).join('') : text }, fetchFn);
+      // result:false صريح نفّذ الكتابة كأنه نجاح (مراجعة 14:56): وقوف
+      if (answered === false) return false;
       return true;
     } catch (err) {
       // 429 في إجابة الزر كان يُبتلع ويكمل الفعل تعديلًا/إرسالًا فيفاقم

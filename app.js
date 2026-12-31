@@ -1,4 +1,4 @@
-/* fajr-ui v97
+/* fajr-ui v98
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1799,7 +1799,8 @@ async function init() {
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1' && location.hostname !== '[::1]') return;
-  navigator.serviceWorker.register('sw.js').catch(() => {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }) // فحص تحديث SW من كاش HTTP أخّر الإصلاح (تدريب 14:56)
+    .catch(() => {
     /* من غير Service Worker اللوحة شغالة عادي، بس من غير كاش أوفلاين */
   });
 }

@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v97';
+const CACHE = 'fajr-board-v98';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=97',
-  'app.js?v=97',
+  'styles.css?v=98',
+  'app.js?v=98',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -204,7 +204,12 @@ self.addEventListener('fetch', (event) => {
   try {
     pathname = url.pathname.split('/').map((seg) => decodeURIComponent(seg)).join('/');
   } catch { return; }
-  if (pathname.endsWith('/config.js')) return;               // الإعدادات: شبكة بس
+  if (pathname.endsWith('/config.js')) {
+    // تجاوز كاش SW لا يلغي كاش HTTP: config قديم بعد تدوير التوكن
+    // عاش لحد freshness الاستضافة (تدريب 14:56): شبكة بلا كاش صراحة.
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
   if (pathname.includes('/api/')) return;                     // أي API على نفس الأصل: شبكة بس
 
   if (request.mode === 'navigate' || pathname.endsWith('/app.js') || pathname.endsWith('/styles.css')) {
@@ -245,7 +250,7 @@ self.addEventListener('fetch', (event) => {
           ? new Request(request.url, { signal: hangGuard.signal, credentials: 'same-origin' })
           : new Request(request, { signal: hangGuard.signal }))
         : request;
-      const network = fetch(networkRequest)
+      const network = (() => { try { return fetch(networkRequest, { cache: 'reload' }); } catch { return fetch(networkRequest); } })() // network-first كانت تُشبَع من كاش HTTP (تدريب 14:56)
         .then((response) => {
           if (response.ok && !typeMatches(request, response)) {
             // محتوى غلط النوع (صيانة/SPA fallback): النسخة السليمة أولى

@@ -476,6 +476,18 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       if (!eligibleNow) { recheckFailed = true; break; }
       if (!eligibleNow.includes(chatId)) { revokedDuringDelivery += 1; continue; }
     }
+    // فحص الأهلية await بعد فحص الاكتمال أعاد فتح سباق اتهام مسجَّلين
+    // (مراجعة 14:56): اكتمال أخير بعد الأهلية وقبل الإرسال مباشرة،
+    // ونافذة إلغاء الأهلية الباقية أصغر وموثقة هنا.
+    {
+      const lastFresh = await getBoardData(env).catch(() => null);
+      if (!lastFresh) { recheckFailed = true; break; }
+      if (!lastFresh.participants.length) { noParticipantsDuringDelivery = true; break; }
+      if (dayCompleteness(lastFresh.participants, lastFresh.records[date]).complete && !(lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length)) {
+        completedDuringDelivery = true; break;
+      }
+      text = reminderText(date, missingNames(lastFresh.participants, lastFresh.records[date]), lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
+    }
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);
       delivered += 1;

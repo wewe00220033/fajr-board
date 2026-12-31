@@ -115,6 +115,7 @@
    ```bash
    curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
      -d "url=<WORKER_URL>/telegram/webhook" \
+     -d 'allowed_updates=["message","edited_message","callback_query"]' \
      -d "secret_token=<WEBHOOK_SECRET>"
    ```
 
