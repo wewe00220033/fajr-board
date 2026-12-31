@@ -2429,7 +2429,7 @@ test('حارس الخطة: دور بصيغة Unicode قريبة وسقف طول 
 
 test('حارس الخطة: حجز تحديث غير مكتمل يُسترد والإتمام يُختم', async () => {
   // موت التنفيذ بعد الحجز ابتلع الأمر نهائيًا (تدريب 06:56 منفذ):
-  // استرداد حجز أقدم من 5 دقائق بلا ختم، وختم إتمام بـseen_at مستقبلي.
+  // استرداد حجز أقدم من 21 دقيقة بلا ختم (بعد نافذة قبول الأمر)، وختم إتمام بـseen_at مستقبلي.
   const { handleUpdate } = await import('../src/bot.js');
   const sqls = [];
   const DB = { prepare: (sql) => ({
@@ -2443,7 +2443,7 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
   await handleUpdate(
     { update_id: 720001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn);
-  const reclaim = sqls.findIndex((s) => s.includes("seen_at < datetime('now', '-5 minutes')"));
+  const reclaim = sqls.findIndex((s) => s.includes("seen_at < datetime('now', '-21 minutes')"));
   const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
   assert.ok(reclaim >= 0 && reclaim < claim, 'استرداد الحجز القديم غائب أو بعد الحجز');
   assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
@@ -4678,5 +4678,70 @@ test('حارس الخطة: مشاهد والكل حاضر وustale وهمي وme
     from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/today' } }, envBot, fetchFn);
   claimThrows = false;
   assert.equal(edited.handled, false, 'رمي حجز التعديل اتختم تم');
+  db.close();
+});
+
+test('حارس الخطة: مغلّف Telegram بأنواع صارمة وقص خام ودور مجهول وstatus NULL (02:56)', async () => {
+  const { tg, safeName } = await import('../src/bot.js');
+  const envTg = { BOT_TOKEN: '424242424:x' };
+  // تدريب 02:56: ok:"false" نصية اتحسبت توصيلًا ناجحًا.
+  await assert.rejects(
+    tg(envTg, 'sendMessage', {}, async () => new Response(
+      JSON.stringify({ ok: 'false', error_code: 403, description: 'blocked' }),
+      { headers: { 'content-type': 'application/json' } })),
+    (err) => err.errorCode === 403 && err.ambiguous === true,
+    'مغلّف ok نصية عدّى نجاحًا أو بلا غموض');
+  // error_code:"429" نصية ضيّعت إشارة flood-wait.
+  await assert.rejects(
+    tg(envTg, 'sendMessage', {}, async () => new Response(
+      JSON.stringify({ ok: false, error_code: '429', parameters: { retry_after: 30 } }),
+      { status: 429, headers: { 'content-type': 'application/json' } })),
+    (err) => err.errorCode === 429 && err.retryAfter === 30,
+    'error_code نصية لم تُطبَّع رقميًا');
+  // قص خام قبل المسح: اسم مليون حرف يرجع بسرعة وبنفس سقف المخرج.
+  const t0 = Date.now();
+  const capped = safeName('أ'.repeat(1000000));
+  assert.ok(Date.now() - t0 < 100, 'safeName لاسم مليون حرف بطيء رغم القص الخام');
+  assert.ok(capped.length <= 256, 'مخرج safeName فوق السقف');
+
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (55555, 'غريب', 'superuser', 1, 1, 1), (66666, 'محرر', 'admin', 0, 1, 1)").run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB,
+    BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: 'tok-secret-test' };
+  // مشرف تسجيل بلا مشاهدة لا يأخذ رابط التوكن الكامل (مهمتا 16/649).
+  await handleUpdate({ message: { from: { id: 66666 }, chat: { id: 66666, type: 'private' }, text: '/start' } }, envBot, fetchFn);
+  assert.ok(!JSON.stringify(sent).includes('#admin='), 'رابط توكن المشرف وصل لمشرف بلا مشاهدة');
+  // دور مجهول: تحذير صريح وبلا زر urole ميت.
+  sent.length = 0;
+  await handleUpdate({ callback_query: { id: 'u1', from: { id: 999 }, data: 'users',
+    message: { message_id: 1, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  const detailBtn = JSON.stringify(sent).match(/"callback_data":"([^"]*55555[^"]*)"/)?.[1];
+  assert.ok(detailBtn, 'زر تفاصيل المستخدم المجهول الدور غائب');
+  sent.length = 0;
+  await handleUpdate({ callback_query: { id: 'u2', from: { id: 999 }, data: detailBtn,
+    message: { message_id: 1, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('دور غير معروف')), 'دور مجهول بلا تحذير صريح');
+  assert.ok(!JSON.stringify(sent).includes('urole:'), 'زر دور ميت معروض لدور مجهول');
+  // status=NULL في قاعدة قديمة: الكل حاضر يسجّله لا يتخطاه كغائب.
+  db.prepare("INSERT INTO participants (id, name, sort, active) VALUES (9, 'سليم', 9, 1)").run();
+  // قاعدة قديمة بمخطط بلا NOT NULL: إعادة إنشاء الجدول بلا القيد.
+  db.exec("ALTER TABLE records RENAME TO records_new; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id))");
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-28', 9, NULL)").run();
+  const all = await recordAllPresent({ DB }, '2026-12-28', 'test');
+  assert.ok(!all.skipped.some((x) => x.id === 9), 'سجل NULL اتخطى كغائب ضمني');
+  assert.equal(db.prepare('SELECT status FROM records WHERE participant_id = 9').get().status, 'present');
   db.close();
 });

@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 351, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 353, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=75"><script src="app.js?v=75"></script>',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=76"><script src="app.js?v=76"></script>',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=75') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=76') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1341,8 +1341,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 811,
-    'worker/test/handlers.test.mjs': 640,
+    'test/agreement.test.mjs': 816,
+    'worker/test/handlers.test.mjs': 650,
     'worker/test/reminders.test.mjs': 137,
     'worker/test/streaks.test.mjs': 52,
   };
@@ -1491,7 +1491,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=75"><script src="app.js?v=75"></script>',
+      text: async () => '<link href="styles.css?v=76"><script src="app.js?v=76"></script>',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1514,7 +1514,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=75', 'index.html', 'styles.css?v=75'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=76', 'index.html', 'styles.css?v=76'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1787,7 +1787,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=75']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=76']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2308,7 +2308,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 654, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 656, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2820,7 +2820,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=75"><script src="app.js?v=75"></script>',
+      '<link href="styles.css?v=76"><script src="app.js?v=76"></script>',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3203,4 +3203,21 @@ test('حارس الخطة: تعارض CAS فردي لا يوقف باقي الت
     'الاسترداد يفترض الناجحين بادئة القائمة رغم تعارض أوسط');
   assert.doesNotMatch(rec, /entries\.slice\(0, savedCount\)/,
     'استرداد البادئة القديم باقٍ');
+});
+
+test('حارس الخطة: تأكيد تحصيل حاصل مرفوض وتوصيل جزئي أحمر وختم فاشل 500 (02:56)', () => {
+  // طفرة M5 تسربت: تحويل تأكيد حقيقي لصيغة تحصيل حاصل عدّى لأن حد
+  // التأكيدات يعدّ نصيًا. المسح على كل مصادر الاختبار، وصيغته مكتوبة
+  // مهربة فلا يطابق نفسه.
+  assert.doesNotMatch(allTestSources, /assert\.ok\(\s*(?:true|1|'[^']*'|"[^"]*")\s*[,)]/,
+    'تأكيد تحصيل حاصل في اختبار ما');
+  assert.doesNotMatch(allTestSources, /assert\.(?:equal|strictEqual)\(\s*([A-Za-z_$][\w$]*)\s*,\s*\1\s*[,)]/,
+    'مقارنة متغير بنفسه في اختبار ما');
+  // مراجعة 02:56: توصيل جزئي موقوف بإعادة فحص فاشلة ظهر cron أخضر.
+  assert.match(workerIndex, /result\.recheckFailed \|\| result\.noParticipantsDuringDelivery/,
+    'أعلام إيقاف التوصيل الجزئي خارج شرط رمي scheduled');
+  assert.match(workerIndex, /result\.delivered < \(result\.recipients\?\.length \?\? 0\) && !result\.completedDuringDelivery/,
+    'ثابت التوصيل الجزئي العام غائب من scheduled');
+  assert.match(workerIndex, /result\?\.stampFailed\) return new Response\('stamp failed', \{ status: 500 \}\)/,
+    'فشل ختم الحجز يرجع 200 فيعيد منح صلاحية عند إعادة تسليم متأخرة');
 });

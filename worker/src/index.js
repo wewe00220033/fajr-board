@@ -285,7 +285,11 @@ async function handleWebhook(request, env) {
     return new Response('ok', { status: 200 });
   }
   try {
-    await handleUpdate(update, env);
+    const result = await handleUpdate(update, env);
+    // فشل ختم إتمام الحجز مع 200 كان يترك إعادة تسليم متأخرة تعيد منح
+    // admin فوق تخفيض أحدث (مراجعة 02:56 منفذة): 500 يدعو Telegram
+    // لإعادة تسليم سريعة والحجز لسه جارٍ فيُختم كتكرار لا إعادة تنفيذ.
+    if (result?.stampFailed) return new Response('stamp failed', { status: 500 });
   } catch (err) {
     console.error('webhook error:', err);
   }
@@ -335,9 +339,12 @@ export default {
       runReminders(env)
         .then((result) => {
           console.log('reminders:', JSON.stringify(result));
+          // إعادة فحص فاشلة/صفر مشاركين أثناء الإرسال أوقفا باقي المستلمين
+          // وبقيت الخانة مستهلكة وcron أخضر (مراجعة 02:56 منفذة): أي توصيل
+          // جزئي بلا اكتمال أثناء الإرسال أحمر، لا قائمة أعلام فقط.
           // فحص 18:56 بدليل Cloudflare: أول waitUntil يفشل يُسجَّل حالة
           // التشغيلة، وابتلاع الفشل يخلي Past Events تقول نجاح كاذب.
-          if (result.reason === 'no-delivery' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.reason === 'missed-evening' || result.reason === 'claim-failed' || result.reason === 'rate-limited' || result.reason === 'ambiguous-delivery' || result.failures?.length || result.releaseFailed || result.missedMorning || result.missedEvening || result.missedEveningCheckFailed) {
+          if (result.recheckFailed || result.noParticipantsDuringDelivery || (result.sent && result.delivered < (result.recipients?.length ?? 0) && !result.completedDuringDelivery) || result.reason === 'no-delivery' || result.reason === 'no-participants' || result.reason === 'missed-morning' || result.reason === 'missed-evening' || result.reason === 'claim-failed' || result.reason === 'rate-limited' || result.reason === 'ambiguous-delivery' || result.failures?.length || result.releaseFailed || result.missedMorning || result.missedEvening || result.missedEveningCheckFailed) {
             throw new Error(`reminders failed: ${result.reason ?? 'partial-delivery'}`);
           }
         })

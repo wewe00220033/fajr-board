@@ -220,7 +220,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE lower(trim(records.status, ${SQL_WS})) NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(lower(trim(records.status, ${SQL_WS})), '') NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -339,14 +339,17 @@ export async function tg(env, method, payload, fetchFn = fetch) {
     throw err;
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok) {
+  // مغلّف بأنواع مشوّهة (ok:"false" نصية) اتحسب توصيلًا ناجحًا واستهلك
+  // حجز التذكير (تدريب 02:56 منفذ): العقد بالنوع لا بالحقيقة العامة.
+  if (!res.ok || data?.ok !== true) {
     const err = new Error(`Telegram ${method} failed: ${data?.description ?? res.status}`);
     // 429 إشارة إيقاف عالمية بمهلة retry_after صريحة؛ رمي الوصف بس
     // ضيّعها وكملت الحلقة تفاقم الحظر (تدريب 17:14 منفذ).
-    err.errorCode = data?.error_code ?? res.status;
+    const rawCode = Number(data?.error_code);
+    err.errorCode = Number.isFinite(rawCode) && rawCode > 0 ? rawCode : res.status; // "429" نصية ضيّعت إشارة flood-wait (تدريب 02:56)
     // 200 بجسم غير مقروء: الرسالة قد تكون وصلت فعلًا، فالنتيجة غامضة
     // لا فشل مؤكد (تدريب 19:56 منفذ: فك الحجز كرّر التذكير).
-    if (res.ok && !data) err.ambiguous = true;
+    if (res.ok && data?.ok !== true) err.ambiguous = true; // مغلّف مشوّه على 200: قد يكون وصل فعلًا
     const retryAfter = Number(data?.parameters?.retry_after);
     if (Number.isFinite(retryAfter) && retryAfter >= 0) err.retryAfter = retryAfter;
     // حظر flood-wait حالة بوت كاملة لا مسار واحد (مراجعة 18:26): 429 من
@@ -505,9 +508,11 @@ const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
 // برسالة «جرّب تاني» الحتمية (تدريب 14:56 منفذ): تعقيم عند العرض —
 // سطر واحد وسقف طول — مهما كان مصدر الاسم في القاعدة.
 export const safeName = (name) => {
+  // قصّ خام 4096 قبل أي مسح/تقطيع: اسم مليون حرف كلّف نصف ثانية في
+  // كل قراءة رغم سقف المخرج (تدريب 02:56 منفذ).
   // قصّ UTF-16 كان يقطع إيموجي لنصف surrogate وحيد في رسالة Telegram
   // (مراجعة 15:26): القص بحدود code points وتنظيف الوحيد الوارد.
-  const flat = String(name ?? '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
+  const flat = String(name ?? '').slice(0, 4096).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/\s+/g, ' ').trim();
   // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
@@ -646,7 +651,7 @@ function mainMenu(env, user) {
   const urlRow = boardUrlButton(env);
   if (urlRow && canView(user)) rows.push(urlRow);
   const adminBoardUrl = safeBoardUrl(env);
-  if (adminBoardUrl && String(env.ADMIN_TOKEN ?? '').trim() && canEdit(user)) { // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
+  if (adminBoardUrl && String(env.ADMIN_TOKEN ?? '').trim() && canEdit(user) && canView(user)) { // مشرف تسجيل بلا مشاهدة أخذ توكنًا يفتح اللوحة كاملة (مراجعة 02:56، مهمتا 16/649) // توكن بياض فقط صنع زر #admin= فارغًا (مراجعة 12:56)
     rows.push([{ text: '🔐 فتح الموقع كمشرف (للتسجيل)', url: adminBoardUrl + '#admin=' + encodeURIComponent(String(env.ADMIN_TOKEN).trim()) }]);
   }
   // صلاحية اتمنحت بعد رسم القائمة ما كانتش تبان إلا بـ/start جديد يخمّنه
@@ -919,7 +924,7 @@ async function userDetailScreen(env, telegramId) {
   const text = [
     `👤 ${safeName(u.display_name)}`,
     `الرقم: ${u.telegram_id}`,
-    `الدور: ${staleOwner ? 'مالك قديم ⚠️ — يُعامل admin لحد ما تخفّضه من الزرار تحت' : (ROLE_AR[u.role] ?? safeName(u.role))}`,
+    `الدور: ${staleOwner ? 'مالك قديم ⚠️ — يُعامل admin لحد ما تخفّضه من الزرار تحت' : (ROLE_AR[u.role] ?? `${safeName(u.role)} ⚠️ دور غير معروف — أزرار الدور مقفولة، صلّحه بـ/adduser أو الحذف وإعادة الإضافة`)}`,
     `يقدر يشوف: ${u.can_view ? 'أيوه' : 'لأ'}`,
     // دور خام owner قال «أيوه» وcan_edit=0 فعليًا لا (مراجعة 22:56) — تعليق كود لا نص رسالة (مراجعة 00:26)
     `يقدر يسجّل: ${canEdit(staleOwner ? { ...u, role: 'admin' } : u) ? 'أيوه' : 'لأ'}${u.role === 'viewer' && u.can_edit ? ' (can_edit مضبوطة بس المشاهد ما يسجّلش)' : ''}`,
@@ -932,7 +937,7 @@ async function userDetailScreen(env, telegramId) {
     rows.push([btn('⬅️ المستخدمين', 'users')]);
     return { text: `${text}\n⚠️ جيل أزرار المستخدم ده فاسد في الإعدادات، فأزرار التغيير مقفولة لحد ما يتصلح يدويًا.`, replyMarkup: inline(rows) };
   }
-  if (u.role !== 'owner') {
+  if (u.role === 'admin' || u.role === 'viewer') { // دور مجهول: زر ترقية كان حلقة ميتة برسالة «اتغيّر» كاذبة (مراجعة 02:56)
     rows.push([
       btn(
         u.role === 'admin' ? '⬇️ تخفيض لـ viewer' : '⬆️ ترقية لـ admin',
@@ -1227,10 +1232,12 @@ async function claimUpdate(env, updateId) {
     "DELETE FROM processed_updates WHERE (done = 1 AND seen_at < datetime('now')) OR (done = 0 AND seen_at < datetime('now', '-2 days'))",
   ).run().catch((err) => console.error('bot claim cleanup failed:', err)); // فشل تنظيف صامت يراكم صفوفًا تبتلع معرّفًا معاد تدويره (مراجعة 13:26)
   // حجز بلا إتمام: موت التنفيذ بعد الحجز وقبل الأثر كان يبتلع الأمر
-  // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). حجز أقدم من
-  // 5 دقائق بلا ختم إتمام (seen_at مستقبلي عند الإتمام) يُسترد.
+  // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). الاسترداد
+  // بعد 21 دقيقة لا 5: نافذة قبول /adduser (15 دقيقة + 5 انحراف مستقبلي)
+  // كانت تتداخل مع الاسترداد فإعادة تسليم بينهما أعادت منح admin فوق
+  // تخفيض أحدث (تدريب 02:56 منفذ)؛ بعد 21 الأمر منتهي العمر أصلًا.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE update_id = ? AND (done NOT IN (0, 1) OR (seen_at < datetime('now', '-5 minutes') AND seen_at > datetime('now', '-2 days')))",
+    "DELETE FROM processed_updates WHERE update_id = ? AND (done NOT IN (0, 1) OR (seen_at < datetime('now', '-21 minutes') AND seen_at > datetime('now', '-2 days')))",
   ).bind(updateId).run().catch(() => {});
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
