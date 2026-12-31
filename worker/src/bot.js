@@ -193,7 +193,18 @@ export async function getSettings(env) {
   const results = assertD1Read(await env.DB.prepare(
     "SELECT key, value FROM settings WHERE key IN ('title','showStreaks','showTable','showRecordCard','start_date')",
   ).all(), 'settings');
-  const raw = Object.fromEntries(results.map((r) => [r.key, r.value]));
+  // صفوف settings مكررة (قاعدة بلا PK): آخر-يكسب رهينة ترتيب الصفوف
+  // (مراجعة 10:56 منفذة): المتطابق يُطوى والمتعارض يسقط للافتراضي معلنًا.
+  const raw = {}; const conflictKeys = new Set();
+  for (const r of results) {
+    if (conflictKeys.has(r.key)) continue;
+    if (r.key in raw && String(raw[r.key]) !== String(r.value)) {
+      conflictKeys.add(r.key); delete raw[r.key];
+      console.error('settings duplicate conflict dropped:', r.key);
+      continue;
+    }
+    raw[r.key] = r.value;
+  }
   const bool = (key) =>
     raw[key] === undefined ? SETTING_DEFAULTS[key] : ['1', 'true'].includes(String(raw[key]).trim().toLowerCase()); // بياض لصق/حروف كبيرة أخفت عناصر اللوحة صامتًا (تدريب 05:56)
   return {
@@ -339,11 +350,14 @@ export async function getBoardData(env) {
       // رقم منتهٍ فقط وإلا صفر معلن.
       sort: (() => {
         if (typeof p.sort === 'number' && Number.isFinite(p.sort)) return p.sort;
-        if (p.sort != null) console.error('board participant sort invalid, zeroed:', p.id);
-        return 0;
+        // صفر وضع غير الصالح أولًا في الويب وSQL أخّره في البوت
+        // (مراجعة 10:56 منفذة): حارس أخير يطابق ترتيب SQL.
+        if (p.sort != null) console.error('board participant sort invalid, sent last:', p.id);
+        return Number.MAX_SAFE_INTEGER;
       })(),
     })),
     records,
+    isolatedParticipantIds: [...conflictParticipantIds],
     settings: publicSettings,
     startDate,
     startDateInvalid,
@@ -890,7 +904,9 @@ export const fitTelegramText = (head, itemLines, tail) => {
     let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
     if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
     tailLines[tailLines.length - 1] = cut ? `${cut}…` : '…';
-    if (tailLines[tailLines.length - 1] === '…') break;
+    // ذيل متعدد الأسطر: آخر سطر صار … وبقي أسبق ضخم فوق الحد
+    // (مراجعة 10:56 منفذة): احذفه وكمل للذي قبله لا break.
+    if (tailLines[tailLines.length - 1] === '…') tailLines.pop();
   }
   let used = [...head, ...tailLines].join('\n').length;
   let shown = 0;
@@ -952,6 +968,12 @@ function ownerHealthWarning(env, user) {
   const parts = [];
   if (env.BOARD_URL && !safeBoardUrl(env)) parts.push('BOARD_URL مضبوط لكنه مرفوض (المسار أو الأصل مش مطابق للمتوقع) فزرارا فتح اللوحة والمشرف مخفيين — راجع إعداد BOARD_URL وALLOWED_ORIGIN');
   if (!String(env.ADMIN_TOKEN ?? '').trim()) parts.push('ADMIN_TOKEN غير مضبوط (أو بياض فقط) فزرار فتح الموقع كمشرف مخفي');
+  // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
+  // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.
+  for (const k of ['ADMIN_TOKEN', 'VIEW_TOKEN', 'WEBHOOK_SECRET']) {
+    const v = String(env[k] ?? '').trim();
+    if (v && v.length < 32) parts.push(`${k} قصير (${v.length} حرفًا) وسهل التخمين — بدّله بسر عشوائي 32 حرفًا فأكثر`);
+  }
   return parts.length ? `\n\n⚠️ تنبيه للمالك: ${parts.join('؛ ')}.` : '';
 }
 
@@ -962,7 +984,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, isolatedParticipantIds = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -986,6 +1008,7 @@ async function boardText(env, user) {
   }
   const streaks = computeStreaks(participants, records, dates);
   const { complete } = dayCompleteness(participants, records[today]);
+  const dayComplete = complete && !isolatedParticipantIds.length; // معزول هوية لا يُعلن اليوم مكتملًا بدونه (مراجعة 10:56)
 
   const showStreaks = settings.showStreaks || isOwner(user);
   const names = displayNames(participants);
@@ -1005,7 +1028,8 @@ async function boardText(env, user) {
     }
     itemLines.push(line);
   }
-  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : complete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.'];
+  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : dayComplete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.'];
+  if (isolatedParticipantIds.length) tail.push(`⚠️ ${isolatedParticipantIds.length} مشارك معزول لتعارض هوية في القاعدة — اليوم مش مكتمل لحد ما يتصلح.`);
   if (!settings.showStreaks && isOwner(user)) {
     tail.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
   }

@@ -256,7 +256,7 @@ test('حارس الخطة: توصيل التذكير والمصادقة مربو
   // شكل cron مضبوط بالحرف: أي cron سنوي/نادر يلغي التذكير اليومي ويعدّي regex عام
   assert.match(wranglerToml, /crons = \["0 \* \* \* \*"\]/, 'cron التذكير لازم يفضل كل ساعة');
   assert.match(workerIndex, /async scheduled\(event, env, ctx\)/);
-  assert.match(workerIndex, /runReminders\(env\)/, 'scheduled مش بينادي runReminders');
+  assert.match(workerIndex, /runReminders\(env,/, 'scheduled مش بينادي runReminders');
   assert.match(workerIndex, /safeEqual\(viewToken, envSecret\(env\.VIEW_TOKEN\)\)/);
   assert.match(workerIndex, /safeEqual\(bearerToken\(request\), envSecret\(env\.ADMIN_TOKEN\)\)/);
   // خطأ مضيف في ALLOWED_ORIGIN يكسر CORS فالواجهة تقع في التجريبي بصمت (طفرة M4)
@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 392, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 394, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=89"><script src="app.js?v=89"></script> fajr-ui v89',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=90"><script src="app.js?v=90"></script> fajr-ui v90',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=89') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=90') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=89"><script src="app.js?v=89"></script> fajr-ui v89',
+      text: async () => '<link href="styles.css?v=90"><script src="app.js?v=90"></script> fajr-ui v90',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1215,7 +1215,7 @@ test('حارس الخطة: بنود الاتفاق لا تُعلَّم منجز�
 test('حارس الخطة: cron التذكير مربوط بـwaitUntil واستدعاءات الإقلاع مثبتة', () => {
   // طفرة/مراجعة 11:56: حذف ctx.waitUntil عدّى، وحذف wireEvents() أو
   // ربط DOMContentLoaded كان سيعدي لأن التعريفات وحدها مثبتة.
-  assert.match(workerIndex, /ctx\.waitUntil\(\s*runReminders\(env\)/, 'التذكير غير مربوط بـwaitUntil');
+  assert.match(workerIndex, /ctx\.waitUntil\(\s*runReminders\(env,/, 'التذكير غير مربوط بـwaitUntil');
   assert.match(appJs, /^\s*wireEvents\(\);/m, 'استدعاء wireEvents غائب');
   assert.match(appJs, /^\s*registerServiceWorker\(\);/m, 'استدعاء تسجيل SW غائب');
   assert.match(appJs, /document\.addEventListener\('DOMContentLoaded', init\)/, 'ربط init بالإقلاع غائب');
@@ -1342,8 +1342,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 905,
-    'worker/test/handlers.test.mjs': 772,
+    'test/agreement.test.mjs': 916,
+    'worker/test/handlers.test.mjs': 774,
     'worker/test/reminders.test.mjs': 153,
     'worker/test/streaks.test.mjs': 54,
   };
@@ -1492,14 +1492,14 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=89"><script src="app.js?v=89"></script> fajr-ui v89',
+      text: async () => '<link href="styles.css?v=90"><script src="app.js?v=90"></script> fajr-ui v90',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
     caches: {
       keys: async () => ['fajr-board-v31', 'fajr-board-v34', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
-      open: async () => ({ put: async (a) => { (['manifest.webmanifest', 'icons/icon.svg', '404.html'].includes(a) ? optional : precached).push(a); } }),
+      open: async () => ({ match: async () => ({}), put: async (a) => { (['manifest.webmanifest', 'icons/icon.svg', '404.html'].includes(a) ? optional : precached).push(a); } }),
       match: async () => undefined,
     },
   };
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=89', 'index.html', 'styles.css?v=89'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=90', 'index.html', 'styles.css?v=90'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=89']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=90']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -1892,7 +1892,7 @@ test('حارس الخطة: بداية ثابتة في الاتجاهين و#view
     'سقف تعليق شبكة SW عند غياب النسخة الدقيقة غائب أو اتغير');
   assert.doesNotMatch(appJs, /السلاسل 18 و16 و16/,
     'بانر التجريبي يدّعي سلاسل ثابتة بعد تعديل البيانات');
-  assert.match(appJs, /\$\('allPresentBtn'\)\.disabled = state\.participants\.every/,
+  assert.match(appJs, /\$\('allPresentBtn'\)\.disabled = isBeforeStart\(state\.selected\) \|\| state\.participants\.every/,
     'زر الكل حاضر لا يُعطَّل عند اكتمال اليوم');
   assert.match(appJs, /\$\('clearDayBtn'\)\.disabled = state\.participants\.every/,
     'زر مسح اليوم لا يُعطَّل عند فراغ اليوم');
@@ -2317,7 +2317,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 700, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 702, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2807,7 +2807,7 @@ test('حارس الخطة: تكرار أسماء بالبياض وبروتوتا
   assert.deepEqual([...sandbox.names],
     ['أحمد محمد (#1)', 'أحمد محمد (#2)', 'constructor (#3)', 'constructor (#4)', 'سليم (#5)', 'سليم (#6)'],
     'تكرار بصري بالبياض/بروتوتايب بلا مميّز في الواجهة');
-  assert.match(appJs, /return state\.participants\.length > 0 && state\.participants\.every/,
+  assert.match(appJs, /state\.participants\.length > 0 && state\.participants\.every/,
     'صفر مشاركين يعدّي اكتمالًا فراغيًا');
   assert.match(appJs, /if \(!applyBoard\(board, false\)\) \{[\s\S]*?staleReason === 'future'/,
     'رفض أول تحميل يُبتلع أو بلا اتجاه');
@@ -2830,7 +2830,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=89"><script src="app.js?v=89"></script> fajr-ui v89',
+      '<link href="styles.css?v=90"><script src="app.js?v=90"></script> fajr-ui v90',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3533,7 +3533,7 @@ test('حارس الخطة: امتلاء كاش SW لا يقتل التثبيت �
   // فلا skipWaiting ولا نسخة جديدة، والفشل ابتُلع في الواجهة صامتًا.
   const handlers = {};
   let puts = 0; let skipped = false;
-  const body = 'app.js?v=89 styles.css?v=89 fajr-ui v89';
+  const body = 'app.js?v=90 styles.css?v=90 fajr-ui v90';
   const sandbox = {
     console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => ({
@@ -3566,4 +3566,45 @@ test('حارس الخطة: امتلاء كاش SW لا يقتل التثبيت �
   // مراجعة 10:26: مسح اليوم الجماعي للمستقبل معطّل رغم سماح الخادم.
   assert.match(appJs, /if \(admin && future && !state\.busy\) \{\s*\$\('clearDayBtn'\)\.disabled/,
     'مسح اليوم المستقبلي الجماعي معطّل');
+});
+
+test('حارس الخطة: كاش متدهور لا يمسح القديم وتلويث بروتوتايب واكتمال معزول وطباعة الجسم (10:56)', async () => {
+  // طفرة 10:56 تسربت: line-height الجسم بلا تثبيت.
+  const bodyBlock = stylesCss.match(/^body \{([^}]*)\}/m)?.[1] ?? '';
+  assert.match(bodyBlock, /font-size: 17px;/, 'حجم خط الجسم سقط');
+  assert.match(bodyBlock, /line-height: 1\.55;/, 'ارتفاع سطر الجسم سقط فتدهورت قراءة العربي');
+  // مراجعة 10:56: دمج تجريبي لوّث Object.prototype واكتمال بلا معزول.
+  assert.match(appJs, /if \(!isValidKey\(day\) \|\| !cells/, 'دمج التجريبي يقبل يوم __proto__');
+  assert.match(appJs, /isolatedParticipantIds\?\.length/, 'اكتمال الويب يتجاهل معزول الهوية');
+  assert.match(appJs, /presentBtn\.disabled = future \|\| state\.busy \|\| isBeforeStart\(date\)/, 'زر حاضر قبل البداية مفعّل رغم الرفض الحتمي');
+  assert.match(appJs, /Intl\.Segmenter\('ar', \{ granularity: 'grapheme' \}\)/, 'قص عنوان الويب رجع code points');
+  // تدريب 10:56: سر قصير بلا تحذير وتأخير cron أضاع التذكير.
+  assert.match(botJs, /v\.length < 32/, 'تحذير السر القصير غائب من قائمة المالك');
+  assert.match(workerIndex, /event\?\.scheduledTime/, 'scheduledTime لا يصل runReminders');
+  assert.match(read('worker/src/reminders.js'), /now\.getTime\(\) - schedMs <= 2 \* 3600e3/, 'سماح تأخير cron غير محدود/غائب');
+  assert.match(read('worker/src/reminders.js'), /completeVisible && !isolatedParticipantIds\.length/, 'تذكير يكتمل بلا معزول الهوية');
+  // مراجعة 10:56 منفذة بـvm: تفعيل نسخة ناقصة مسح الكاش القديم الكامل.
+  const handlers = {}; const deleted = [];
+  const sandbox = {
+    console, URL, setTimeout, clearTimeout, AbortController,
+    fetch: async () => ({ ok: true }),
+    caches: {
+      open: async () => ({ match: async (a) => (String(a).includes('app.js') ? undefined : {}), put: async () => {} }),
+      keys: async () => ['fajr-board-v89', 'fajr-board-v90'],
+      delete: async (k) => { deleted.push(k); return true; },
+      match: async () => undefined,
+    },
+  };
+  sandbox.self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    location: { origin: 'https://example.github.io' },
+    registration: { scope: 'https://example.github.io/fajr-board/' },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(serviceWorker, sandbox);
+  let activatePromise;
+  handlers.activate({ waitUntil: (p) => { activatePromise = p; } });
+  await activatePromise;
+  assert.deepEqual(deleted, [], 'تفعيل كاش ناقص مسح الكاش القديم الكامل');
 });

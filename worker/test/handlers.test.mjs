@@ -231,7 +231,7 @@ test('حارس الخطة: شكل رد اللوحة الناجح ثابت الح
   assert.equal(res.status, 200);
   const body = await res.json();
   // إعادة تسمية records إلى rows كانت بتعدّي واللوحة تفضى بصمت (طفرة M2)
-  assert.deepEqual(Object.keys(body).sort(), ['participants', 'records', 'serverDate', 'settings', 'startDate']);
+  assert.deepEqual(Object.keys(body).sort(), ['isolatedParticipantIds', 'participants', 'records', 'serverDate', 'settings', 'startDate']);
   assert.deepEqual(Object.keys(body.participants[0]).sort(), ['baseStreak', 'id', 'name', 'sort']);
   // قلب افتراضي showTable كان بيعدّي رغم إن settings الوهمية فارغة (طفرة M6)
   assert.deepEqual(body.settings, {
@@ -4563,7 +4563,7 @@ test('حارس الخطة: CAS بالمعنى ومسح مستقبلي وصيغة
   assert.equal(called, false, 'نداء Telegram انطلق بتوكن مشوّه');
   // اسم بأنماط نشطة يخرج خاملًا
   const inert = safeName('@victim evil.example.com /today +201012345678');
-  assert.ok(!/@\w/.test(inert) && !/\s\/[A-Za-z]/.test(inert) && !/example\.com/.test(inert),
+  assert.ok(!/@\w/.test(inert) && !/\s\/[A-Za-z]/.test(inert) && !/example\.com/.test(inert) && !/\+\d/.test(inert), // تحييد الهاتف تسرب بطفرة 10:56: المدخل جاهز والتأكيد ناقص
     `اسم نشط خرج خامًا: ${inert}`);
   // update_id سالب/ضخم فشل مغلق بلا حجز
   const bad = await handleUpdate(
@@ -5462,4 +5462,12 @@ test('حارس الخطة: دوران ومهلة حظر وحجز نصي ومسح
     'شاشة المستقبل ليست مسحًا تصحيحيًا فقط');
   await handleUpdate(press('board'), env5, fetchFn);
   assert.ok(sent.at(-1).text.includes('start_date'), 'start_date الفاسد صامت عن المالك');
+});
+
+test('حارس الخطة: fitTelegramText بذيل متعدد الأسطر لا يتجاوز حد Telegram (10:56)', () => {
+  // مراجعة 10:56 منفذة: ذيل [ضخم, قصير] خرج 5007 فوق حد 4096.
+  const out = fitTelegramText(['head'], [], ['x'.repeat(5000), 'y']);
+  assert.ok(out.length <= 4000, `ناتج fitTelegramText ${out.length} فوق الميزانية`);
+  const out2 = fitTelegramText(['head'], ['a'.repeat(3000)], ['b'.repeat(3000), 'c'.repeat(3000)]);
+  assert.ok(out2.length <= 4000, `ناتج ببنود وذيل ضخمين ${out2.length} فوق الميزانية`);
 });

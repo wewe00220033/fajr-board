@@ -1,4 +1,4 @@
-/* fajr-ui v89
+/* fajr-ui v90
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -311,9 +311,18 @@ function normalizeBoard(data, demo = false) {
   const s = (data.settings && typeof data.settings === 'object') ? data.settings : {};
   const settings = {
     // عنوان بسطر جديد يزوّر سطور حالة في أي سطح نصي (مراجعة 16:26)
-    title: typeof s.title === 'string' && s.title.trim()
-      ? [...s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim()].slice(0, 64).join('')
-      : 'مبادرة رجال الفجر',
+    // قصّ code points قطع عناقيد إيموجي ZWJ وعنوان تنسيق-فقط صار
+    // فارغًا بينما البوت يعرض بديلًا (مراجعة 10:56 منفذة): قصّ
+    // grapheme وبديل افتراضي عند فراغ ما بعد التنظيف.
+    title: (() => {
+      if (typeof s.title !== 'string' || !s.title.trim()) return 'مبادرة رجال الفجر';
+      const clean = s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
+      if (!clean) return 'مبادرة رجال الفجر';
+      const seg = typeof Intl !== 'undefined' && Intl.Segmenter
+        ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(clean)].map((x) => x.segment)
+        : [...clean];
+      return seg.slice(0, 64).join('');
+    })(),
     // قيمة إخفاء مشوّهة النوع (0/'false'/null) كانت تفتح العرض
     // (مراجعة 05:26): غائب افتراضي إظهار، وصريح الإظهار بس يظهر.
     showStreaks: s.showStreaks === undefined ? true : s.showStreaks === true || s.showStreaks === 1 || (typeof s.showStreaks === 'string' && ['1', 'true'].includes(s.showStreaks.trim().toLowerCase())),
@@ -330,6 +339,7 @@ function normalizeBoard(data, demo = false) {
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
+    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? data.isolatedParticipantIds.filter((id) => Number.isSafeInteger(id) && id > 0) : [],
   };
 }
 
@@ -373,6 +383,7 @@ function applyBoard(board, keepSelected) {
     return false; // لم تُطبق: مستدعي الاسترداد لا يقارن ضد التفاؤلي (مراجعة 14:26)
   }
   state.participants = board.participants;
+  state.isolatedParticipantIds = board.isolatedParticipantIds || [];
   state.records = board.records;
   state.recordsVersion += 1;
   state.settings = board.settings;
@@ -454,9 +465,11 @@ function saveDemoData(data) {
         if (stored?.records && typeof stored.records === 'object') {
           records = JSON.parse(JSON.stringify(state.records));
           for (const [day, cells] of Object.entries(stored.records)) {
-            if (!cells || typeof cells !== 'object') continue;
+            // __proto__ لوّث البروتوتايب (مراجعة 10:56): يوم صالح بس.
+            if (!isValidKey(day) || !cells || typeof cells !== 'object') continue;
             records[day] ??= {};
             for (const [pid, status] of Object.entries(cells)) {
+              if (!/^\d+$/.test(pid) || (status !== 'present' && status !== 'absent')) continue;
               // مسحي للتو غائب عن لقطتي كغياب كتابة تبويب آخر: بلا شاهد
               // قبر كان الدمج يحيي الممسوح ويعلن نجاحًا (مراجعة 07:56).
               if (state.demoTombstones.has(day + '|' + pid)) continue;
@@ -623,7 +636,8 @@ function isMissingDay(date) {
 function isCompleteDay(date) {
   // صفر مشاركين اكتمال فراغي كاذب (تدريب 16:56: لوحة مرفوضة فارغة
   // أعلنت «مكتمل»): الاكتمال يحتاج مشاركًا واحدًا على الأقل.
-  return state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id));
+  // معزول هوية اختفى من الحساب فأُعلن اليوم مكتملًا (مراجعة 10:56):
+  return !(state.isolatedParticipantIds?.length) && state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id));
 }
 function searchLowerBound() {
   // صفر سجلات: ما نخترعش بداية قبل النهاردة، وإلا «أقدم ناقص»
@@ -824,14 +838,14 @@ function renderRecord() {
       presentBtn.type = 'button';
       presentBtn.dataset.focusKey = 'present:' + p.id;
       presentBtn.setAttribute('aria-pressed', String(status === 'present'));
-      presentBtn.disabled = future || state.busy;
+      presentBtn.disabled = future || state.busy || isBeforeStart(date); // قبل البداية الرفض حتمي والبوت مسح-فقط (مراجعة 10:56)
       presentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'present' }]));
 
       const absentBtn = el('button', 'btn btn-absent', 'غائب #');
       absentBtn.type = 'button';
       absentBtn.dataset.focusKey = 'absent:' + p.id;
       absentBtn.setAttribute('aria-pressed', String(status === 'absent'));
-      absentBtn.disabled = future || state.busy;
+      absentBtn.disabled = future || state.busy || isBeforeStart(date);
       absentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'absent' }]));
 
       const clearBtn = el('button', 'btn btn-clear', 'مسح');
@@ -859,7 +873,7 @@ function renderRecord() {
   // زرارا الكل حاضر/مسح اليوم كانا يبقيان مفعّلين بلا حاجة والضغط رسالة
   // فقط (مراجعة 22:26): تعطيل عند اكتمال اليوم/فراغه زي مسح الفردي.
   if (admin && !future && !state.busy) {
-    $('allPresentBtn').disabled = state.participants.every((p) => statusOn(state.selected, p.id) === 'present');
+    $('allPresentBtn').disabled = isBeforeStart(state.selected) || state.participants.every((p) => statusOn(state.selected, p.id) === 'present');
     $('clearDayBtn').disabled = state.participants.every((p) => !statusOn(state.selected, p.id));
   }
   $('nextMissingBtn').disabled = state.busy;

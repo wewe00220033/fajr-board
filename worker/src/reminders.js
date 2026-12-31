@@ -158,8 +158,8 @@ export async function reminderRecipients(env) {
  * تشغيلة التذكير (بيندهها الـ cron كل ساعة). بترجع ملخصًا للسجلات/الاختبارات
  * وما بترميش أخطاء: فشل إرسال لشخص ما يوقفش الباقيين.
  */
-export async function runReminders(env, now = new Date(), fetchFn = fetch) {
-  const result = await runRemindersInner(env, now, fetchFn);
+export async function runReminders(env, now = new Date(), fetchFn = fetch, scheduledTime = null) {
+  const result = await runRemindersInner(env, now, fetchFn, scheduledTime);
   // إقرار فوات مساء أمس كان يُكتب قبل اكتمال المسار فموت/رمي بعده أكل
   // البلاغ، ورمي الإقرار نفسه أوقف تذكير اليوم (مراجعة+تدريب 23:26
   // منفذان): الإقرار بعد رجوع النتيجة كاملة، أفضل-جهد لا يمنع شيئًا،
@@ -180,15 +180,21 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch) {
   return result;
 }
 
-async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
-  const { date, hour } = cairoNowParts(now);
+async function runRemindersInner(env, now = new Date(), fetchFn = fetch, scheduledTime = null) {
+  // تأخير منصة بعد نافذة التذكير أضاعه رغم جدولة داخلها وscheduledTime
+  // يُتجاهل (تدريب 10:56 منفذ): سماح ساعتين بقرار وقت الجدولة،
+  // والاكتمال يُقرأ لحظة التنفيذ فلا إرسال بعد اكتمال فعلي.
+  const schedMs = typeof scheduledTime === 'number' ? scheduledTime : Date.parse(scheduledTime ?? '');
+  const effectiveNow = Number.isFinite(schedMs) && now.getTime() - schedMs >= 0 && now.getTime() - schedMs <= 2 * 3600e3
+    ? new Date(schedMs) : now;
+  const { date, hour } = cairoNowParts(effectiveNow);
   // قبل بداية المبادرة التذكير كان يطلب تسجيل يوم ممنوع تسجيله وأزراره
   // ترد «تاريخ غير صالح» (تدريب 03:56 منفذ): حالة «لسه ما بدأناش» صريحة
   // قبل الحجز والإرسال، وثابت البداية حد في التذكير كما في التسجيل.
   if (date < INITIATIVE_START) {
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
-  const { participants, records, startDate } = await getBoardData(env);
+  const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
   // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
   // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
   // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
@@ -249,7 +255,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     const due = dueReminderSlot({ date, hour, complete: false, sentSlots });
     return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', ...missedEveningPart, times: reminderTimesForDate(date) };
   }
-  const { complete } = dayCompleteness(participants, records[date]);
+  const { complete: completeVisible } = dayCompleteness(participants, records[date]);
+  const complete = completeVisible && !isolatedParticipantIds.length; // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56)
 
   const slot = dueReminderSlot({ date, hour, complete, sentSlots });
   const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
@@ -345,7 +352,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...missedEveningPart };
   }
-  if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedParticipantIds?.length)) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...missedEveningPart };
   }
@@ -374,7 +381,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  if (dayCompleteness(fresh.participants, fresh.records[date]).complete) {
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedParticipantIds?.length)) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }

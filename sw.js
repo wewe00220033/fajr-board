@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v89';
+const CACHE = 'fajr-board-v90';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=89',
-  'app.js?v=89',
+  'styles.css?v=90',
+  'app.js?v=90',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -159,7 +159,16 @@ self.addEventListener('activate', (event) => {
     // بلا سيطرة النسخة الجديدة (مراجعة 07:26): الحذف أفضل جهد والسيطرة دائمة.
     // keys/claim معلّقة كانت تعلّق التفعيل (مراجعة 15:26): مهلات صريحة
     withTimeout(caches.keys(), 5000, [])
-      .then((keys) => Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false))))
+      .then(async (keys) => {
+        // نسخة متدهورة بالامتلاء فعّلت نفسها ومسحت الكاش القديم الكامل
+        // فمات الأوفلاين الذي كان يعمل (مراجعة 10:56 منفذة): لا حذف
+        // للقديم إلا وكاش النسخة الحالية فيه كل الأصول الحرجة فعلًا.
+        const cache = await withTimeout(caches.open(CACHE), 5000, null).catch(() => null);
+        const complete = cache && typeof cache.match === 'function'
+          && (await Promise.all(ASSETS.map((a) => withTimeout(cache.match(a), 1500, undefined).catch(() => undefined)))).every(Boolean);
+        if (!complete) { console.error('activate: current cache incomplete, keeping previous caches'); return; }
+        await Promise.all(keys.filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE).map((k) => withTimeout(caches.delete(k), 5000, false).catch(() => false)));
+      })
       .catch(() => {})
       .then(() => withTimeout(self.clients.claim(), 5000, undefined).catch(() => {}))
   );
