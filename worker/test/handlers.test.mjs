@@ -4837,7 +4837,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
 });
 
 test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
-  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status']],['telegram_users',['telegram_id','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot']],['processed_updates',['update_id','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
@@ -6153,9 +6153,9 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
 test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق وإعدادات مطبّعة', async () => {
   const dead = await worker.fetch(new Request('https://x.test/'), {});
   assert.equal(dead.status, 503, 'صحة خضراء كاذبة بلا env/DB');
-  const db = { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
+  const db = { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status']],['telegram_users',['telegram_id','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot']],['processed_updates',['update_id','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
   const alive = await worker.fetch(new Request('https://x.test/'),
-    { DB: db, VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: '424242424:b1856', WEBHOOK_SECRET: 'w-1856' });
+    { DB: db, OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: '424242424:b1856', WEBHOOK_SECRET: 'w-1856' });
   assert.equal(alive.status, 200, 'readiness سليمة مرفوضة');
   // صيغة مكافئة لقيمة عامة لا تفتح التسجيل
   const pub = await worker.fetch(new Request('https://x.test/api/record', {
@@ -6191,10 +6191,10 @@ test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق �
 
 test('حارس الخطة 19:26: readiness عميقة وصيغ عامة مكافئة وويبهوك بفاصلة وتشخيص خام', async () => {
   const tables = ['participants', 'records', 'telegram_users', 'settings', 'reminder_log', 'processed_updates'];
-  const dbOf = (names) => ({ prepare: () => ({ bind() { return this; },
-    all: async () => ({ success: true, results: names.map((name) => ({ name })) }),
+  const dbOf = (names) => ({ prepare: (sql) => ({ bind() { return this; },
+    all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status']],['telegram_users',['telegram_id','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot']],['processed_updates',['update_id','done']]].flatMap(([t,cs]) => cs.map((name) => ({ t, name }))) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : names.map((name) => ({ name })) }),
     first: async () => null, run: async () => ({ success: true, meta: { changes: 1 } }) }) });
-  const good = { DB: dbOf(tables), VIEW_TOKEN: 'v-1926', ADMIN_TOKEN: 'a-1926', BOT_TOKEN: '424242424:b1926', WEBHOOK_SECRET: 'w-1926' };
+  const good = { DB: dbOf(tables), OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1926', ADMIN_TOKEN: 'a-1926', BOT_TOKEN: '424242424:b1926', WEBHOOK_SECRET: 'w-1926' };
   assert.equal((await worker.fetch(new Request('https://x.test/'), good)).status, 200, 'readiness سليمة مرفوضة');
   // أسرار متساوية / جداول غائبة / توكن بوت مشوّه: كانت 200 (مراجعة 19:26)
   assert.equal((await worker.fetch(new Request('https://x.test/'),
@@ -6416,5 +6416,71 @@ test('حارس الخطة 20:26: صيغ عامة بشرطة ومفتاح U+2060 
   const ready = await worker.fetch(new Request('https://x.test/'),
     { DB, VIEW_TOKEN: 'view-x1', ADMIN_TOKEN: 'admin-x1', BOT_TOKEN: '424242424:x', WEBHOOK_SECRET: 'hook-x1' });
   assert.equal(ready.status, 503, 'readiness خضراء فوق processed_updates view');
+  db.close();
+});
+
+test('حارس الخطة 20:56: موضوع رد مزاح وخانة Morning وreadiness مالك/أعمدة وتوكن مشرف معلن وOPTIONS مقصور وحالة مجهولة معدودة', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { runReminders, reminderTimesForDate } = await import('../src/reminders.js');
+  const { cairoNowParts } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  db.exec(schema);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const okFetch = (extra = {}) => async (url, init) => {
+    const body = JSON.parse(init.body);
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 7, chat: { id: body.chat_id }, text: body.text, ...extra } }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  // نتيجة بموضوع غير المطلوب: غامضة لا نجاح صامت (تدريب 20:56)
+  await assert.rejects(
+    () => sendMessage(envBot, 999, 'نص', undefined, okFetch({ message_thread_id: 777 }), 42),
+    (e) => e.ambiguous === true, 'رد بموضوع مزاح اتحسب توصيلًا');
+  const inThread = await sendMessage(envBot, 999, 'نص', undefined, okFetch({ message_thread_id: 42 }), 42);
+  assert.equal(inThread.message_thread_id, 42, 'رد في موضوعه مرفوض');
+  // خانة Morning من جدول أقدم من CHECK: لا تذكير صباحي ثانٍ (تدريب 20:56)
+  const today = cairoNowParts().date;
+  db.exec('DROP TABLE reminder_log; CREATE TABLE reminder_log (date TEXT NOT NULL, slot TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT (datetime(\'now\')), PRIMARY KEY (date, slot));');
+  db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(today, 'Morning');
+  const hourUtc = reminderTimesForDate(today).morning.hour - 2; // القاهرة UTC+2 شتاءً
+  const rem = await runReminders(envBot, new Date(`${today}T${String(hourUtc).padStart(2, '0')}:00:00Z`), okFetch());
+  assert.notEqual(rem.slot, 'morning', 'خانة Morning أرسلت صباحيًا ثانيًا');
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM reminder_log WHERE date = ? AND lower(slot) = 'morning'").get(today).c, 1,
+    'صف صباحي مكرر اتكتب');
+  // حالة مجهولة معدودة للمالك لا لوج بس (مراجعة 20:56)
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, 'present')").run(today);
+  db.exec('DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT);');
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, 'weird')").run(today);
+  const board = await getBoardData(envBot);
+  assert.equal(board.unknownStatusCount, 1, 'حالة مجهولة بلا عدّاد');
+  // readiness: مالك مشوّه وعمود ناقص أحمران، والسليم أخضر (مراجعة 20:56)
+  const readyEnv = { DB, VIEW_TOKEN: 'v-2056', ADMIN_TOKEN: 'a-2056', BOT_TOKEN: '424242424:b2056', WEBHOOK_SECRET: 'w-2056', OWNER_TELEGRAM_ID: '999' };
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 200, 'readiness سليمة مرفوضة');
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...readyEnv, OWNER_TELEGRAM_ID: '9.99e2' })).status, 503,
+    'readiness خضراء فوق مالك مشوّه');
+  db.exec('ALTER TABLE participants DROP COLUMN active;');
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 503,
+    'readiness خضراء فوق عمود active غائب');
+  db.exec('ALTER TABLE participants ADD COLUMN active INTEGER NOT NULL DEFAULT 1;');
+  // توكن مشرف غلط مع رابط مشاهدة سليم: علم صريح (مراجعة 20:56)
+  const boardRes = await worker.fetch(new Request('https://x.test/api/board?view=v-2056',
+    { headers: { authorization: 'Bearer <redacted>' } }), readyEnv);
+  assert.equal(boardRes.status, 200);
+  assert.equal((await boardRes.json()).adminTokenValid, false, 'توكن مشرف غلط صامت');
+  // OPTIONS مقصور على مساري API (مراجعة 20:56)
+  const optEnv = { ...readyEnv, ALLOWED_ORIGIN: 'https://example.test' };
+  const optHeaders = { Origin: 'https://example.test', 'Access-Control-Request-Method': 'POST' };
+  assert.equal((await worker.fetch(new Request('https://x.test/nope', { method: 'OPTIONS', headers: optHeaders }), optEnv)).status, 404,
+    'OPTIONS لمسار مجهول نجح');
+  assert.equal((await worker.fetch(new Request('https://x.test/telegram/webhook', { method: 'OPTIONS', headers: optHeaders }), optEnv)).status, 405,
+    'OPTIONS للويبهوك نجح');
+  assert.equal((await worker.fetch(new Request('https://x.test/api/record', { method: 'OPTIONS', headers: optHeaders }), optEnv)).status, 204,
+    'preflight التسجيل الحقيقي اتكسر');
   db.close();
 });

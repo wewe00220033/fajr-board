@@ -245,7 +245,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   const sentRows = assertD1Read(await env.DB.prepare(
     'SELECT slot FROM reminder_log WHERE date = ?',
   ).bind(date).all(), 'reminder-log');
-  const sentSlots = sentRows.map((r) => r.slot);
+  // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
+  // (تدريب 20:56 منفذ): تطبيع عند حد القراءة ككل تعدادات القاعدة.
+  const normSlot = (v) => String(v ?? '').trim().toLowerCase();
+  const sentSlots = sentRows.map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
   // كأنه يوم مكتمل (تدريب 01:26 منفذ): حالة مستقلة تُبلَّغ لا نجاح.
   // والخانات المرسلة فعلًا تُقرأ قبل التصنيف: تعطيل الكل بعد إرسال
@@ -271,7 +274,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       const yRows = assertD1Read(await env.DB.prepare(
         'SELECT slot FROM reminder_log WHERE date = ?',
       ).bind(yesterday).all(), 'reminder-log-yesterday');
-      missedEveningFlag = !yRows.some((r) => r.slot === 'evening');
+      missedEveningFlag = !yRows.some((r) => String(r.slot ?? '').trim().toLowerCase() === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد
         // (مراجعة 22:56 منفذة): إقرار مرة واحدة لكل أمس يُقرأ هنا

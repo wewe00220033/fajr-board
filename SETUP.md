@@ -68,9 +68,14 @@
 2. ثبّت أداة النشر وسجّل دخولك:
 
    ```bash
-   npm install -g wrangler
-   wrangler login
+   cd worker
+   npm install
+   npx wrangler login
    ```
+
+   (نسخة wrangler المحلية المثبتة في `worker/package.json` هي المعتمدة؛
+   تثبيت عالمي بأحدث نسخة قد يكسر النشر بلا اختبار يمسكه — مراجعة 20:56.
+   كل أوامر `wrangler` تحت تتنفذ من مجلد `worker/` بـ`npx wrangler`.)
 
 3. من مجلد `worker/` أنشئ قاعدة البيانات:
 

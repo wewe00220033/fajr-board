@@ -216,7 +216,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount, unknownStatusCount } = await getBoardData(env);
   const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -229,7 +229,10 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0 } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0, unknownStatusCount: unknownStatusCount ?? 0 } : {}),
+    // توكن مشرف غلط صامت طول ما رابط المشاهدة سليم (مراجعة 20:56):
+    // علم صريح لحامل الهيدر وحده، بلا مسح تلقائي عند العميل.
+    ...(bearerToken(request) ? { adminTokenValid: isAdmin } : {}),
     serverDate: cairoNowParts().date,
   });
 }
@@ -460,6 +463,16 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'OPTIONS') {
+      // preflight ناجح لأي مسار عقد CORS أوسع من الحقيقي (مراجعة 20:56)
+      if (!['/api/board', '/api/record'].includes(url.pathname)) {
+        const knownOpt = { '/': 'GET, HEAD', '/telegram/webhook': 'POST' }[url.pathname];
+        if (knownOpt) {
+          const res = json(request, env, { error: 'الطريقة غير مدعومة على المسار ده.' }, 405);
+          res.headers.set('allow', knownOpt);
+          return res;
+        }
+        return json(request, env, { error: 'المسار مش موجود.' }, 404);
+      }
       const headers = corsHeaders(request, env);
       if (!headers['Access-Control-Allow-Origin']) {
         return new Response(null, { status: 403 });
@@ -477,7 +490,12 @@ export default {
         // وتوكن بوت مشوّه (مراجعة 19:26 منفذة): فحص الأسرار تمييزًا
         // وصيغة وعمومية، ووجود الجداول الأساسية، لا SELECT 1 وحده.
         const secrets = ['VIEW_TOKEN', 'ADMIN_TOKEN', 'BOT_TOKEN', 'WEBHOOK_SECRET'].map((k) => envSecret(env[k]));
-        let ready = Boolean(env.DB && secrets.every((s) => typeof s === 'string' && s)
+        // مالك مشوّه/غائب: البوت يرفض المالك والتذكير يستبعده وreadiness
+        // خضراء (مراجعة 20:56): صيغة قانونية ومختلف عن معرّف البوت.
+        const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
+        let ready = Boolean(env.DB && /^[1-9]\d{0,14}$/.test(ownerRaw)
+          && ownerRaw !== String(secrets[2] ?? '').split(':')[0]
+          && secrets.every((s) => typeof s === 'string' && s)
           && new Set(secrets).size === secrets.length
           && /^\d+:[A-Za-z0-9_-]+$/.test(secrets[2])
           && !secrets.some((s) => secretIsPublic(env, s)));
@@ -490,6 +508,16 @@ export default {
             ).all();
             ready = r?.success !== false && Array.isArray(r?.results)
               && new Set(r.results.map((x) => x.name)).size === 6;
+            if (ready) {
+              // جدول ناقص عمود من استعادة قديمة: اللوحة 500 وreadiness
+              // خضراء (مراجعة 20:56): أعمدة أساسية لكل جدول.
+              const cols = await env.DB.prepare(
+                "SELECT 'participants' AS t, name FROM pragma_table_info('participants') UNION ALL SELECT 'records', name FROM pragma_table_info('records') UNION ALL SELECT 'telegram_users', name FROM pragma_table_info('telegram_users') UNION ALL SELECT 'settings', name FROM pragma_table_info('settings') UNION ALL SELECT 'reminder_log', name FROM pragma_table_info('reminder_log') UNION ALL SELECT 'processed_updates', name FROM pragma_table_info('processed_updates')",
+              ).all();
+              const have = new Set((cols?.results ?? []).map((x) => `${x.t}.${x.name}`));
+              const need = ['participants.id','participants.name','participants.base_streak','participants.sort','participants.active','records.date','records.participant_id','records.status','telegram_users.telegram_id','telegram_users.role','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','settings.key','settings.value','reminder_log.date','reminder_log.slot','processed_updates.update_id','processed_updates.done'];
+              ready = cols?.success !== false && need.every((c) => have.has(c));
+            }
             if (ready) {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
               // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).

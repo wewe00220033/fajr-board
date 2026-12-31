@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v108';
+const CACHE = 'fajr-board-v109';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=108',
-  'app.js?v=108',
+  'styles.css?v=109',
+  'app.js?v=109',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -393,6 +393,8 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => cached)
         .finally(() => clearTimeout(hangTimer));
+      // تحديث كاش عائم قد يضيع بإنهاء SW بعد الرد (مراجعة 20:56)
+      event.waitUntil?.(network.catch(() => {}));
       return cached || network;
     })
   );

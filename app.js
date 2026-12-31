@@ -1,4 +1,4 @@
-/* fajr-ui v108
+/* fajr-ui v109
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -381,6 +381,8 @@ function normalizeBoard(data, demo = false) {
     orphanParticipantCount: Number.isSafeInteger(data.orphanParticipantCount) && data.orphanParticipantCount >= 0 ? data.orphanParticipantCount : 0,
     orphanRecordCount: Number.isSafeInteger(data.orphanRecordCount) && data.orphanRecordCount >= 0 ? data.orphanRecordCount : 0,
     invalidRecordCount: Number.isSafeInteger(data.invalidRecordCount) && data.invalidRecordCount >= 0 ? data.invalidRecordCount : 0,
+    unknownStatusCount: Number.isSafeInteger(data.unknownStatusCount) && data.unknownStatusCount >= 0 ? data.unknownStatusCount : 0,
+    adminTokenValid: data.adminTokenValid === true ? true : data.adminTokenValid === false ? false : null,
     viewTokenValid: data.viewTokenValid === true ? true : data.viewTokenValid === false ? false : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
@@ -446,6 +448,7 @@ function applyBoard(board, keepSelected) {
   state.orphanParticipantCount = board.orphanParticipantCount || 0;
   state.orphanRecordCount = board.orphanRecordCount || 0;
   state.invalidRecordCount = board.invalidRecordCount || 0;
+  state.unknownStatusCount = board.unknownStatusCount || 0;
   state.startDateOutOfRange = board.startDateOutOfRange || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
@@ -625,8 +628,12 @@ async function fetchBoardData() {
     const res = await fetch(url, { signal: controller.signal, headers: primaryHeaders });
     if (!res.ok) throw Object.assign(new Error('الخادم رد بـ ' + res.status), { status: res.status });
     const board = normalizeBoard(await res.json());
-    return { board, reason: board.viewTokenValid === false && apiAdminToken()
-      ? '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ' : '' };
+    return { board, reason: (board.viewTokenValid === false && apiAdminToken()
+      ? '⚠ رابط المشاهدة مكسور (viewToken مرفوض) وإنت داخل بتوكن المشرف — المشاهدون شايفين التجريبي لحد ما config.js يتحدث. ' : '')
+      // توكن مشرف غلط كان صامتًا لحد أول تسجيل (مراجعة 20:56): تحذير
+      // صريح بلا مسح تلقائي، فقد يكون وسيط جرّد/بدّل الهيدر.
+      + (board.adminTokenValid === false && apiAdminToken()
+        ? '⚠ توكن المشرف المحفوظ مرفوض من الخادم — التسجيل مش هيشتغل لحد ما تدخّله صح، ولسه محفوظ على الجهاز. ' : '') };
   } catch (primaryError) {
     // بديل توكن المشرف كان يعمل عند 401/403 بس: خطأ شبكة أو 200 بجسم
     // فاسد/HTML من وسيط كان ينزّل المشرف للتجريبي رغم مسار Bearer نظيف
@@ -844,7 +851,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -867,7 +874,8 @@ function renderHeader() {
       + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')
       + (state.settingsNearMatchKeys?.length ? ' ⚠ مفاتيح إعدادات شبه مطابقة بمحارف غير مرئية (' + state.settingsNearMatchKeys.join('، ') + ') متجاهلة.' : '')
       + (state.orphanRecordCount ? ' ⚠ ' + state.orphanRecordCount + ' سجل يتيم بلا مشارك (' + state.orphanParticipantCount + ' معرّف شبح) مش محسوب.' : '')
-      + (state.invalidRecordCount ? ' ⚠ ' + state.invalidRecordCount + ' سجل بتاريخ غير صالح مش محسوب.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
+      + (state.invalidRecordCount ? ' ⚠ ' + state.invalidRecordCount + ' سجل بتاريخ غير صالح مش محسوب.' : '')
+      + (state.unknownStatusCount ? ' ⚠ ' + state.unknownStatusCount + ' سجل بحالة غير معروفة مش محسوب.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
   }
   }
 
@@ -1522,7 +1530,7 @@ function wireEvents() {
 
   /* المظهر: غامق افتراضيًا، والاختيار بيتحفظ على الجهاز */
   const savedTheme = (() => { try { return localStorage.getItem('fajr-theme'); } catch (e) { return null; } })();
-  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark'; // قيمة غريبة كانت تعرض الفاتح ضد الاتفاق (مراجعة 20:56)
   const themeBtn = $('themeBtn');
   const paintThemeBtn = () => {
     const dark = document.documentElement.dataset.theme === 'dark';
@@ -1574,6 +1582,11 @@ function wireEvents() {
   });
 
   $('resetDemoBtn').addEventListener('click', () => {
+    // مسح فوري بلا تأكيد ضيّع التجريبي والحجر بنقرة غلط (مراجعة 20:56)
+    if (!window.confirm('هيتمسح التسجيل التجريبي المحفوظ على الجهاز ونسخ الحجر ويرجع لأوله. أكمل؟')) {
+      showMessage('إعادة تعيين التجريبي اتلغت، وبياناتك التجريبية زي ما هي.', 'error');
+      return;
+    }
     state.refreshSeq += 1; // رد رجوع API جارٍ كان يدهس إعادة تعيين أحدث (مراجعة 06:26)
     // نجاح إعادة التعيين يتحقق بقراءة راجعة: فشل المسح مع نجاح القراءة
     // كان يعرض «رجعنا لأولها» والبيانات القديمة لسه معروضة (مراجعة 21:26).

@@ -480,7 +480,7 @@ export async function getBoardData(env) {
   const conflictCells = new Set();
   // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
   // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
-  const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0;
+  const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0; let unknownStatusCount = 0;
   for (const row of recordsRes.results) {
     if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
       orphanRecordCount += 1;
@@ -529,6 +529,7 @@ export async function getBoardData(env) {
     } else if (row.status !== null && row.status !== undefined && String(row.status).trim() !== '') {
       // حالة مجهولة سقطت في الخادم قبل لوج الواجهة فاختفت بلا أثر
       // (مراجعة 12:56): إعلان بالتاريخ والمعرّف فقط، بلا قيمة خام.
+      unknownStatusCount += 1; // لوج بس خفى قيمة فاسدة عن المالك (مراجعة 20:56)
       console.error('board record unknown status dropped:', row.date, row.participant_id);
     }
   }
@@ -579,6 +580,7 @@ export async function getBoardData(env) {
     orphanParticipantCount: orphanIds.size,
     orphanRecordCount,
     invalidRecordCount,
+    unknownStatusCount,
     settings: publicSettings,
     startDate,
     startDateInvalid,
@@ -889,7 +891,7 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
 }
 
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
-  const checkResult = (result) => {
+  const checkResult = (result, expectedThread = threadId) => {
     // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
     // اتحسبت توصيلًا واستهلكت حجز التذكير (تدريب 06:56 منفذ): عقد
     // نتيجة لكل طريقة، والمخالف غامض لا نجاح مؤكد.
@@ -899,6 +901,9 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     const gotCbs = (result?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data);
     const bad = !result || typeof result !== 'object' || Array.isArray(result)
       || Number(result.chat?.id) !== Number(chatId)
+      // نتيجة بموضوع غير المطلوب نجاح في مكان لا يراه المستخدم
+      // (تدريب 20:56 منفذ): هوية التوجيه جزء من عقد النتيجة.
+      || (Number.isInteger(expectedThread) && result.message_thread_id !== expectedThread)
       || !Number.isSafeInteger(result.message_id) || result.message_id <= 0
       // نص/أزرار مختلفة عن المرسل اتحسبت توصيلًا (مراجعة 14:56)
       || (typeof result.text === 'string' && result.text !== text)
@@ -934,7 +939,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       chat_id: chatId,
       text,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-    }, fetchFn));
+    }, fetchFn), null); // بديل بلا موضوع عمدًا فلا يُشترط موضوع في نتيجته
   }
 }
 
@@ -1314,7 +1319,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, unknownStatusCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1369,6 +1374,9 @@ async function boardText(env, user) {
   }
   if (invalidRecordCount && (isOwner(user) || canEdit(user))) {
     tail.push(`⚠️ ${invalidRecordCount} سجل بتاريخ غير صالح (زي تاريخ بساعة من استيراد) مش محسوب في اللوحة — صلّح صيغة التاريخ في القاعدة.`);
+  }
+  if (unknownStatusCount && (isOwner(user) || canEdit(user))) {
+    tail.push(`⚠️ ${unknownStatusCount} سجل بحالة غير معروفة مش محسوب في اللوحة — صلّح قيمة الحالة في القاعدة.`);
   }
   if (orphanRecordCount && (isOwner(user) || canEdit(user))) {
     tail.push(`⚠️ ${orphanRecordCount} سجل يتيم بلا صف مشارك (${orphanParticipantCount} معرّف شبح) — مش محسوب في اللوحة ومحتاج إصلاح يدوي.`);
