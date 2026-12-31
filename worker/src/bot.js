@@ -64,8 +64,19 @@ export function publicSecretForms(env) {
 // صيغة قانونية واحدة للطرفين، لا قائمة صيغ تتسع كل فحص.
 const canonPublic = (v) => {
   // fullwidth في الرقم/المضيف أفلت المقارنة (مراجعة 22:26): NFKC أولًا.
-  const s = String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/');
+  const s = String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/')
+    // أرقام عربية/فارسية لرقم المالك أفلتت حارس السر العام (مراجعة 00:26)
+    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660)));
   if (!s) return '';
+  // UUID بأقواس أو بلا شرطات هو معرّف القاعدة المنشور نفسه (مراجعة 00:26)
+  const uuid = s.replace(/^\{|\}$/g, '').replace(/-/g, '');
+  if (/^[0-9a-f]{32}$/.test(uuid) && (s.includes('-') || s.startsWith('{') || /^[0-9a-f]{32}$/.test(s))) return `uuid:${uuid}`;
+  // صيغ عددية مكافئة لرقم عام: مجموعات/علمية/ست عشرية (مراجعة 00:26)
+  if (/^\+?\d{1,3}(,\d{3})+$/.test(s)) return s.replace(/[,+]/g, '').replace(/^0+(?=\d)/, '');
+  if (/^(0x[0-9a-f]+|\+?\d+(\.\d+)?e\+?\d+)$/.test(s)) {
+    const n = Number(s);
+    if (Number.isSafeInteger(n) && n >= 0) return String(n);
+  }
   // +123456 و123456.0 نفس رقم المالك العام (مراجعة 22:26)
   if (/^\+?\d+(\.0+)?$/.test(s)) return s.replace(/^\+/, '').replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
   // //host وhttps:host وhttps:/host ونقطة مضيف قبل المسار صيغ مكافئة
@@ -718,8 +729,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // expected=present، والمقارنة الحرفية قفلت الخلية للأبد (مراجعة 01:26
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
-  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔'"; // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
-  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘'";
+  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔', '✅', 'ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'"; // ✅/كاملة العرض كـnormalizeStatus (تدريب+مراجعة 00:26) // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
+  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'";
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -744,7 +755,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -876,6 +887,9 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
   if (!/^\d+:[A-Za-z0-9_-]+$/.test(String(env.BOT_TOKEN ?? '').trim())) {
     throw new Error('BOT_TOKEN صيغته غلط — لازم يكون بصيغة رقم:سر من BotFather.');
   }
+  // خطأ تسلسل الحمولة (BigInt) صُنّف غامضًا كأنه قد وصل فحبس حجز
+  // التذكير (مراجعة 00:26): التسلسل قبل بدء الإرسال، فشله مؤكد.
+  const body = JSON.stringify(payload);
   let res;
   try {
     res = await fetchFn(`https://api.telegram.org/bot${String(env.BOT_TOKEN ?? '').trim()}/${method}`, {
@@ -884,7 +898,7 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
     signal: AbortSignal.timeout(timeoutMs),
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
+    body,
     });
   } catch (err) {
     // مهلة/انقطاع بعد بدء الإرسال: قد يكون Telegram قبل الرسالة وضاع
@@ -973,11 +987,14 @@ function botIdFromToken(env) {
 // مغيّرًا كتوصيل مطابق (مراجعة 23:56 منفذة). المقارنة نص+callback+url
 // بالترتيب، وغياب reply_markup من النتيجة يبقى مقبولًا كالسابق.
 function buttonsMismatch(expectedMarkup, gotMarkup) {
-  const norm = (mk) => (mk?.inline_keyboard ?? []).flat().map((b) => [b?.text ?? null, b?.callback_data ?? null, b?.url ?? null]);
+  // إعادة تجميع الصفوف وحقل web_app إضافي عدّيا «مساواة كاملة»
+  // (مراجعة 00:26): حدود الصفوف وكل حقول الزر جزء من العقد.
+  const norm = (mk) => (Array.isArray(mk?.inline_keyboard) ? mk.inline_keyboard : [])
+    .map((row) => (Array.isArray(row) ? row : [row]).map((b) => JSON.stringify(
+      Object.fromEntries(Object.entries(b ?? {}).sort(([a], [c]) => a < c ? -1 : 1)))));
   const exp = norm(expectedMarkup);
-  if (!exp.length || gotMarkup === undefined) return false;
-  const got = norm(gotMarkup);
-  return got.length !== exp.length || got.some((b, i) => b[0] !== exp[i][0] || b[1] !== exp[i][1] || b[2] !== exp[i][2]);
+  if (!exp.flat().length || gotMarkup === undefined) return false;
+  return JSON.stringify(norm(gotMarkup)) !== JSON.stringify(exp);
 }
 
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
@@ -1204,7 +1221,7 @@ export const safeName = (name) => {
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي توائم بلا مميّز (تدريب 12:56)
 const normalizeNameKey = (s) => String(s).normalize('NFKC')
-  .replace(/[\p{Default_Ignorable_Code_Point}\p{M}\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
+  .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه بلا مميّز (تدريب 17:26)
   .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية في الاسم كاللاتينية (تدريب 17:26)
@@ -1227,7 +1244,7 @@ const labelKeyOf = (label) => normalizeNameKey(label);
 // كل أرقام Nd (لا العربية/كاملة العرض فقط) فلا يفلت مزوّر وحيد بصريًا.
 const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
 const foldForgedLabel = (s) => String(s).normalize('NFKC')
-  .replace(/[\p{Default_Ignorable_Code_Point}\p{M}]/gu, '')
+  .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D]/gu, '')
   .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); })
   .trim();
 export const displayLabels = (items) => {
@@ -1276,6 +1293,9 @@ const looksLikeCommand = (msg) => {
 // (تدريب 16:26 منفذ) — قصّ معلن بعدد المحذوف لا موت صامت، والتصفيح
 // الكامل مهمة 619.
 export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة كاملة على الموقع') => {
+  // نص مكان مصفوفة اتفكك حروفًا سطرًا سطرًا (تدريب 00:26): عقد أنواع
+  // لكل الدوال النقية لا حيث ظهر الدرس أول مرة بس.
+  if (![head, itemLines, tail].every(Array.isArray)) throw new TypeError('fitTelegramText: head/itemLines/tail لازم مصفوفات');
   const budget = 4000;
   const headLines = [...head];
   // الذيل وحده (20 اسمًا عند سقف safeName) كسر 4096 رغم قص البنود
@@ -2602,7 +2622,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
+              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد

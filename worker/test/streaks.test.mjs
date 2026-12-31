@@ -249,3 +249,12 @@ test('حارس الخطة 23:56: أنواع حاويات غلط ترفض لا ت
   assert.throws(() => dayCompleteness([{ id: 1 }], new Map([[1, 'present']])), /dayRecords لازم كائن/);
   assert.equal(computeStreak(17, ['absent', 'present']).streak, 1, 'المسار السليم اتكسر بالحراس');
 });
+
+test('حارس الخطة 00:26: ✅/❌ وكاملة العرض حالات معروفة', () => {
+  assert.equal(normalizeStatus('✅'), STATUS.PRESENT, '✅ سقطت ناقصًا');
+  assert.equal(normalizeStatus('✅️'), STATUS.PRESENT, '✅ مع FE0F سقطت');
+  assert.equal(normalizeStatus('❌'), STATUS.ABSENT, '❌ سقطت ناقصًا');
+  assert.equal(normalizeStatus('ｐｒｅｓｅｎｔ'), STATUS.PRESENT, 'كاملة العرض سقطت مجهولة');
+  assert.equal(normalizeStatus('ＰＲＥＳＥＮＴ'), STATUS.PRESENT);
+  assert.equal(dayCompleteness([{ id: 1 }], { 1: '✅' }).complete, true, 'يوم ✅ لم يكتمل فالتذكير ينقّ');
+});

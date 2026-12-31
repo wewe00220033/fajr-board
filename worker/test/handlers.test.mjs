@@ -6792,3 +6792,38 @@ test('حارس الخطة 23:56: عقد أزرار كامل ورفض قارئ ا
   assert.equal(slash.status, 404);
   assert.match((await slash.json()).error, /الشرطة الأخيرة/, 'شرطة أخيرة بلا تشخيص');
 });
+
+test('حارس الخطة 00:26: توأم Cf وحراس أنواع وصيغ سر عام وHEAD بلا جسم', async () => {
+  // محارف تنسيق Cf بره Default_Ignorable صنعت توأمًا بصريًا بلا مميّز
+  for (const cp of ['\uFFFB', '\u061D', '\u08E2']) {
+    assert.equal(nameKeyOf(`أحمد${cp}`), nameKeyOf('أحمد'), `توأم U+${cp.codePointAt(0).toString(16)} بلا مميّز`);
+  }
+  const labels = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد\uFFFB' }]);
+  assert.notEqual(labels.get('1'), labels.get('2'), 'تسميتان متطابقتان بصريًا');
+  assert.throws(() => fitTelegramText('عنوان', [], []), TypeError, 'نص مكان مصفوفة اتفكك حروفًا');
+  assert.throws(() => fitTelegramText([], 'abc', []), TypeError, 'بنود نصية اتفككت حروفًا');
+  const pubEnv = { OWNER_TELEGRAM_ID: '123456789', DATABASE_ID: 'adf55a6d-a47f-4b5d-93bc-850f9d8c0c2f' };
+  for (const form of ['١٢٣٤٥٦٧٨٩', '۱۲۳۴۵۶۷۸۹', '1.23456789e8', '0x75bcd15', '123,456,789',
+    '{adf55a6d-a47f-4b5d-93bc-850f9d8c0c2f}', 'adf55a6da47f4b5d93bc850f9d8c0c2f']) {
+    assert.equal(isPublicSecret(pubEnv, form), true, `صيغة عامة أفلتت: ${form}`);
+  }
+  assert.equal(isPublicSecret(pubEnv, 'سر-حقيقي-طويل-جدًا-123'), false, 'سر حقيقي اتهم عامًا');
+  // خطأ تسلسل قبل الإرسال فشل مؤكد لا غامض
+  await assert.rejects(tg({ BOT_TOKEN: '123456:test-token' }, 'sendMessage', { chat_id: 42n }),
+    (err) => err.ambiguous !== true, 'خطأ تسلسل صُنّف غامضًا فحبس الحجز');
+  // إعادة تجميع صفوف الأزرار وحقل web_app إضافي كسر عقد
+  const mkFetch = (rows) => async () => new Response(JSON.stringify({ ok: true, result: {
+    message_id: 7, chat: { id: 555 }, text: 'نص', reply_markup: { inline_keyboard: rows },
+  } }), { headers: { 'content-type': 'application/json' } });
+  const markup = { inline_keyboard: [[{ text: 'أ', callback_data: 'a' }], [{ text: 'ب', callback_data: 'b' }]] };
+  await assert.rejects(sendMessage({ BOT_TOKEN: '123456:test-token' }, 555, 'نص', markup,
+    mkFetch([[{ text: 'أ', callback_data: 'a' }, { text: 'ب', callback_data: 'b' }]])), /contract mismatch/, 'إعادة تجميع الصفوف قُبلت');
+  await assert.rejects(sendMessage({ BOT_TOKEN: '123456:test-token' }, 555, 'نص', markup,
+    mkFetch([[{ text: 'أ', callback_data: 'a', web_app: { url: 'https://evil.test/' } }], [{ text: 'ب', callback_data: 'b' }]])),
+    /contract mismatch/, 'حقل web_app إضافي قُبل');
+  // HEAD على 405/404 بلا جسم في المعالج نفسه
+  for (const path of ['/api/record', '/telegram/webhook', '/nope']) {
+    const res = await worker.fetch(new Request(`https://x.test${path}`, { method: 'HEAD' }), env);
+    assert.equal(await res.text(), '', `HEAD ${path} حمل جسمًا`);
+  }
+});

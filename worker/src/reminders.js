@@ -86,7 +86,7 @@ export function dueReminderSlot({ date, hour, complete, sentSlots }) {
   // قُبلت كرقم (تدريب 23:56): عقد مدخلات صريح.
   if (sentSlots != null && !Array.isArray(sentSlots)) throw new TypeError('sentSlots لازم مصفوفة');
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new RangeError(`reminder hour invalid: ${String(hour)}`);
-  if (complete) return null;
+  if (complete === true) return null; // 'false' النصية truthy كتمت التذكير (تدريب 00:26): الاكتمال true فقط
   const times = reminderTimesForDate(date);
   for (const slot of ['morning', 'evening']) {
     const { startHour, endHour } = REMINDER_WINDOWS[slot];

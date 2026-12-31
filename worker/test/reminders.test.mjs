@@ -1474,3 +1474,9 @@ test('حارس الخطة 23:56: تاريخ/ساعة/sentSlots فاسدة رفض
   assert.throws(() => dueReminderSlot({ date: '2026-12-31', hour: 10.5, complete: false, sentSlots: [] }), /reminder hour invalid/);
   assert.throws(() => cairoNowParts(new Date(Date.UTC(10000, 0, 1))), /cairo year out of range/);
 });
+
+test('حارس الخطة 00:26: complete النصية لا تكتم التذكير', () => {
+  const base = { date: '2026-12-28', hour: 11, sentSlots: [] };
+  assert.equal(dueReminderSlot({ ...base, complete: 'false' }), 'morning', "'false' النصية كتمت التذكير");
+  assert.equal(dueReminderSlot({ ...base, complete: true }), null, 'اكتمال حقيقي لم يكتم');
+});

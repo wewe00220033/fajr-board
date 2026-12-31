@@ -23,6 +23,7 @@ const STATUS_ALIASES = new Map([
   ['حضور', STATUS.PRESENT],
   ['✓', STATUS.PRESENT],
   ['✔', STATUS.PRESENT],
+  ['✅', STATUS.PRESENT], // إيموجي لوحة مفاتيح الهاتف أطبيع صيغة يدوية (تدريب 00:26)
   ['absent', STATUS.ABSENT],
   ['غائب', STATUS.ABSENT],
   ['غايب', STATUS.ABSENT], // إملاء مصري بلا همزة سقط ناقصًا فضخّم السلسلة (تدريب 12:26)
@@ -34,6 +35,7 @@ const STATUS_ALIASES = new Map([
   ['✕', STATUS.ABSENT],
   ['✖', STATUS.ABSENT], // بعد تجريد FE0F يبقى U+2716 وحده (تدريب 13:56)
   ['✘', STATUS.ABSENT],
+  ['❌', STATUS.ABSENT], // كـ✅ (تدريب 00:26)
   ['missing', STATUS.MISSING],
   ['ناقص', STATUS.MISSING],
   ['؟', STATUS.MISSING],
@@ -50,7 +52,8 @@ const STATUS_ALIASES = new Map([
 export function normalizeStatus(value) {
   // نصوص فقط: قيمة ملفوفة (['present']) كانت تعدّي كحالة صريحة (مراجعة 14:26)
   if (typeof value !== 'string') return null;
-  const key = value.toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061C\u00AD\u200B-\u200F\u2060\uFE0E\uFE0F]/g, '').trim() // قصّ بعد التجريد: علامة+مسافة+حالة اختلفت JS عن SQL (تدريب 14:26) // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
+  // كاملة العرض ｐｒｅｓｅｎｔ سقطت مجهولة (مراجعة 00:26): NFKC أولًا
+  const key = value.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061C\u00AD\u200B-\u200F\u2060\uFE0E\uFE0F]/g, '').trim() // قصّ بعد التجريد: علامة+مسافة+حالة اختلفت JS عن SQL (تدريب 14:26) // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
   if (!key) return null;
   return STATUS_ALIASES.get(key) ?? null;
 }

@@ -574,12 +574,15 @@ export default {
         return await handleWebhook(request, env);
       }
       const known = { '/': 'GET, HEAD', '/api/board': 'GET, HEAD', '/api/record': 'POST', '/telegram/webhook': 'POST' }[url.pathname];
+      // HEAD على 405/404 حمل جسمًا في المعالج (مراجعة 00:26): تجريد
+      // صريح كمساري / و/api/board لا اعتماد على runtime المنصة.
+      const stripHead = (res) => request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
       if (known) {
         const res = json(request, env, { error: 'الطريقة غير مدعومة على المسار ده.' }, 405);
         res.headers.set('allow', known);
-        return res;
+        return stripHead(res);
       }
-      return json(request, env, { error: nearMissPath(url.pathname) }, 404);
+      return stripHead(json(request, env, { error: nearMissPath(url.pathname) }, 404));
     } catch (err) {
       console.error('fetch error:', err);
       return json(request, env, { error: 'حصل خطأ داخلي.' }, 500);
