@@ -192,7 +192,9 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
           }
         }
         // الـfake بيحترم شرط الحفاظ على الغياب في SQL نفسه (مراجعة 13:26)
-        if (exists && ['absent','غائب','#','✗','✕'].includes(String(records[date][pid]).trim().toLowerCase()) && sql.includes("NOT IN ('absent'")) {
+        const preserveList = sql.match(/NOT IN \(([^)]*)\)/)?.[1];
+        const preserveAliases = preserveList ? [...preserveList.matchAll(/'([^']*)'/g)].map((x) => x[1]) : [];
+        if (exists && preserveAliases.includes(String(records[date][pid]).trim().toLowerCase())) {
           return { success: true, meta: { changes: 0 } };
         }
         if (!(exists && sql.includes('DO NOTHING'))) {
@@ -231,7 +233,7 @@ test('حارس الخطة: شكل رد اللوحة الناجح ثابت الح
   assert.equal(res.status, 200);
   const body = await res.json();
   // إعادة تسمية records إلى rows كانت بتعدّي واللوحة تفضى بصمت (طفرة M2)
-  assert.deepEqual(Object.keys(body).sort(), ['isolatedParticipantIds', 'participants', 'records', 'serverDate', 'settings', 'startDate']);
+  assert.deepEqual(Object.keys(body).sort(), ['isolatedCount', 'isolatedParticipantIds', 'participants', 'records', 'serverDate', 'settings', 'startDate']);
   assert.deepEqual(Object.keys(body.participants[0]).sort(), ['baseStreak', 'id', 'name', 'sort']);
   // قلب افتراضي showTable كان بيعدّي رغم إن settings الوهمية فارغة (طفرة M6)
   assert.deepEqual(body.settings, {
@@ -5555,4 +5557,39 @@ test('حارس الخطة: اعتماد غائب غير مرفوض وstart_date 
     'خطأ سنة مستقبلي ابتُلع صامتًا');
   assert.equal((await getSettings({ DB: dbOf('2026-12-22') })).startDateOutOfRange, '',
     'بداية صالحة اتعلمت برّه النطاق كذبًا');
+});
+
+test('حارس الخطة: أسطح 13:56 — غياب # ووسم سر وهوية نصية ومعزول غير صالح', async () => {
+  const { getBoardData, getBotUser, handleUpdate, recordStatus, safeName, scrubSecrets } = await import('../src/bot.js');
+  // طفرة 13:56 تسربت: حذف '#' من preserveAbsent قلب الغياب حاضرًا.
+  const fake = fakeDb();
+  fake.records['2026-12-28'] = { 1: '#' };
+  assert.equal(await recordStatus({ DB: fake.DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'غياب # اتقلب حاضرًا');
+  assert.equal(fake.records['2026-12-28'][1], '#');
+  // تدريب 13:56: سر بمحارف وسم غير مرئية في اسم مرّ الحجب والعرض.
+  const secret = 'Tok3n-XYZ-9876';
+  const tagged = 'أحمد' + [...secret].map((c) => String.fromCodePoint(0xE0000 + c.codePointAt(0))).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, tagged), '«محجوب»', 'سر وسمي اتبث في الاسم');
+  assert.ok(!/[\u{E0000}-\u{E007F}]/u.test(safeName(tagged)), 'محارف الوسم بقيت في الاسم المعروض');
+  // تدريب 13:56: هوية نصية بصفر بادئ منحت المالك وقائمة توكن المشرف.
+  const fake2 = fakeDb();
+  assert.equal(await getBotUser({ OWNER_TELEGRAM_ID: '12345', BOT_TOKEN: '424242424:x', DB: fake2.DB }, '012345'), null, 'هوية نصية منحت المالك');
+  let sentCount = 0;
+  const res = await handleUpdate({ update_id: 135601, message: { from: { id: '012345' }, chat: { id: '012345', type: 'private' }, text: '/start' } },
+    { OWNER_TELEGRAM_ID: '12345', BOT_TOKEN: '424242424:x', DB: fake2.DB },
+    async () => { sentCount += 1; return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); });
+  assert.equal(res.reason, 'bad-sender-id', 'هوية نصية عدّت بوابة التحديث');
+  assert.equal(sentCount, 0, 'قائمة خرجت لهوية مشوّهة النوع');
+  // مراجعة 13:56: مشارك نشط بمعرّف غير صالح اختفى من الاكتمال والتذكير.
+  const db = { prepare: (sql) => ({ bind() { return this; }, all: async () => ({
+    results: sql.includes('FROM participants')
+      ? [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }, { id: 0, name: 'شبح', base_streak: 0, sort: 2 }, { id: 'x', name: 'شبح٢', base_streak: 0, sort: 3 }]
+      : sql.includes('FROM settings') ? [] : [],
+  }) }) };
+  const board = await getBoardData({ DB: db });
+  assert.equal(board.participants.length, 1);
+  assert.equal(board.isolatedCount, 2, 'معزول غير صالح المعرّف لا يمنع الاكتمال الكاذب');
+  // مراجعة 13:56: sort=NULL أول في SQL وآخر في الواجهة.
+  const botSrc = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
+  assert.ok((botSrc.match(/ORDER BY (?:p\.)?sort IS NULL/g) ?? []).length >= 5, 'ترتيب NULL رجع أولًا في استعلام مشاركين');
 });

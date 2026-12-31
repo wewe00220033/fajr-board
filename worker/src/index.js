@@ -146,7 +146,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, isolatedParticipantIds } = await getBoardData(env);
+  const { participants, records, settings, startDate, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
   return json(request, env, {
     participants,
     records,
@@ -155,6 +155,7 @@ async function handleBoard(request, env, url) {
     // (تدريب 21:26 منفذ: بوت 19 وموقع 2): نفس المرساة للسطحين.
     startDate,
     isolatedParticipantIds,
+    isolatedCount,
     serverDate: cairoNowParts().date,
   });
 }

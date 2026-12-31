@@ -69,7 +69,7 @@ export function isValidDateString(value) {
 // (U+0640، U+064B–U+065F، U+0670): مساعد واحد لكل استعلام حالة،
 // فاستعلام تأكيد «الكل حاضر» فاته التجريد وحده (مراجعة 07:26).
 export const statusNormSql = (col) => {
-  const stripMarks = [1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648]
+  const stripMarks = [1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 8203, 8204, 8205, 65038, 65039] // ZWSP/ZWNJ/ZWJ/FE0E/FE0F كـnormalizeStatus (تدريب 13:56)
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
   return `lower(trim(${stripMarks}, ${SQL_WS}))`;
 };
@@ -134,7 +134,10 @@ export const scrubSecrets = (env, text) => {
     decoded = next;
   }
   const entityDecoded = decoded;
-  const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded)];
+  // محارف وسم U+E0000+ASCII ترميز إخفاء: التجريد في squash محاها فمرّ
+  // سر كامل غير مرئي في اسم (تدريب 13:56): فكّها صيغة مقارنة مستقلة.
+  const tagDecoded = out.replace(/[\u{E0001}-\u{E007E}]/gu, (c) => String.fromCharCode(c.codePointAt(0) - 0xE0000));
+  const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded), tagDecoded, squash(tagDecoded)];
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint')
@@ -254,7 +257,7 @@ export const dedupeParticipants = (rows) => {
 export async function getBoardData(env) {
   const [participantsRes, recordsRes, settings] = await Promise.all([
     env.DB.prepare(
-      'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort, id',
+      'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
     ).all(),
     env.DB.prepare(
       `SELECT r.date, r.participant_id, r.status
@@ -270,8 +273,10 @@ export async function getBoardData(env) {
   // مشارك بمعرّف صفر/سالب (استيراد/استعادة) كان يمنع اكتمال اليوم
   // للأبد ولا يُسجَّل من أي باب (تدريب 20:26 منفذ): عزل عند حد القراءة
   // وإعلان في اللوج بدل تمريره لكل مستهلك مانعًا صامتًا.
+  let invalidIdCount = 0;
   const idValid = participantsRes.results.filter((p) => {
     if (Number.isSafeInteger(p.id) && p.id > 0) return true;
+    invalidIdCount += 1; // عدّاد معزول: إسقاطه وحده أعلن اكتمالًا كاذبًا ووقف التذكير (مراجعة 13:56)
     console.error('board participant with invalid id dropped:', p.id);
     return false;
   });
@@ -368,6 +373,7 @@ export async function getBoardData(env) {
     })),
     records,
     isolatedParticipantIds: [...conflictParticipantIds],
+    isolatedCount: conflictParticipantIds.size + invalidIdCount,
     settings: publicSettings,
     startDate,
     startDateInvalid,
@@ -428,7 +434,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
   const PRESENT_ALIASES = "'present', 'حاضر', '✓', '✔'";
-  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', '#', '✗', '✕'";
+  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘'";
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -453,7 +459,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', '#', '✗', '✕')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -512,7 +518,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
 /** يسجّل الكل حاضر في يوم. يرجع عدد المشاركين اللي اتسجلوا. */
 export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const results = assertD1Read(await env.DB.prepare(
-    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
+    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
   ).all(), 'participants');
   const validResults = dedupeParticipants(results);
   // معزول متعارض الهوية كان يختفي من النتيجة فيُعلن «الكل حاضر» ويومه
@@ -549,7 +555,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   // مشارك أُضيف أثناء الحلقة لم يُسجَّل ومع ذلك أُعلن «الكل حاضر»
   // (مراجعة 19:56 منفذة): إعادة قراءة بعد الحلقة تسمّي المتأخرين.
   const after = assertD1Read(await env.DB.prepare(
-    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
+    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
   ).all(), 'participants-after');
   const seen = new Set(validResults.map((x) => x.id));
   const lateAll = dedupeParticipants(after).filter((x) => !seen.has(x.id));
@@ -747,6 +753,9 @@ function boardUrlButton(env) {
  * المالك من env دايمًا owner بكامل الصلاحيات حتى لو مالوش صف في الجدول.
  */
 export async function getBotUser(env, telegramId) {
+  // هوية نصية بصفر بادئ ("012345") أكرهها Number لمالك كامل برابط مشرف
+  // (تدريب 13:56): النوع جزء من إثبات الهوية، فشل مغلق كـupdate_id.
+  if (!Number.isSafeInteger(telegramId) || telegramId <= 0) return null;
   // رقم البوت نفسه في OWNER_TELEGRAM_ID بالغلط كان يبقى مالكًا ويقفل
   // المالك الحقيقي (مراجعة 19:54): البوت مش شخص أبدًا.
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
@@ -809,6 +818,7 @@ export const safeName = (name) => {
   const leadSkip = rawName.search(/[^\s\p{Default_Ignorable_Code_Point}\u0000-\u001F\u007F-\u009F\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/u); // FE0F/034F وحشوات هانغول/برايل أكلت ميزانية القص (مراجعة 12:56)
   const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ')
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    .replace(/[\u{E0000}-\u{E007F}]/gu, '') // محارف وسم تحمل سرًا غير مرئي (تدريب 13:56)
     .replace(/\s+/g, ' ').trim();
   // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
   // محسوبًا في الاكتمال بلا إشارة (مراجعة 17:56 منفذة): لا حرف/رقم/
@@ -1005,7 +1015,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1029,7 +1039,7 @@ async function boardText(env, user) {
   }
   const streaks = computeStreaks(participants, records, dates);
   const { complete } = dayCompleteness(participants, records[today]);
-  const dayComplete = complete && !isolatedParticipantIds.length; // معزول هوية لا يُعلن اليوم مكتملًا بدونه (مراجعة 10:56)
+  const dayComplete = complete && !isolatedCount; // معزول هوية لا يُعلن اليوم مكتملًا بدونه (مراجعة 10:56)
 
   const showStreaks = settings.showStreaks || isOwner(user);
   const names = displayNames(participants);
@@ -1050,7 +1060,7 @@ async function boardText(env, user) {
     itemLines.push(line);
   }
   const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا — الاكتمال مش محسوب.' : dayComplete ? '✅ تسجيل النهاردة كامل.' : '⏳ تسجيل النهاردة لسه مش كامل.'];
-  if (isolatedParticipantIds.length) tail.push(`⚠️ ${isolatedParticipantIds.length} مشارك معزول لتعارض هوية في القاعدة — اليوم مش مكتمل لحد ما يتصلح.`);
+  if (isolatedCount) tail.push(`⚠️ ${isolatedCount} مشارك معزول لتعارض هوية في القاعدة — اليوم مش مكتمل لحد ما يتصلح.`);
   if (!settings.showStreaks && isOwner(user)) {
     tail.push('ℹ️ السلاسل مخفية عن المشاهدين حاليًا (إنت شايفها لأنك المالك).');
   }
@@ -1086,7 +1096,7 @@ async function nameTag(name) {
 }
 
 async function recordScreen(env, date, page = 0) {
-  const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
+  const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
   const names = displayNames(participants);
   const itemLines = [];
   const rows = [];
@@ -1122,7 +1132,7 @@ async function recordScreen(env, date, page = 0) {
     ? `${missingNames.slice(0, 20).join('، ')} … و${missingNames.length - 20} تانيين`
     : missingNames.join('، ');
   // شاشة التسجيل أعلنت اكتمالًا فوق معزول هوية مخفي (مراجعة 11:26)
-  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : isolatedParticipantIds.length ? `⚠️ ${isolatedParticipantIds.length} مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.` : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
+  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : isolatedCount ? `⚠️ ${isolatedCount} مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.` : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
   if (pages > 1) {
     const nav = [];
     if (cur > 0) nav.push(btn('⬅️ السابق', `rec:${date}:${cur - 1}`));
@@ -1701,7 +1711,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   if (update?.edited_message) {
     const em = update.edited_message;
     if (!looksLikeCommand(em)) return { handled: true, reason: 'edited-noncommand' };
-    if (em.chat?.type === 'private' && em.from?.id && em.chat.id === em.from.id && !em.from.is_bot) {
+    if (em.chat?.type === 'private' && Number.isSafeInteger(em.from?.id) && em.from.id > 0 && em.chat.id === em.from.id && !em.from.is_bot) {
       // خطأ D1 لحظي كان يُعامل كغريب غير مسجل فيُبتلع التعديل بلا رد
       // (مراجعة 08:26): الخطأ يرد صراحة، والصمت للغريب المقصود بس.
       let editor = null;
@@ -1753,6 +1763,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   const fromId = callback?.from?.id ?? update?.message?.from?.id;
   const chatId = message?.chat?.id;
   if (!fromId || !chatId) return { handled: false, reason: 'no-sender' };
+  if (!Number.isSafeInteger(fromId) || fromId <= 0 || !Number.isSafeInteger(chatId) || chatId === 0) return { handled: false, reason: 'bad-sender-id' }; // هوية مشوّهة النوع لا تُكرَه؛ chatId الجماعة سالب شرعي (تدريب 13:56)
   // البوت خاص: قائمة المشرف فيها رابط #admin= بالتوكن، فأي محادثة جماعية
   // جمهورها أوسع من المرسل وتسريبها لكل الأعضاء (تدريب 10:56).
   // غياب type نفسه رفض: السماح لازم يثبت إنه خاص، مش غياب دليل الجماعية
@@ -2061,7 +2072,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
+              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
@@ -2085,7 +2096,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
               // اسم مزوّر «أحمد (#1)» بره نظام التمييز ضلّل التأكيد
               // (مراجعة 18:56): تسميات على كل النشطين لا الغائبين بس.
-              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id').all(), 'participants'); const labels = displayLabels(all.map((p) => ({ ...p, name: scrubSecrets(env, p.name) }))); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(scrubSecrets(env, r.name))); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id').all(), 'participants'); const labels = displayLabels(all.map((p) => ({ ...p, name: scrubSecrets(env, p.name) }))); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(scrubSecrets(env, r.name))); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],

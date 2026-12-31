@@ -196,3 +196,12 @@ test('حارس الخطة: غايب المصري وتاريخ مرتدّ 30 فب
   const result = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 0, sort: 1 }], records);
   assert.equal(result['1'].streak, 1, 'تاريخ مرتدّ اتحسب في السلسلة');
 });
+
+test('حارس الخطة: حالة بإيموجي/ZWNJ لا تسقط ناقصًا (13:56)', () => {
+  // تدريب 13:56 منفذ: ✔️/✖️ بـFE0F و«غائب» بـZWNJ سقطت مجهولة فقلبها
+  // «الكل حاضر» وضخّمت السلسلة.
+  assert.equal(normalizeStatus('✔️'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('✖️'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('غائب\u200C'), STATUS.ABSENT);
+  assert.equal(computeStreak(5, ['present', 'غائب\u200C']).streak, 0, 'غياب ZWNJ ضخّم السلسلة');
+});

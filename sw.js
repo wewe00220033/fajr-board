@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v95';
+const CACHE = 'fajr-board-v96';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=95',
-  'app.js?v=95',
+  'styles.css?v=96',
+  'app.js?v=96',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -81,6 +81,13 @@ const storable = (request, response) => {
   const cc = (response.headers?.get?.('cache-control') ?? '').toLowerCase();
   return !/(?:^|,)\s*(?:no-store|private)\b/.test(cc);
 };
+// عدّ المراجع وحده قبل مرجعًا واحدًا (طفرة 13:56) ومرجعين لنفس الأصل
+// بلا الآخر (مراجعة 13:56): كل أصل مرة على الأقل وبنفس نسخة الكاش.
+const bundleVersionOk = (html, version) => {
+  const refs = [...html.matchAll(/(app\.js|styles\.css)\?v=(\d+)/g)];
+  return Boolean(version) && refs.some((m) => m[1] === 'app.js') && refs.some((m) => m[1] === 'styles.css')
+    && refs.every((m) => m[2] === version);
+};
 const precacheOne = async (cache, asset, generation) => {
   const url = new URL(asset, self.registration.scope).href;
   const response = await fetch(url, { credentials: 'omit' }); // كوكيز same-origin كانت تصل precache فتُخزَّن نسخة مخصصة (مراجعة 12:26)
@@ -93,8 +100,7 @@ const precacheOne = async (cache, asset, generation) => {
   if (asset === './' || asset === 'index.html') {
     const html = await response.clone().text();
     const version = CACHE.match(/v(\d+)$/)?.[1];
-    const refs = [...html.matchAll(/(?:app\.js|styles\.css)\?v=(\d+)/g)].map((m) => m[1]);
-    if (!version || refs.length < 2 || refs.some((v) => v !== version)) {
+    if (!bundleVersionOk(html, version)) {
       throw new Error('precache bundle version mismatch: ' + asset);
     }
   }
@@ -127,8 +133,7 @@ const runtimeVersionOk = async (request, response, isNavigate) => {
   const pathname = new URL(request.url).pathname;
   if (isNavigate) {
     const html = await response.clone().text();
-    const refs = [...html.matchAll(/(?:app\.js|styles\.css)\?v=(\d+)/g)].map((m) => m[1]);
-    return refs.length >= 2 && refs.every((v) => v === version);
+    return bundleVersionOk(html, version);
   }
   if (/\/(?:app\.js|styles\.css)$/.test(pathname)) {
     return (await response.clone().text()).includes(`fajr-ui v${version}`);

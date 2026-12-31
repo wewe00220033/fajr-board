@@ -1,4 +1,4 @@
-/* fajr-ui v95
+/* fajr-ui v96
   مبادرة رجال الفجر — هيكل ورقي: أبيض وحبر وخطوط فاصلة.
   من غير بطاقات، من غير ظلال، من غير زوايا دائرية. دفتر سجل مطبوع على الشاشة.
 */
@@ -50,6 +50,7 @@ html[data-theme="dark"] {
 html[data-theme="dark"] .message.error { background: #3a1616; }
 html[data-theme="dark"] .admin-state.on { color: #4ade80; }
 html[data-theme="dark"] .badge-complete { color: #4ade80; border-color: #4ade80; }
+html[data-theme="dark"] .dialog-error { color: #f87171; } /* أحمر غامق على ورق غامق كان 2.04:1 (مراجعة 13:56) */
 html[data-theme="dark"] .mode-banner.demo { background: #33300f; }
 html[data-theme="dark"] input { background: #1d2026; color: var(--ink); }
 

@@ -222,7 +222,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   if (date < INITIATIVE_START) {
     return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
   }
-  const { participants, records, startDate, isolatedParticipantIds = [] } = await getBoardData(env);
+  const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
   // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
   // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
   // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
@@ -286,7 +286,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', ...missedEveningPart, times: reminderTimesForDate(date) };
   }
   const { complete: completeVisible } = dayCompleteness(participants, records[date]);
-  const complete = completeVisible && !isolatedParticipantIds.length; // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56)
+  const complete = completeVisible && !isolatedCount; // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56)
 
   const slot = dueEither(complete, sentSlots);
   const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
@@ -386,7 +386,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...missedEveningPart };
   }
-  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedParticipantIds?.length)) {
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length)) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...missedEveningPart };
   }
@@ -415,7 +415,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedParticipantIds?.length)) {
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length)) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
@@ -430,7 +430,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-recipients', recipients, failures: [], releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
+  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
   let completedDuringDelivery = false;
@@ -458,11 +458,11 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
         noParticipantsDuringDelivery = true;
         break;
       }
-      if (dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete && !(nowFresh.isolatedParticipantIds?.length)) {
+      if (dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete && !(nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length)) {
         completedDuringDelivery = true;
         break;
       }
-      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
+      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
     } else {
       seenRecipients += 1;
     }
@@ -520,6 +520,12 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     }
   }
 
+  // اكتمال أثناء الإرسال مع صفر توصيل صُنّف no-delivery أحمر رغم اكتمال
+  // اليوم (مراجعة 13:56): نفس تصنيف فرع التوصيل الجزئي، بلا فشل حقيقي.
+  if (delivered === 0 && completedDuringDelivery && !failures.length) {
+    await releaseClaim();
+    return { sent: false, date, hour, slot, reason: 'complete', completedDuringDelivery: true, recipients, failures, releaseFailed, ...(revokedDuringDelivery ? { revokedDuringDelivery } : {}), ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
+  }
   if (delivered === 0) {
     // نتيجة غامضة (200 بجسم فاسد) قد تكون وصلت: فك الحجز كرّر التذكير
     // في نفس الخانة (تدريب 19:56 منفذ) فالحجز يبقى والسبب معلن.

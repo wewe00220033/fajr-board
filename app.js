@@ -1,4 +1,4 @@
-/* fajr-ui v95
+/* fajr-ui v96
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -118,6 +118,8 @@ const state = {
   staleReason: '', // 'future' | 'old' — اتجاه الرفض يسمّى صح في الرسالة (تدريب 16:56)
   demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
   demoTombstones: new Set(), // خلايا مسحتها للتو: دمج التبويبين لا يحييها (مراجعة 07:56)
+  isolatedParticipantIds: [],
+  isolatedCount: 0,
   recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
@@ -200,7 +202,7 @@ function normalizeBoard(data, demo = false) {
         // surrogate وحيد في اسم خام (worker قديم قبل النشر اليدوي)
         // كان يعدّي خط الواجهة فيخرج غير سليم الترميز (تدريب 04:26):
         // المستهلك الأخير ينظّف بنفسه لا يعتمد على طبقة الخادم وحدها.
-        const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
+        const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/[\u{E0000}-\u{E007F}]/gu, '').replace(/\s+/g, ' ').trim(); // محارف وسم بسر غير مرئي (تدريب 13:56)
         if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat)) return 'بدون اسم';
         const units = typeof Intl !== 'undefined' && Intl.Segmenter
           ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((x) => x.segment)
@@ -292,13 +294,13 @@ function normalizeBoard(data, demo = false) {
         // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
         const norm = typeof status === 'string'
-          ? status.trim().toLowerCase().replace(/[\u0640\u064B-\u065F\u0670]/g, '') : '';
+          ? status.trim().toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u200B-\u200D\uFE0E\uFE0F]/g, '') : '';
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
         // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
         const alias = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', '✓': 'present', '✔': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent' })[norm];
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent' })[norm];
         if (alias) {
           // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
           // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية
@@ -329,12 +331,19 @@ function normalizeBoard(data, demo = false) {
       // 11:56 مقاسة): قصّ خام بعد البياض البادئ كالاسم قبل المعالجة.
       const leadSkip = s.title.search(/[^\s\p{Default_Ignorable_Code_Point}\u0000-\u001F\u007F-\u009F\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/u);
       const rawTitle = leadSkip > 0 ? s.title.slice(leadSkip, leadSkip + 4096) : s.title.slice(0, 4096);
-      const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim();
+      const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/[\u{E0000}-\u{E007F}]/gu, '').replace(/\s+/g, ' ').trim(); // محارف وسم بسر غير مرئي (تدريب 13:56)
       if (!clean) return 'مبادرة رجال الفجر';
       const seg = typeof Intl !== 'undefined' && Intl.Segmenter
         ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(clean)].map((x) => x.segment)
         : [...clean];
-      return seg.slice(0, 64).join('');
+      // سقف غرافيم وحده مرّر عنقود تشكيل 4001 وحدة للعنوان (مراجعة
+      // 13:56): سقف وحدات UTF-16 ثانٍ كالاسم.
+      let outTitle = '';
+      for (const unit of seg.slice(0, seg.length > 64 ? 63 : 64)) {
+        if (outTitle.length + unit.length > 255) return outTitle ? outTitle + '…' : 'مبادرة رجال الفجر';
+        outTitle += unit;
+      }
+      return seg.length > 64 ? outTitle.slice(0, 255) + '…' : outTitle;
     })(),
     // قيمة إخفاء مشوّهة النوع (0/'false'/null) كانت تفتح العرض
     // (مراجعة 05:26): غائب افتراضي إظهار، وصريح الإظهار بس يظهر.
@@ -352,7 +361,10 @@ function normalizeBoard(data, demo = false) {
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
     // البداية ويخفي الفجوة (مراجعة 08:26): تُحفظ وتُمرر.
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
-    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.filter((id) => Number.isSafeInteger(id) && id > 0 && !participants.some((p) => p.id === id)))] : [], // مكرر/مرئي منع الاكتمال للأبد (مراجعة 12:56)
+    // مقارنة نوع ميتة: p.id نصي بعد canonId والمقارنة ضد رقم فالمرئي
+    // لم يُستبعد أبدًا، ومعزول نصي سقط كليًا (مراجعة 13:56): canon للكل.
+    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)).map(Number))] : [],
+    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? data.isolatedParticipantIds.length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, 0) : ids; })(),
   };
 }
 
@@ -397,6 +409,7 @@ function applyBoard(board, keepSelected) {
   }
   state.participants = board.participants;
   state.isolatedParticipantIds = board.isolatedParticipantIds || [];
+  state.isolatedCount = Math.max(board.isolatedCount || 0, state.isolatedParticipantIds.length);
   state.records = board.records;
   state.recordsVersion += 1;
   state.settings = board.settings;
@@ -660,7 +673,7 @@ function isCompleteDay(date) {
   // صفر مشاركين اكتمال فراغي كاذب (تدريب 16:56: لوحة مرفوضة فارغة
   // أعلنت «مكتمل»): الاكتمال يحتاج مشاركًا واحدًا على الأقل.
   // معزول هوية اختفى من الحساب فأُعلن اليوم مكتملًا (مراجعة 10:56):
-  return !(state.isolatedParticipantIds?.length) && state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id));
+  return !(state.isolatedCount) && state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id));
 }
 function searchLowerBound() {
   // صفر سجلات: ما نخترعش بداية قبل النهاردة، وإلا «أقدم ناقص»
@@ -820,7 +833,7 @@ function dayBadges(date) {
   else if (isCompleteDay(date)) wrap.appendChild(badge('complete', 'مكتمل ✓'));
   // شارة المعزول مستقلة لا بديلة: أسبقية «ناقص» حجبتها في أيام سابقة
   // (مراجعة 12:56) فظن المشرف أن تسجيل المرئي يكمل اليوم.
-  if (state.isolatedParticipantIds?.length && date <= state.today && !isBeforeStart(date)) wrap.appendChild(badge('missing', '⚠ معزول هوية'));
+  if (state.isolatedCount && date <= state.today && !isBeforeStart(date)) wrap.appendChild(badge('missing', '⚠ معزول هوية'));
   return wrap;
 }
 
@@ -925,9 +938,9 @@ function renderRecord() {
   }
   // المعزول غير مرئي في الأسطح السلبية: بطاقة بلا hint و«أقرب ناقص»
   // يعلن ✓ رغم عدم الاكتمال (مراجعة 11:56 منفذة): تسمية ثابتة هنا.
-  if (state.isolatedParticipantIds?.length) { // حتى على يوم مستقبلي/بطاقة مخفية الشارة في الجدول (مراجعة 12:26)
+  if (state.isolatedCount) { // حتى على يوم مستقبلي/بطاقة مخفية الشارة في الجدول (مراجعة 12:26)
     hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
-      + '⚠ فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.';
+      + '⚠ فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.';
   }
 }
 
@@ -1218,8 +1231,11 @@ async function recordMany(entries, aggregateKind) {
             : state.participants.filter((p) => statusOn(entries[0].date, p.id));
           // معزول هوية خارج remaining فأُعلن نجاح كلي فوق يوم ناقص
           // (مراجعة 11:26): يُسمّى في النتيجة بدل الاكتمال الكاذب.
-          if (aggregateKind === 'all-present' && state.isolatedParticipantIds?.length) {
-            showMessage('اتحفظ اللي سجلته، بس فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.', 'error');
+          if (aggregateKind === 'all-present' && state.isolatedCount) {
+            showMessage('اتحفظ اللي سجلته، بس فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.', 'error');
+          } else if (aggregateKind === 'clear-day' && state.isolatedCount && !remaining.length) {
+            // مسح اليوم أعلن «اليوم كله» وسجل المعزول باقٍ (مراجعة 13:56)
+            showMessage('اتمسح اللي مسحته، بس فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية سجله قد يكون باقيًا — اليوم مش فاضي أكيد لحد ما يتصلح.', 'error');
           } else
           if (remaining.length) {
             showMessage(aggregateKind === 'all-present'
@@ -1357,8 +1373,8 @@ function wireEvents() {
       // واقف على النهاردة/بكرة وفيه ناقص قبله: «مفيش ناقص» كانت
       // بتتقرأ اكتمالًا والسجل ناقص فعلًا (مراجعة 11:56)
       showMessage('فيه يوم ناقص لحد النهاردة قبل اليوم اللي واقف عليه — استخدم «البدء من أقدم ناقص».', 'error');
-    } else if (state.isolatedParticipantIds?.length) {
-      showMessage('فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — الاكتمال مش محسوب لحد ما يتصلح.', 'error');
+    } else if (state.isolatedCount) {
+      showMessage('فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — الاكتمال مش محسوب لحد ما يتصلح.', 'error');
     } else {
       showMessage('مفيش يوم ناقص بعد اليوم ده لحد النهاردة ✓', 'ok');
     }
@@ -1375,8 +1391,8 @@ function wireEvents() {
     if (oldest) {
       selectDate(oldest, true);
       showMessage('البدء من أقدم ناقص ؟: ' + formatDate(oldest) + ' — سجله وبعدين «اليوم اللي بعده (أقرب ناقص)» يكمل معاك.', '');
-    } else if (state.isolatedParticipantIds?.length) {
-      showMessage('فيه ' + state.isolatedParticipantIds.length + ' مشارك معزول لتعارض هوية — الاكتمال مش محسوب لحد ما يتصلح.', 'error');
+    } else if (state.isolatedCount) {
+      showMessage('فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — الاكتمال مش محسوب لحد ما يتصلح.', 'error');
     } else {
       showMessage('مفيش أي يوم ناقص لحد النهاردة — السجل مكتمل ✓', 'ok');
     }
