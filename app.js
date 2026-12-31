@@ -1,4 +1,4 @@
-/* fajr-ui v84
+/* fajr-ui v85
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -475,12 +475,13 @@ function saveDemoData(data) {
     });
     localStorage.setItem(DEMO_KEY, payload);
     const savedOk = localStorage.getItem(DEMO_KEY) === payload;
-    if (savedOk && !data) state.demoTombstones.clear(); // الشاهد يُستهلك بنجاح الحفظ فلا يحذف كتابة لاحقة لتبويب آخر
+    if (savedOk) state.demoTombstones.clear(); // الشاهد يُستهلك بنجاح أي حفظ (بذرة/reset كمان) فلا يحذف كتابة لاحقة لتبويب آخر (مراجعة 08:26)
     return savedOk;
   } catch (e) { return false; }
 }
 
 function enterDemo(reason) {
+  state.demoTombstones?.clear(); // شاهد جيل بيانات ميت لا يمسح كتابة بعد reset (مراجعة 08:26)
   state.mode = 'demo';
   state.modeReason = reason;
   state.today = todayLocalKey();
@@ -1313,6 +1314,14 @@ function wireEvents() {
   // تبويب تجريبي آخر كتب: إعادة تحميل بدل حفظ لقطة قديمة تدهسه
   // (تدريب 07:26 منفذ).
   window.addEventListener('storage', (e) => {
+    // مسح كلي من تبويب آخر ييجي key:null فكان يسقط صامتًا وتبقى قيم
+    // قديمة تُحيا بأي حفظ (مراجعة 08:26): إعادة قراءة الكل.
+    if (e.key === null) {
+      document.documentElement.dataset.theme = 'dark'; paintThemeBtn();
+      state.period = loadPeriod(); state.showAll = false;
+      if (state.mode === 'demo' && !state.demoUnsaved && applyBoard(loadDemoData(), true)) renderAll(); else renderTable();
+      return;
+    }
     // تفضيلات تبويب آخر (ثيم/فترة/عرض الكل) كانت تُقرأ عند التحميل بس
     // فالتبويب المفتوح يدهسها بضغطة من حالته القديمة (تدريب 07:56 منفذ).
     if (e.key === 'fajr-theme') {

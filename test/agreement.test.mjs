@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 381, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 383, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=85"><script src="app.js?v=85"></script> fajr-ui v85',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=84') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=85') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
+      text: async () => '<link href="styles.css?v=85"><script src="app.js?v=85"></script> fajr-ui v85',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1492,7 +1492,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
+      text: async () => '<link href="styles.css?v=85"><script src="app.js?v=85"></script> fajr-ui v85',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=84', 'index.html', 'styles.css?v=84'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=85', 'index.html', 'styles.css?v=85'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=84']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=85']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2822,7 +2822,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=84"><script src="app.js?v=84"></script> fajr-ui v84',
+      '<link href="styles.css?v=85"><script src="app.js?v=85"></script> fajr-ui v85',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3432,4 +3432,18 @@ test('حارس الخطة: مسح تجريبي لا يُحيا بالدمج وس
   // مراجعة 07:56: بناء Request من navigate يرمي دائمًا.
   assert.match(serviceWorker, /request\.mode === 'navigate'\s*\n?\s*\? new Request\(request\.url/,
     'SW يبني Request من طلب navigate فيرمي TypeError');
+});
+
+test('حارس الخطة: نقطة تحول الموبايل وشاهد قبر بعد reset ومسح تخزين كلي (08:26)', () => {
+  // طفرة 08:26 تسربت: تضييق 560 لـ360 أفقد موبايلات 390-430 قواعد التصغير.
+  const media = stylesCss.match(/@media \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/);
+  assert.ok(media, 'كتلة شاشات صغيرة غائبة');
+  assert.ok(Number(media[1]) >= 430, `نقطة التحول ${media[1]} لا تغطي موبايل شائعًا`);
+  assert.match(media[2], /body \{ font-size: 16px; \}/, 'حجم خط الموبايل سقط من الكتلة');
+  assert.match(media[2], /td\.cell \{ min-width: 4\.4em; padding: 7px 5px; \}/, 'خلية الجدول للموبايل سقطت');
+  // مراجعة 08:26: شاهد قبر عاش بعد reset وحفظ بذرة فمسح كتابة تبويب آخر.
+  assert.match(appJs, /if \(savedOk\) state\.demoTombstones\.clear\(\)/, 'حفظ بذرة لا يستهلك شاهد القبر');
+  assert.match(appJs, /function enterDemo\(reason\) \{\s*\n\s*state\.demoTombstones\?\./, 'enterDemo لا يصفّر الشواهد');
+  // مراجعة 08:26: localStorage.clear() من تبويب آخر key:null كان يسقط.
+  assert.match(appJs, /e\.key === null[\s\S]{0,400}loadPeriod\(\)/, 'مسح تخزين كلي بلا معالج storage');
 });

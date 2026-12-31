@@ -96,7 +96,10 @@ export function assertD1Read(res, what) {
 // مشاهد ويفتح التسجيل (تدريب 05:26 منفذ): كل حقل عرض قناة خروج،
 // والمطابق لقيمة سر بيئة معروف يُحجب عند حد القراءة ويُعلن في اللوج.
 export const scrubSecrets = (env, text) => {
-  let out = String(text ?? '');
+  // اسم مليون حرف كان يحوّل كله قبل قصّ safeName فيكلّف ثواني كل جلب
+  // (تدريب 08:26 منفذ): سقف قبل التحويلات، والسر بعد منطقة العرض لا
+  // يُعرض أصلًا لأن الناتج نفسه مقصوص، وبياض بادئ طويل لا يخفي سرًا.
+  let out = String(text ?? '').replace(/^\s+/, '').slice(0, 8192);
   // سر مقسوم ببياض/محرف صفري أو مرمّز percent أو رقمي النوع فلت من
   // المطابقة الحرفية واتبث قابلًا للتركيب (تدريب+مراجعة 05:56): الكشف
   // على الصيغة المطبّعة، وعند الإصابة يُحجب الحقل كله لا الجزء بس.
@@ -109,18 +112,14 @@ export const scrubSecrets = (env, text) => {
     .normalize('NFKC');
   // ترميز percent مزدوج وكيانات HTML رقمية مرّت بفكّ واحد (مراجعة
   // 06:26 منفذة): فكّ متكرر بحدّ وكيانات عشرية/ست عشرية قبل المطابقة.
+  // تركيب entity->percent (&#37;41...) عدّى لأن فك percent كان قبل
+  // الكيانات بلا إعادة (مراجعة 08:26 منفذة): فكّ متناوب بحدّ للصيغتين
+  // معًا لحد نقطة ثابتة.
   let decoded = out;
-  for (let i = 0; i < 3; i += 1) {
-    let next;
-    try { next = decodeURIComponent(decoded); } catch { break; }
-    if (next === decoded) break;
-    decoded = next;
-  }
-  // كيانات مزدوجة/بلا فاصلة منقوطة وهروب \uXXXX مرّت بفكّ واحد
-  // (مراجعة 07:26 منفذة): فكّ متكرر بحدّ لكل صيغة قبل المطابقة.
-  let entityDecoded = decoded;
-  for (let i = 0; i < 3; i += 1) {
-    const next = entityDecoded
+  for (let i = 0; i < 4; i += 1) {
+    let next = decoded;
+    try { next = decodeURIComponent(next); } catch { /* percent فاسد: الكيانات لسه */ }
+    next = next
       .replace(/&#(x[0-9a-fA-F]+|\d+);?/g, (m, code) => {
         const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
         return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
@@ -131,9 +130,10 @@ export const scrubSecrets = (env, text) => {
         return n <= 0x10ffff ? String.fromCodePoint(n) : m;
       })
       .replace(/\\x([0-9a-fA-F]{2})/g, (m, code) => String.fromCharCode(parseInt(code, 16)));
-    if (next === entityDecoded) break;
-    entityDecoded = next;
+    if (next === decoded) break;
+    decoded = next;
   }
+  const entityDecoded = decoded;
   const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded)];
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
@@ -145,18 +145,29 @@ export const scrubSecrets = (env, text) => {
     // ميتًا في الإنتاج وحيًا في اختبارات Node بس (مراجعة 06:56 منفذة):
     // btoa على بايتات TextEncoder في البيئتين، ومعه hex والعكس وتقسيم
     // بفواصل ترقيم (نفس المراجعة) — كلها صيغ قابلة لإعادة التركيب.
-    const bytes = new TextEncoder().encode(v);
-    const b64std = v.length >= 4 ? btoa(String.fromCharCode(...bytes)) : '';
+    // سر بيئة ضخم ملصوق كان يوقع الحجب كله RangeError بنشر البايتات
+    // وسائط (مراجعة 08:26 منفذة): btoa على دفعات، وصيغ مشتقة لسر
+    // فوق سقف معلن تُتخطى وتبقى المطابقة الحرفية/المطبّعة.
+    const derived = v.length <= 4096;
+    const bytes = derived ? new TextEncoder().encode(v) : new Uint8Array();
+    const b64Of = (bs) => { let bin = ''; for (let i = 0; i < bs.length; i += 8192) bin += String.fromCharCode(...bs.subarray(i, i + 8192)); return btoa(bin); };
+    const b64std = derived && v.length >= 4 ? b64Of(bytes) : '';
     const b64 = b64std ? [b64std, b64std.replace(/\+/g, '-').replace(/\//g, '_')] : [];
     const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
     const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
     const punctSquash = (s) => squash(s).replace(/[.\-_/\\|:;,]/g, '');
-    const reversed = [...v].reverse().join('');
+    const reversed = derived ? [...v].reverse().join('') : '';
+    const hexReversed = derived ? [...bytes].reverse().map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    const hexOfReversed = derived && reversed ? [...new TextEncoder().encode(reversed)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    const b64OfReversed = derived && reversed.length >= 4 ? b64Of(new TextEncoder().encode(reversed)) : '';
     const b64Reversed = b64Forms.map((b) => [...b].reverse().join(''));
     if ((v && out.trim() === v)
-      || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || f.includes(reversed) || f.includes(squash(reversed))
+      || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || (reversed && (f.includes(reversed) || f.includes(squash(reversed))))
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
-          || (hex.length >= 8 && f.toLowerCase().includes(hex)))
+          || (hex.length >= 8 && f.toLowerCase().includes(hex))
+          || (hexReversed.length >= 8 && f.toLowerCase().includes(hexReversed))
+          || (hexOfReversed.length >= 8 && f.toLowerCase().includes(hexOfReversed))
+          || (b64OfReversed.length >= 8 && f.includes(b64OfReversed)))
         || punctSquash(out).includes(punctSquash(v))
         // base64 مفصول بشرطات ومعكوس مرّا لأن تجريد الفواصل لم يطبق
         // عليهما (مراجعة 07:56): نفس التجريد على كل صيغة مشتقة.
@@ -165,7 +176,7 @@ export const scrubSecrets = (env, text) => {
         // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
         // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
         || (hex.length >= 8 && punctSquash(out).toLowerCase().includes(hex))
-        || punctSquash(out).includes(punctSquash(reversed))))) {
+        || (reversed && punctSquash(out).includes(punctSquash(reversed)))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
@@ -199,6 +210,21 @@ export async function getSettings(env) {
     })(),
   };
 }
+
+// طيّ المكرر المتطابق وعزل المتعارض لهوية واحدة: «الكل حاضر» كان
+// يعدّ الصفوف لا الأشخاص بعد عزل العرض/الكتابة الفردية (مراجعة+تدريب
+// 08:26 منفذان). الحقول المقارنة هي الموجودة في الصف فعلًا.
+export const dedupeParticipants = (rows) => {
+  const byId = new Map(); const conflicts = new Set();
+  for (const p of rows) {
+    if (!Number.isSafeInteger(p.id) || p.id <= 0) continue;
+    const prev = byId.get(p.id);
+    if (!prev) { byId.set(p.id, p); continue; }
+    const same = ['name', 'base_streak', 'sort'].every((k) => !(k in prev && k in p) || String(prev[k]) === String(p[k]));
+    if (!same) { conflicts.add(p.id); console.error('participant duplicate conflict dropped:', p.id); }
+  }
+  return [...byId.values()].filter((p) => !conflicts.has(p.id));
+};
 
 /** بيانات اللوحة كاملة بصيغة الـ API (من غير serverDate؛ دي بيضيفها index.js). */
 export async function getBoardData(env) {
@@ -451,7 +477,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const results = assertD1Read(await env.DB.prepare(
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all(), 'participants');
-  const validResults = results.filter((p) => Number.isSafeInteger(p.id) && p.id > 0);
+  const validResults = dedupeParticipants(results);
   const flip = new Set(flipIds);
   let recorded = 0;
   const skipped = [];
@@ -486,7 +512,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id',
   ).all(), 'participants-after');
   const seen = new Set(validResults.map((x) => x.id));
-  const lateAll = after.filter((x) => !seen.has(x.id) && Number.isSafeInteger(x.id) && x.id > 0);
+  const lateAll = dedupeParticipants(after).filter((x) => !seen.has(x.id));
   // متأخر سجّله سطح آخر حاضرًا أُعلن «لسه ناقص» بلا قراءة حالته
   // (مراجعة 06:26 منفذة): المتأخر الناقص بس يُسمّى ناقصًا.
   const late = [];
@@ -1904,10 +1930,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         let confirmedIds = [];
         let snapshotMatches = false;
         {
-          const absentRows = assertD1Read(await env.DB.prepare(
+          const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
               WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', '#', '✗', '✕') AND p.active = 1 ORDER BY p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
+          const absentRows = [...new Map(absentRowsRaw.map((r) => [r.id, r])).values()]; // JOIN يضاعف الصف لكل نسخة مشارك (مراجعة 08:26)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
           // عن الغائبين الحاليين يعيد التأكيد بالأسماء الجديدة.

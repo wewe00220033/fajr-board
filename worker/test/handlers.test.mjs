@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, fitTelegramText, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, sendMessage } from '../src/bot.js';
+import { displayLabels, fitTelegramText, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -5325,4 +5325,39 @@ test('حارس الخطة: حجب سر بصيغ مطبّعة كاملة وعزل
   assert.ok(sqls.some((q) => q.includes('INSERT INTO processed_updates (update_id, seen_at, done)')
     && q.includes('ON CONFLICT (update_id) DO UPDATE')), 'ختم الحجز مش upsert');
   assert.notEqual(res.stampFailed, true, 'ختم ناجح أُعلن فاشلًا');
+});
+
+test('حارس الخطة: الكل حاضر يعدّ هويات لا صفوف وحجب مركّب وسقف قبل التحويل (08:26)', async () => {
+  // مراجعة+تدريب 08:26: مكرر متطابق ضخّم العدد ومتعارض ضاعف الفشل.
+  const participants = [
+    { id: 1, name: 'سليم', base_streak: 1, sort: 1 },
+    { id: 1, name: 'سليم', base_streak: 1, sort: 1 },
+    { id: 2, name: 'أحمد', base_streak: 1, sort: 2 },
+    { id: 2, name: 'غيره', base_streak: 9, sort: 9 },
+    { id: 3, name: 'كارما', base_streak: 1, sort: 3 },
+  ];
+  const writes = [];
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('WHERE id = ?')) return { results: participants.filter((p) => p.id === this.args[0]) };
+      return { results: participants };
+    },
+    async first() { return null; },
+    async run() { writes.push(this.args); return { success: true, meta: { changes: 1 } }; } }) };
+  const res = await recordAllPresent({ DB }, '2026-12-28', 'test');
+  assert.equal(res.total, 2, 'الكل حاضر عدّ صفوفًا مكررة/متعارضة');
+  assert.equal(res.recorded, 2, 'الكل حاضر سجّل مكررًا أو معزولًا');
+  assert.equal(res.failed.length, 0, 'المعزول اتسمّى فشلًا في الكل حاضر');
+  assert.equal(writes.length, 2, 'كتابات الكل حاضر مكررة لنفس الخلية');
+  // مراجعة 08:26: entity->percent عدّى، وسر ضخم وقّع RangeError.
+  const secret = 'AbC-123_xYz!9';
+  const entityPercent = [...secret].map((c) => `&#37;${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, entityPercent), '«محجوب»', 'تركيب entity/percent فلت من الحجب');
+  const huge = 'x'.repeat(200000);
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: huge }, 'اسم عادي'), 'اسم عادي', 'سر ضخم وقّع الحجب');
+  // تدريب 08:26: اسم مليوني كان يحوّل كله قبل القصّ؛ الناتج مقصوص بسقف.
+  const longName = ' '.repeat(50000) + secret + 'a'.repeat(1000000);
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, longName), '«محجوب»', 'سر بعد بياض بادئ طويل فلت');
+  assert.ok(scrubSecrets({ ADMIN_TOKEN: secret }, 'a'.repeat(1000000)).length <= 8192, 'حجب الاسم الطويل بلا سقف قبل التحويل');
 });
