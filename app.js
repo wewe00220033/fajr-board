@@ -1,4 +1,4 @@
-/* fajr-ui v107
+/* fajr-ui v108
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -301,8 +301,10 @@ function normalizeBoard(data, demo = false) {
         if (!pid || !participantIds.has(pid)) continue;
         // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
+        // نفس مجموعة shared/streaks بالضبط: نسخة الواجهة نقصت
+        // LRM/RLM/WJ/SHY/ALM فسقط غياب حقيقي ناقصًا (تدريب 20:26 منفذ)
         const norm = typeof status === 'string'
-          ? status.toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u200B-\u200D\uFE0E\uFE0F]/g, '').trim() : ''; // قصّ بعد التجريد كالخادم (تدريب 14:26)
+          ? status.toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061C\u00AD\u200B-\u200F\u2060\uFE0E\uFE0F]/g, '').trim() : '';
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
@@ -492,9 +494,19 @@ function quarantineDemoRaw() {
   try {
     const bad = localStorage.getItem(DEMO_KEY);
     if (!bad) { state.demoQuarantineFailed = false; return true; }
-    if (localStorage.getItem(DEMO_KEY + '-quarantine')) { state.demoQuarantineFailed = false; return true; } // حجر قائم لا يُدهس بحجر أحدث (مراجعة 19:56)
-    localStorage.setItem(DEMO_KEY + '-quarantine', bad);
-    const ok = localStorage.getItem(DEMO_KEY + '-quarantine') === bad;
+    // حجر قائم لا يُدهس، وفساد ثانٍ مختلف ضاع لأن حجرًا أقدم موجود
+    // (مراجعة 20:26): حجر
+    // ثانٍ للخام المختلف، ولو الاتنين مشغولين بمختلف فالفشل معلن
+    // والخام محفوظ بدل دهسه بالبذرة.
+    let qKey = null;
+    for (const k of [DEMO_KEY + '-quarantine', DEMO_KEY + '-quarantine-2']) {
+      const cur = localStorage.getItem(k);
+      if (cur === bad) { state.demoQuarantineFailed = false; return true; }
+      if (!cur) { qKey = k; break; }
+    }
+    if (!qKey) { state.demoQuarantineFailed = true; console.error('demo quarantine slots full, raw preserved'); return false; }
+    localStorage.setItem(qKey, bad);
+    const ok = localStorage.getItem(qKey) === bad;
     state.demoQuarantineFailed = !ok;
     if (ok) console.error('demo data corrupt, quarantined');
     else console.error('demo quarantine verify failed, raw preserved');
@@ -1327,7 +1339,12 @@ async function recordMany(entries, aggregateKind) {
     }
   } catch (err) {
     let genericError = null;
-    if (err.status === 401 && err.code === 'auth-missing') {
+    if (err.status === 401 && err.code === 'auth-unconfigured') {
+      // غياب ADMIN_TOKEN من إعداد الخادم مسح توكنًا صحيحًا كأنه مرفوض
+      // (مراجعة 20:26): عطل إعداد خادم لا رفض قيمة، فالمحفوظ يبقى.
+      showMessage('إعداد توكن المشرف ناقص على الخادم نفسه — توكنك لسه محفوظ، بلّغ المالك يراجع إعدادات الخادم.'
+        + (savedCount > 0 ? ` ملحوظة: ${savedCount} من ${entries.length} اتحفظوا قبلها.` : ''), 'error');
+    } else if (err.status === 401 && err.code === 'auth-missing') {
       // التوكن ما وصلش الخادم أصلًا (وسيط جرّد الهيدر): لا مسح لتوكن
       // قد يكون سليمًا ولا حلقة إعادة إدخال (تدريب 13:26).
       showMessage('طلب التسجيل وصل الخادم من غير توكن المشرف — غالبًا وسيط شبكة شاله في الطريق. التوكن لسه محفوظ، جرّب من شبكة تانية.'
@@ -1561,7 +1578,7 @@ function wireEvents() {
     // نجاح إعادة التعيين يتحقق بقراءة راجعة: فشل المسح مع نجاح القراءة
     // كان يعرض «رجعنا لأولها» والبيانات القديمة لسه معروضة (مراجعة 21:26).
     let cleared = false;
-    try { localStorage.removeItem(DEMO_KEY); localStorage.removeItem(DEMO_KEY + '-quarantine'); cleared = localStorage.getItem(DEMO_KEY) === null && localStorage.getItem(DEMO_KEY + '-quarantine') === null; } catch (e) { /* يظهر تحت */ } // إعادة تعيين تركت الحجر فبقي المحذوف (مراجعة 19:56)
+    try { localStorage.removeItem(DEMO_KEY); localStorage.removeItem(DEMO_KEY + '-quarantine'); localStorage.removeItem(DEMO_KEY + '-quarantine-2'); cleared = localStorage.getItem(DEMO_KEY) === null && localStorage.getItem(DEMO_KEY + '-quarantine') === null && localStorage.getItem(DEMO_KEY + '-quarantine-2') === null; } catch (e) { /* يظهر تحت */ } // إعادة تعيين تركت الحجر فبقي المحذوف (مراجعة 19:56)
     enterDemo(state.modeReason);
     state.demoUnsaved = false; // علم تسجيل محذوف بإعادة التعيين كان يكذب التحديث التالي (مراجعة 15:26)
     renderAll();

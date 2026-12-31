@@ -4837,7 +4837,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
 });
 
 test('حارس الخطة 04:00: HEAD يعكس GET بلا جسم وطريقة غلط على مسار معروف 405 بـAllow', async () => {
-  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log'].map((name) => ({ name })) }) }) } });
+  const head = await worker.fetch(new Request('https://x.test/', { method: 'HEAD' }), { ...env, BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   const headBoard = await worker.fetch(new Request('https://x.test/api/board', { method: 'HEAD' }), env);
@@ -6153,7 +6153,7 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
 test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق وإعدادات مطبّعة', async () => {
   const dead = await worker.fetch(new Request('https://x.test/'), {});
   assert.equal(dead.status, 503, 'صحة خضراء كاذبة بلا env/DB');
-  const db = { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
+  const db = { prepare: () => ({ all: async () => ({ success: true, results: ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }), first: async () => null, run: async () => ({ success: true }) }) };
   const alive = await worker.fetch(new Request('https://x.test/'),
     { DB: db, VIEW_TOKEN: 'v-1856', ADMIN_TOKEN: 'a-1856', BOT_TOKEN: '424242424:b1856', WEBHOOK_SECRET: 'w-1856' });
   assert.equal(alive.status, 200, 'readiness سليمة مرفوضة');
@@ -6190,7 +6190,7 @@ test('حارس الخطة 18:56: readiness وصيغ عامة وحجب مشتق �
 });
 
 test('حارس الخطة 19:26: readiness عميقة وصيغ عامة مكافئة وويبهوك بفاصلة وتشخيص خام', async () => {
-  const tables = ['participants', 'records', 'telegram_users', 'settings', 'reminder_log'];
+  const tables = ['participants', 'records', 'telegram_users', 'settings', 'reminder_log', 'processed_updates'];
   const dbOf = (names) => ({ prepare: () => ({ bind() { return this; },
     all: async () => ({ success: true, results: names.map((name) => ({ name })) }),
     first: async () => null, run: async () => ({ success: true, meta: { changes: 1 } }) }) });
@@ -6356,5 +6356,65 @@ test('حارس الخطة 19:56: فك حجز قديم لا يمسح ختم أح�
   const ready = await worker.fetch(new Request('https://x.test/'),
     { DB, VIEW_TOKEN: 'v-1956', ADMIN_TOKEN: 'a-1956', BOT_TOKEN: '424242424:b1956', WEBHOOK_SECRET: 'w-1956' });
   assert.equal(ready.status, 503, 'readiness خضراء فوق شاهد بذرة بلا مشاركين');
+  db.close();
+});
+
+test('حارس الخطة 20:26: صيغ عامة بشرطة ومفتاح U+2060 وauth-unconfigured وreadiness processed_updates وتنظيف vis وحظر بلا نداء', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { publicSecretForms } = await import('../src/bot.js');
+  const forms = publicSecretForms({ BOARD_URL: 'https://example.github.io/fajr-board/', BOT_USERNAME: '@fajr_bot' });
+  assert.ok(forms.includes('example.github.io/fajr-board/'), 'hostname+path بشرطة أفلتت من حارس الأسرار');
+  assert.ok(forms.includes('t.me/fajr_bot/'), 't.me بشرطة أخيرة أفلتت من حارس الأسرار');
+  const unconfigured = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whatever-token' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: 'view-x' });
+  assert.equal((await unconfigured.json()).code, 'auth-unconfigured', 'غياب ADMIN_TOKEN اتشخّص رفض قيمة');
+
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('show\u2060Table', '0');
+  const settings = await getSettings(envBot);
+  assert.deepEqual(settings.settingsNearMatchKeys, ['showTable'], 'مفتاح U+2060 اختفى بلا تشخيص');
+  assert.equal(settings.showTable, true, 'مفتاح شبه مطابق طُبّق صامتًا');
+  db.prepare("DELETE FROM settings WHERE key LIKE 'show%'").run();
+
+  // تنظيف صيغ vis يفشل بعد كتابة ناجحة: الرسالة تسمّي التنظيف وحده
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('visgen', '1');
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('showTable ', '1');
+  db.exec(`CREATE TRIGGER fail_vis_clean BEFORE DELETE ON settings
+    WHEN OLD.key = 'showTable ' BEGIN SELECT RAISE(ABORT, 'clean down'); END;`);
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  await handleUpdate({ callback_query: { id: 'cb-vis-clean', from: { id: 999 }, data: 'vis:showTable:0:1',
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key='showTable'").get().value, '0', 'كتابة vis لم تنجح أصلًا');
+  assert.ok(sent.some((m) => /اتكتب، بس تنظيف/.test(m.text ?? '')), 'فشل التنظيف أُعلن كأن الكتابة لم تحدث');
+  db.exec('DROP TRIGGER fail_vis_clean');
+
+  // حظر مؤكد: فعل كاتب بلا أي نداء Telegram
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run('tg_retry_until', String(Date.now() + 600000));
+  let floodCalls = 0;
+  const flooded = await handleUpdate({ callback_query: { id: 'cb-flood', from: { id: 999 }, data: 'vis:showTable:1:2',
+    message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot,
+    async () => { floodCalls += 1; return new Response('{}', { headers: { 'content-type': 'application/json' } }); });
+  assert.equal(flooded.reason, 'rate-limited');
+  assert.equal(floodCalls, 0, 'إشعار الحظر نداء Telegram أثناء حظر مؤكد');
+
+  // processed_updates كـview: readiness حمراء لا خضراء
+  db.exec('DROP TABLE processed_updates; CREATE VIEW processed_updates AS SELECT 1 AS update_id;');
+  const ready = await worker.fetch(new Request('https://x.test/'),
+    { DB, VIEW_TOKEN: 'view-x1', ADMIN_TOKEN: 'admin-x1', BOT_TOKEN: '424242424:x', WEBHOOK_SECRET: 'hook-x1' });
+  assert.equal(ready.status, 503, 'readiness خضراء فوق processed_updates view');
   db.close();
 });

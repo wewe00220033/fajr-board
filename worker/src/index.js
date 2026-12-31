@@ -244,6 +244,11 @@ async function handleRecord(request, env, url) {
   if (!bearerToken(request)) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-missing' }, 401);
   }
+  if (!envSecret(env.ADMIN_TOKEN)) {
+    // غياب الإعداد رُدّ كرفض قيمة فمسح العميل توكنًا صحيحًا (مراجعة
+    // 20:26): كود مميز لا يكشف صحة أي قيمة مرسلة.
+    return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-unconfigured' }, 401);
+  }
   if (!safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN))) {
     return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401);
   }
@@ -479,10 +484,12 @@ export default {
         if (ready) {
           try {
             const r = await env.DB.prepare(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('participants','records','telegram_users','settings','reminder_log')",
+              // processed_updates خارج الجرد فصحة خضراء فوق view يكسر
+              // كل أمر بوت (تدريب 20:26 منفذ): الجداول الستة كلها نوعًا.
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('participants','records','telegram_users','settings','reminder_log','processed_updates')",
             ).all();
             ready = r?.success !== false && Array.isArray(r?.results)
-              && new Set(r.results.map((x) => x.name)).size === 5;
+              && new Set(r.results.map((x) => x.name)).size === 6;
             if (ready) {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
               // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).

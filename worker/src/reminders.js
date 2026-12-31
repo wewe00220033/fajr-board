@@ -166,6 +166,19 @@ export async function runReminders(env, now = new Date(), fetchFn = fetch, sched
   // البلاغ، ورمي الإقرار نفسه أوقف تذكير اليوم (مراجعة+تدريب 23:26
   // منفذان): الإقرار بعد رجوع النتيجة كاملة، أفضل-جهد لا يمنع شيئًا،
   // وصفوف الإقرار القديمة تُنظّف فلا تتراكم في settings للأبد.
+  // فوات الصباح بلا إقرار كرّر الأحمر كل ساعة (مراجعة 20:26): إقرار
+  // مرة واحدة لليوم كمساء أمس، يُكتب بعد النتيجة ويُنظّف بعد 8 أيام.
+  if ((result?.missedMorning || result?.reason === 'missed-morning') && result.date) {
+    try {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
+      ).bind(`missed_morning_reported:${result.date}`, result.date).run();
+      const oldM = new Date(`${result.date}T00:00:00Z`); oldM.setUTCDate(oldM.getUTCDate() - 8);
+      await env.DB.prepare(
+        "DELETE FROM settings WHERE substr(key, 1, 24) = 'missed_morning_reported:' AND key < ?",
+      ).bind(`missed_morning_reported:${oldM.toISOString().slice(0, 10)}`).run();
+    } catch (err) { console.error('missed-morning ack failed:', err); }
+  }
   if (result?.missedEvening && result.date) {
     try {
       const y = new Date(`${result.date}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
@@ -289,7 +302,17 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   const complete = completeVisible && !isolatedCount; // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56)
 
   const slot = dueEither(complete, sentSlots);
-  const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning');
+  // إقرار فوات صباح اليوم: بلاغ واحد لا أحمر كل ساعة (مراجعة 20:26)
+  let missedMorningAcked = false;
+  if (!complete && !sentSlots.includes('morning')) {
+    try {
+      const ackM = assertD1Read(await env.DB.prepare(
+        'SELECT key FROM settings WHERE key = ?',
+      ).bind(`missed_morning_reported:${date}`).all(), 'missed-morning-ack');
+      missedMorningAcked = ackM.length > 0;
+    } catch (err) { console.error('missed-morning ack read failed:', err); }
+  }
+  const missedMorningFlag = slot === 'evening' && !complete && !sentSlots.includes('morning') && !missedMorningAcked;
   if (!slot) {
     // فوات نافذة الصباح كلها بعطل cron كان يتصنف «مش مستحق» أخضر
     // (تدريب 09:56 منفذ): أول ساعة بعد النافذة بلاغ أحمر مرة واحدة.
@@ -300,7 +323,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // فوات الصباح كان يختفي داخل نافذة المساء قبل خانته (مراجعة
     // 17:26 منفذة): التصنيف لآخر اليوم لا لبداية المساء.
     const missedMorning = !complete && Math.max(hour, actualHour) > REMINDER_WINDOWS.morning.endHour // جدولة متأخرة التنفيذ فاتتها النافذة فعليًا (مراجعة 15:26)
-      && !sentSlots.includes('morning');
+      && !sentSlots.includes('morning') && !missedMorningAcked;
     const missedEvening = missedEveningFlag;
     return {
       sent: false,

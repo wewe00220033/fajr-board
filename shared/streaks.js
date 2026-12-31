@@ -115,8 +115,20 @@ export function computeStreaks(participants, records, dates) {
     const t = Date.parse(d + 'T00:00:00Z');
     return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
   };
-  const orderedDates = [...new Set(dates ? [...dates] : Object.keys(records ?? {}))]
+  const sparseDates = [...new Set(dates ? [...dates] : Object.keys(records ?? {}))]
     .filter(isDateKey).sort();
+  // فجوة تواريخ متباعدة بالمفاتيح الافتراضية اختفت بلا provisional
+  // (تدريب 20:26 منفذ: حاضر 22 وحاضر 31 بلا بينهما = سلسلة مؤكدة):
+  // الافتراضي يملأ كل يوم بين أول وآخر مفتاح فيُحسب الناقص مؤقتًا،
+  // والقائمة الصريحة تبقى عقد المستدعي كما هي (اختبار الكبيسة).
+  const orderedDates = (() => {
+    if (dates || sparseDates.length < 2) return sparseDates;
+    const start = Date.parse(sparseDates[0] + 'T00:00:00Z');
+    const end = Date.parse(sparseDates[sparseDates.length - 1] + 'T00:00:00Z');
+    const span = Math.round((end - start) / 86400000);
+    if (!(span >= 0) || span > 36600) return sparseDates; // سقف قرن ضد مفتاح شاذ
+    return Array.from({ length: span + 1 }, (_, i) => new Date(start + i * 86400000).toISOString().slice(0, 10));
+  })();
   const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
     const statuses = orderedDates.map(

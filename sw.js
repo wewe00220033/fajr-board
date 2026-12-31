@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v107';
+const CACHE = 'fajr-board-v108';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=107',
-  'app.js?v=107',
+  'styles.css?v=108',
+  'app.js?v=108',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -155,7 +155,9 @@ const safeCacheMatch = (req, opts = {}) => withTimeout(
 const previousCacheMatch = async (req, opts = {}) => {
   try {
     const keys = (await withTimeout(caches.keys(), 3000, []))
-      .filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE)
+      // نسخة أحدث فشل تثبيتها قُدّمت بديلًا مختلطًا (مراجعة 20:26):
+      // الملاذ أقدم من الحالية فقط، لا أي مختلف عنها.
+      .filter((k) => /^fajr-board-v\d+$/.test(k) && Number(k.match(/v(\d+)$/)[1]) < Number(CACHE.match(/v(\d+)$/)[1]))
       .sort((a, b) => Number(b.match(/v(\d+)$/)[1]) - Number(a.match(/v(\d+)$/)[1])); // القص عند 11 رجّع v89 فالمقارن NaN والفرز لا-عملية (تدريب 16:56)
     for (const k of keys) {
       const hit = await withTimeout(caches.open(k).then((c) => c.match(req, { ...opts, ignoreVary: true })).catch(() => undefined), 1500, undefined);

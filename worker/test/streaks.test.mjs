@@ -232,3 +232,11 @@ test('حارس الخطة 19:26: سنة كبيسة وحد سنة في السلس
   assert.equal(out['1'].streak, 15, 'كبيسة/حد سنة كسرا حساب السلسلة');
   assert.equal(out['1'].provisional, false);
 });
+
+test('حارس الخطة 20:26: فجوة تواريخ افتراضية مؤقتة لا مؤكدة (تدريب منفذ)', () => {
+  const rec = { '2026-12-22': { 1: 'present' }, '2026-12-31': { 1: 'present' } };
+  const out = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 5 }], rec);
+  assert.equal(out['1'].streak, 15, 'فجوة 8 أيام اختفت من السلسلة');
+  assert.equal(out['1'].provisional, true, 'فجوة بلا provisional');
+  assert.equal(out['1'].provisionalDays, 8);
+});

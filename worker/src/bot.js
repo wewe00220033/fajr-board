@@ -48,11 +48,12 @@ export function publicSecretForms(env) {
       add(u.origin); add(u.hostname); add(u.host); add(u.hostname + '.');
       add(u.origin.replace(/^https:/, 'http:')); add(u.origin.replace(/^http:/, 'https:'));
       const path = u.pathname.replace(/\/+$/, '');
-      if (path) { add(u.hostname + path); add(u.host + path); add(u.origin + path); add(u.origin + path + '/'); }
+      // hostname+path+'/' أفلتت من الحارس وهي أخمن صيغة (مراجعة 20:26)
+      if (path) { add(u.hostname + path); add(u.hostname + path + '/'); add(u.host + path); add(u.host + path + '/'); add(u.origin + path); add(u.origin + path + '/'); }
     } catch { /* ليست رابطًا */ }
     if (k === 'BOT_USERNAME') {
       const name = v.replace(/^@/, '');
-      for (const h of ['t.me', 'telegram.me']) { add(`${h}/${name}`); add(`https://${h}/${name}`); add(`http://${h}/${name}`); }
+      for (const h of ['t.me', 'telegram.me']) { add(`${h}/${name}`); add(`${h}/${name}/`); add(`https://${h}/${name}`); add(`https://${h}/${name}/`); add(`http://${h}/${name}`); add(`http://${h}/${name}/`); } // شرطة أخيرة أفلتت (مراجعة 20:26)
     }
   }
   return [...forms];
@@ -266,7 +267,7 @@ export async function getSettings(env) {
   const results = assertD1Read(await env.DB.prepare(
     // trim(key) وحده يقصّ المسافة فقط فمفتاح بتاب/NBSP ابتُلع قصد
     // إخفائه رغم SQL_WS الجاهزة (مراجعة 19:26): نفس مجموعة البياض.
-    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')`, // مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
+    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')`, // مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
   ).all(), 'settings').map((r) => ({
     ...r,
     key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).trim().toLowerCase()] ?? r.key,
@@ -279,7 +280,7 @@ export async function getSettings(env) {
   // تفسير (مراجعة 17:56): علم نوع فاسد صريح يصل المشرف/المالك.
   const typeInvalidKeys = new Set(); const nearMatchKeys = new Set();
   for (const r of results) {
-    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { nearMatchKeys.add(String(r.key).replace(/[\u200B-\u200D\uFEFF]/g, '').trim()); console.error('settings near-match key ignored:', r.key); continue; }
+    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).replace(/[\u200B-\u200F\u2060\u00AD\u061C\uFEFF]/g, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD اختفى بلا تشخيص (مراجعة 20:26)
     if (typeof r.value !== 'string') {
       typeInvalidKeys.add(r.key);
       console.error('settings value non-text type:', r.key);
@@ -2301,9 +2302,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       const floodState = ['set', 'all', 'vis', 'ustale', 'urole', 'uview', 'uedit', 'uactive', 'udel2'].includes(action)
         ? await floodWaitActive(env) : 'inactive';
       if (floodState !== 'inactive') {
-        await answerCallback(floodState === 'unknown'
-          ? 'مش قادر أتأكد من حالة البوت في قاعدة البيانات — ما اتنفذش حاجة، جرّب بعد شوية.'
-          : 'البوت في مهلة حظر مؤقتة من Telegram — ما اتنفذش حاجة، جرّب بعد شوية.');
+        // إشعار الحظر نفسه نداء Telegram أثناء حظر مؤكد (مراجعة 20:26):
+        // عند active لا نداء أصلًا، والإشعار عند unknown فقط.
+        if (floodState === 'unknown') await answerCallback('مش قادر أتأكد من حالة البوت في قاعدة البيانات — ما اتنفذش حاجة، جرّب بعد شوية.');
         return { handled: true, reason: floodState === 'unknown' ? 'write-failed' : 'rate-limited' };
       }
       if (action === 'menu') {
@@ -2596,9 +2597,15 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           const screen = await visibilityScreen(env);
           // success:false كان يعيد عرض الشاشة القديمة بلا أي إشارة فشل
           // (مراجعة 08:56 بتنفيذ): الفشل يظهر بنفس وضوح النجاح.
-          await reply(env, ctx, !visWrite || visWrite.success === false || !(visWrite.meta?.changes >= 1) || !visClean || visClean.success === false
+          // فشل تنظيف الصيغ أُعلن «ما اتكتبش» رغم نجاح الكتابة (مراجعة
+          // 20:26): رسالة الكتابة ورسالة التنظيف منفصلتان كالحقيقة.
+          const visWriteOk = visWrite && visWrite.success !== false && visWrite.meta?.changes >= 1;
+          const visCleanOk = visClean && visClean.success !== false;
+          await reply(env, ctx, !visWriteOk
             ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
-            : screen.text, screen.replyMarkup, fetchFn);
+            : !visCleanOk
+              ? `⚠️ الإعداد اتكتب، بس تنظيف صيغ المفتاح القديمة فشل — راجع الحالة تحت وجرّب تاني لو لزم.\n\n${screen.text}`
+              : screen.text, screen.replyMarkup, fetchFn);
         } else {
           // Number() متسامح: udel2:1e9 كان يحذف معرّف المليار (تدريب
           // 11:26 منفذ). صيغة قانونية واحدة كـset، ورفض بصفر كتابات.
@@ -2925,9 +2932,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // (مراجعة 10:26): وقوف قبل الكتابة وإعادة الإرسال بعد المهلة.
       const addFlood = await floodWaitActive(env);
       if (addFlood !== 'inactive') {
-        await sendMessage(env, chatId, addFlood === 'unknown'
-          ? 'مش قادر أتأكد من حالة البوت في قاعدة البيانات — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.'
-          : 'البوت في مهلة حظر مؤقتة من Telegram — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.', undefined, fetchFn, threadId).catch(() => {});
+        if (addFlood === 'unknown') await sendMessage(env, chatId, 'مش قادر أتأكد من حالة البوت في قاعدة البيانات — أمر الإضافة ما اتنفذش، ابعته تاني بعد شوية.', undefined, fetchFn, threadId).catch(() => {}); // حظر مؤكد: لا نداء Telegram أصلًا (مراجعة 20:26)
         return { handled: true, reason: addFlood === 'unknown' ? 'write-failed' : 'rate-limited' };
       }
       const added = await parseAddUser(env, text);

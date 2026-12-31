@@ -1354,3 +1354,28 @@ test('حارس الخطة 18:56: إشعار المالك لا يُرسل بعد 
   assert.equal(seen.filter((id) => id === 999).length, 1, `إشعار مالك بعد 429 بلا retry_after: ${seen}`);
   assert.notEqual(result.ownerNotified, true, 'ownerNotified ادّعى إشعارًا بعد 429 صامت المهلة');
 });
+
+test('حارس الخطة 20:26: فوات الصباح يُبلَّغ مرة واحدة بإقرار (مراجعة)', async () => {
+  const acked = new Set();
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() {
+      if (sql.includes('FROM participants')) return { results: [
+        { id: 1, name: 'سليم', base_streak: 0, sort: 1 }, { id: 2, name: 'أحمد', base_streak: 0, sort: 2 }] };
+      if (sql.includes('FROM records')) return { results: [{ date: '2027-01-01', participant_id: 1, status: 'present' }] };
+      if (String(this.args?.[0] ?? '').startsWith('missed_morning_reported:')) return { results: acked.has(this.args[0]) ? [{ key: this.args[0] }] : [] };
+      return { results: [] };
+    },
+    async run() {
+      if (sql.includes('INSERT OR IGNORE INTO settings') && String(this.args?.[0]).startsWith('missed_morning_reported:')) acked.add(this.args[0]);
+      return { success: true, meta: { changes: 1 } };
+    } }) };
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }),
+    { headers: { 'content-type': 'application/json' } });
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const at = new Date('2027-01-01T19:00:00Z'); // 21:00 القاهرة
+  const first = await runReminders(env, at, fetchFn);
+  assert.ok(first.reason === 'missed-morning' || first.missedMorning, `أول فوات صباح ابتُلع: ${JSON.stringify(first)}`);
+  const second = await runReminders(env, at, fetchFn);
+  assert.ok(second.reason !== 'missed-morning' && !second.missedMorning,
+    `فوات الصباح تكرر أحمر بلا إقرار: ${JSON.stringify(second)}`);
+});
