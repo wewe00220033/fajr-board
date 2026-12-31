@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31 05:26",
+  "updated": "2026-12-31 05:56",
   "states": [
     "مفتوح",
     "شغال",
@@ -4003,6 +4003,12 @@
       "title": "عقد query مغلق لـ/api/board كـ/api/record",
       "state": "مفتوح",
       "why": "مراجعة 05:26: /api/board يقبل query مجهولة (?view=&admin=&foo=) 200 بينما record يرفض أي query؛ توحيد العقد المغلق أو توثيق سبب القبول واختبار"
+    },
+    {
+      "id": 667,
+      "title": "اختبارات worker داخل runtime الحقيقي بـ@cloudflare/vitest-plugin",
+      "state": "مفتوح",
+      "why": "بحث 05:56: اختبارات Node على fakeDb نصية توافق على SQL غلط لأنها تقرأ النص لا تنفّذه؛ مجموعة تكامل ضيقة 5-8 اختبارات (schema.sql على D1 محلي، تسجيل/مسح/قراءة، رفض FK، تراجع batch، scheduled بـTelegram مموّه) بـremoteBindings:false وتوكنات وهمية، وطفرة إثبات: كسر عمود SQL تقع في الجديدة وتعدّي في fake وإلا لا تُحتسب (developers.cloudflare.com/workers/testing/vitest-integration)"
     }
   ]
 }

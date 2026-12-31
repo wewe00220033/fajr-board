@@ -1,4 +1,4 @@
-/* fajr-ui v79
+/* fajr-ui v80
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -266,8 +266,13 @@ function normalizeBoard(data) {
         if (!pid || !participants.some((p) => p.id === pid)) continue;
         // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
-        const norm = typeof status === 'string' ? status.trim().toLowerCase() : '';
-        if (norm === 'present' || norm === 'absent') clean[String(pid)] = norm;
+        const norm = typeof status === 'string'
+          ? status.trim().toLowerCase().replace(/[\u0640\u064B-\u065F\u0670]/g, '') : '';
+        // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
+        // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
+        const alias = { present: 'present', 'حاضر': 'present', '✓': 'present', '✔': 'present',
+          absent: 'absent', 'غائب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent' }[norm];
+        if (alias) clean[String(pid)] = alias;
       }
       if (Object.keys(clean).length > 0) records[date] = clean;
     }
@@ -281,9 +286,9 @@ function normalizeBoard(data) {
       : 'مبادرة رجال الفجر',
     // قيمة إخفاء مشوّهة النوع (0/'false'/null) كانت تفتح العرض
     // (مراجعة 05:26): غائب افتراضي إظهار، وصريح الإظهار بس يظهر.
-    showStreaks: s.showStreaks === undefined ? true : [true, 1, '1', 'true'].includes(s.showStreaks),
-    showTable: s.showTable === undefined ? true : [true, 1, '1', 'true'].includes(s.showTable),
-    showRecordCard: s.showRecordCard === undefined ? true : [true, 1, '1', 'true'].includes(s.showRecordCard),
+    showStreaks: s.showStreaks === undefined ? true : s.showStreaks === true || s.showStreaks === 1 || (typeof s.showStreaks === 'string' && ['1', 'true'].includes(s.showStreaks.trim().toLowerCase())),
+    showTable: s.showTable === undefined ? true : s.showTable === true || s.showTable === 1 || (typeof s.showTable === 'string' && ['1', 'true'].includes(s.showTable.trim().toLowerCase())),
+    showRecordCard: s.showRecordCard === undefined ? true : s.showRecordCard === true || s.showRecordCard === 1 || (typeof s.showRecordCard === 'string' && ['1', 'true'].includes(s.showRecordCard.trim().toLowerCase())),
   };
 
   return {

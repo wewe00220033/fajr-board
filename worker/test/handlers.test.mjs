@@ -5021,3 +5021,29 @@ test('حارس الخطة: قبل البداية مصنّف، وسر في حقل
   assert.match((await beforeStart.json()).error, /قبل بداية التسجيل/);
   db.close();
 });
+
+test('حارس الخطة: سر مقسوم/مرمّز/رقمي محجوب وغياب مشكّل وإعداد مطبّع (05:56)', async () => {
+  const { scrubSecrets, getSettings } = await import('../src/bot.js');
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  const tok = 'Ab3+xY9/zQ7=wR2t';
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, 'Ab3+xY9/\nzQ7=wR2t'), '«محجوب»', 'سر مقسوم بسطر اتبث');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, 'Ab3+xY9/\u200BzQ7=wR2t'), '«محجوب»', 'سر مقسوم بمحرف صفري اتبث');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, encodeURIComponent(tok)), '«محجوب»', 'سر مرمّز اتبث');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 12345678 }, 'لوحة 12345678'), '«محجوب»', 'سر رقمي اتبث');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, 'سليم'), 'سليم', 'اسم سليم اتحجب');
+  assert.equal(normalizeStatus('غَائِب'), 'absent', 'غياب مشكّل سقط ناقصًا');
+  assert.equal(normalizeStatus('حاضــر'), 'present', 'حضور مطوّل سقط');
+  const rows = [{ key: 'showStreaks', value: ' TRUE ' }, { key: 'showTable', value: '1 ' }, { key: 'showRecordCard', value: '0' }];
+  const envS = { DB: { prepare: () => ({ async all() { return { results: rows }; } }) } };
+  const s = await getSettings(envS);
+  assert.deepEqual([s.showStreaks, s.showTable, s.showRecordCard], [true, true, false], 'إعداد إظهار ببياض/حروف كبيرة أخفى عناصر');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  assert.throws(() => db.prepare("INSERT INTO telegram_users (telegram_id) VALUES (-5)").run(),
+    'معرّف مستخدم سالب قبله المخطط');
+  assert.match(readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'),
+    /del\.meta\?\.changes === 1/, 'حذف changes=0 يُعلن نجاحًا');
+  db.close();
+});

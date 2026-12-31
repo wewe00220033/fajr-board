@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v79';
+const CACHE = 'fajr-board-v80';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=79',
-  'app.js?v=79',
+  'styles.css?v=80',
+  'app.js?v=80',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -97,6 +97,23 @@ const precacheOne = async (cache, asset, generation) => {
   }
   if (generation !== precacheGeneration) return;
   await cache.put(asset, response);
+};
+// فحص علامة النسخة كان في التثبيت بس: أصل قديم وقت التشغيل دهس
+// السليم في الكاش (مراجعة 05:56). نفس الفحص قبل أي put وقت التشغيل،
+// والمخالف يُقدَّم للمستخدم دون دهس المخزّن.
+const runtimeVersionOk = async (request, response, isNavigate) => {
+  const version = CACHE.match(/v(\d+)$/)?.[1];
+  if (!version) return false;
+  const pathname = new URL(request.url).pathname;
+  if (isNavigate) {
+    const html = await response.clone().text();
+    const refs = [...html.matchAll(/(?:app\.js|styles\.css)\?v=(\d+)/g)].map((m) => m[1]);
+    return refs.length >= 2 && refs.every((v) => v === version);
+  }
+  if (/\/(?:app\.js|styles\.css)$/.test(pathname)) {
+    return (await response.clone().text()).includes(`fajr-ui v${version}`);
+  }
+  return true;
 };
 const safeCacheMatch = (...args) => withTimeout(
   caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined),
@@ -188,7 +205,9 @@ self.addEventListener('fetch', (event) => {
           }
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)).catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا ووعد الأوفلاين ما اتحدثش (تدريب 12:56)
+            runtimeVersionOk(request, copy, isNavigate)
+              .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
+              .catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا (تدريب 12:56)
             return response;
           }
           /* رد خطأ HTTP (404/500) مش نجاح: النسخة المخزنة السليمة أولى
@@ -241,7 +260,9 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok && typeMatches(request, response)) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+            runtimeVersionOk(request, copy, false)
+              .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(request, copy)))
+              .catch(() => {});
           }
           return response;
         })

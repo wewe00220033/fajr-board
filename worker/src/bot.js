@@ -88,9 +88,21 @@ export function assertD1Read(res, what) {
 // والمطابق لقيمة سر بيئة معروف يُحجب عند حد القراءة ويُعلن في اللوج.
 export const scrubSecrets = (env, text) => {
   let out = String(text ?? '');
+  // سر مقسوم ببياض/محرف صفري أو مرمّز percent أو رقمي النوع فلت من
+  // المطابقة الحرفية واتبث قابلًا للتركيب (تدريب+مراجعة 05:56): الكشف
+  // على الصيغة المطبّعة، وعند الإصابة يُحجب الحقل كله لا الجزء بس.
+  const squash = (s) => s.replace(/[\s\u200B-\u200F\uFEFF\u061C]/g, '');
+  let decoded = out;
+  try { decoded = decodeURIComponent(out); } catch { /* ترميز فاسد: الخام بس */ }
+  const forms = [out, squash(out), decoded, squash(decoded)];
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
-    const v = typeof env?.[k] === 'string' ? env[k].trim() : '';
-    if (v.length >= 4 && out.includes(v)) { console.error('display field contained env secret, redacted:', k); out = out.split(v).join('«محجوب»'); }
+    const raw = env?.[k];
+    const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint')
+      ? String(raw).trim() : '';
+    if (v.length >= 4 && forms.some((f) => f.includes(v))) {
+      console.error('display field contained env secret, redacted:', k);
+      return '«محجوب»';
+    }
   }
   return out;
 };
@@ -103,7 +115,7 @@ export async function getSettings(env) {
   ).all(), 'settings');
   const raw = Object.fromEntries(results.map((r) => [r.key, r.value]));
   const bool = (key) =>
-    raw[key] === undefined ? SETTING_DEFAULTS[key] : raw[key] === '1' || raw[key] === 'true';
+    raw[key] === undefined ? SETTING_DEFAULTS[key] : ['1', 'true'].includes(String(raw[key]).trim().toLowerCase()); // بياض لصق/حروف كبيرة أخفت عناصر اللوحة صامتًا (تدريب 05:56)
   return {
     // عنوان بسطر جديد زوّر سطر اكتمال في /board (مراجعة 16:26 منفذة):
     // تعقيم عند حد القراءة فيُحمى كل مستهلك، ومسافات فقط = الافتراضي.
@@ -876,7 +888,7 @@ async function recordScreen(env, date, page = 0) {
     if (cur < pages - 1) nav.push(btn('التالي ➡️', `rec:${date}:${cur + 1}`));
     rows.push(nav);
   }
-  if (date >= INITIATIVE_START) rows.push([btn('✅ الكل حاضر', `all:${date}`)]);
+  if (date >= INITIATIVE_START && !(isValidDateString(startDate) && startDate >= INITIATIVE_START && date < startDate)) rows.push([btn('✅ الكل حاضر', `all:${date}`)]); // قبل start_date كل كتاباته مرفوضة (مراجعة 05:56)
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   return { text: fitTelegramText([`✍️ تسجيل يوم ${date}`, 'اختار حالة كل واحد:'], itemLines, tail), replyMarkup: inline(rows) };
 }
@@ -1727,6 +1739,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await answerCallback('تاريخ غير صالح.');
           return { handled: true, reason: 'bad-date' };
         }
+        {
+          const sd = (await getSettings(env)).startDate;
+          if (isValidDateString(sd) && sd >= INITIATIVE_START && date < sd) {
+            await answerCallback('⚠️ التاريخ قبل بداية التسجيل المضبوطة — ما اتسجلش.');
+            return { handled: true, reason: 'before-start' };
+          }
+        }
         // زر «الكل حاضر» في تذكير قديم كان يدهس غيابًا مسجلًا صامتًا
         // (تدريب 02:26 منفذ): ملء الناقص غير قلب المسجل، والتأكيد
         // يسمّي مَن سيُقلب قبل أي كتابة.
@@ -2017,9 +2036,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const del = await env.DB.prepare(`DELETE FROM telegram_users WHERE telegram_id = ? AND lower(trim(role, ${SQL_WS})) != 'owner'`)
               .bind(targetId)
               .run();
-            const genOk = del && del.success !== false ? await bumpUserGen(env, targetId) : true;
+            const deleted = del && del.success !== false && del.meta?.changes === 1;
+            const genOk = deleted ? await bumpUserGen(env, targetId) : true;
             const screen = await usersScreen(env);
-            if (!del || del.success === false) {
+            if (!deleted) { // changes=0 أُعلن «اتحذف» والمستخدم باقٍ (مراجعة 05:56)
               await reply(env, ctx, `⚠️ الحذف ما اتكتبش في قاعدة البيانات فالمستخدم لسه موجود — جرّب تاني.\n\n${screen.text}`, screen.replyMarkup, fetchFn);
               return { handled: true, reason: 'write-failed' };
             }

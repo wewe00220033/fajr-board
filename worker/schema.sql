@@ -29,7 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_records_date ON records (date);
 -- مستخدمو بوت Telegram. المالك نفسه معروف من env (OWNER_TELEGRAM_ID) ولا يحتاج
 -- صفًا هنا، لكن وجود صف له لا يضر. أي شخص غير مسجل هنا وغير المالك يُرفض.
 CREATE TABLE IF NOT EXISTS telegram_users (
-  telegram_id  INTEGER PRIMARY KEY,
+  telegram_id  INTEGER PRIMARY KEY CHECK (telegram_id > 0), -- سالب/صفر صف لا تديره أي شاشة (مراجعة 05:56)
   display_name TEXT    NOT NULL DEFAULT '',
   role         TEXT    NOT NULL DEFAULT 'viewer'
                CHECK (role IN ('owner', 'admin', 'viewer')),
