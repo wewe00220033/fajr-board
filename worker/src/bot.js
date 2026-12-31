@@ -112,12 +112,22 @@ export const scrubSecrets = (env, text) => {
       ? String(raw).trim() : '';
     // base64 السر وسر قصير يساوي الحقل كله مرّا (مراجعة 06:26): صيغ
     // base64 قياسية وurl-safe بلا حشو، ومساواة كاملة مهما قصُر السر.
-    const b64 = v.length >= 4 && typeof Buffer !== 'undefined'
-      ? [Buffer.from(v, 'utf8').toString('base64'), Buffer.from(v, 'utf8').toString('base64url')]
-      : [];
+    // Buffer غير موجود في Workers بلا nodejs_compat فحجب base64 كان
+    // ميتًا في الإنتاج وحيًا في اختبارات Node بس (مراجعة 06:56 منفذة):
+    // btoa على بايتات TextEncoder في البيئتين، ومعه hex والعكس وتقسيم
+    // بفواصل ترقيم (نفس المراجعة) — كلها صيغ قابلة لإعادة التركيب.
+    const bytes = new TextEncoder().encode(v);
+    const b64std = v.length >= 4 ? btoa(String.fromCharCode(...bytes)) : '';
+    const b64 = b64std ? [b64std, b64std.replace(/\+/g, '-').replace(/\//g, '_')] : [];
     const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
+    const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const punctSquash = (s) => s.replace(/[\s\u200B-\u200F\uFEFF\u061C.\-_/\\|:;,]/g, '');
+    const reversed = [...v].reverse().join('');
     if ((v && out.trim() === v)
-      || (v.length >= 4 && forms.some((f) => f.includes(v) || b64Forms.some((b) => b.length >= 8 && f.includes(b))))) {
+      || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(reversed)
+          || b64Forms.some((b) => b.length >= 8 && f.includes(b))
+          || (hex.length >= 8 && f.toLowerCase().includes(hex)))
+        || punctSquash(out).includes(punctSquash(v))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
@@ -172,6 +182,7 @@ export async function getBoardData(env) {
     return false;
   });
   const records = {};
+  const conflictCells = new Set();
   for (const row of recordsRes.results) {
     // حالة بصيغة شاذة ('Absent ') كانت حقيقة مزدوجة بين الأسطح وقلب
     // «الكل حاضر» الصامت (تدريب 14:56 منفذ): تطبيع عند حد القراءة،
@@ -188,7 +199,21 @@ export async function getBoardData(env) {
     }
     if (!Number.isSafeInteger(row.participant_id) || row.participant_id <= 0) continue;
     const norm = normalizeStatus(row.status);
-    if (norm === 'present' || norm === 'absent') (records[row.date] ??= {})[row.participant_id] = norm;
+    if (norm === 'present' || norm === 'absent') {
+      // صفّان مكرران بحالتين متعارضتين (قاعدة قديمة بلا PK): آخر واحد
+      // كان يكسب صامتًا برهينة ترتيب القراءة (تدريب 06:56 منفذ). الخلية
+      // المتعارضة ترجع ناقصًا معلنًا في اللوج، لا حقيقة مخترعة من الترتيب.
+      const cell = `${row.date}|${row.participant_id}`;
+      const prev = records[row.date]?.[row.participant_id];
+      if (conflictCells.has(cell)) continue;
+      if (prev && prev !== norm) {
+        conflictCells.add(cell);
+        delete records[row.date][row.participant_id];
+        console.error('board record duplicate conflict dropped:', row.date, row.participant_id);
+        continue;
+      }
+      (records[row.date] ??= {})[row.participant_id] = norm;
+    }
   }
 
   const { startDate, ...publicSettings } = settings;
@@ -269,10 +294,17 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
   const PRESENT_ALIASES = "'present', 'حاضر', '✓', '✔'";
   const ABSENT_ALIASES = "'absent', 'غائب', '#', '✗', '✕'";
+  // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
+  // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
+  // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
+  // بنفس مجموعة normalizeStatus (U+0640، U+064B–U+065F، U+0670).
+  const stripMarks = (col) => [1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648]
+    .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
+  const statusSql = (col) => `lower(trim(${stripMarks(col)}, ${SQL_WS}))`;
   const expectedClause = expected === undefined ? ''
     : expected === null
-      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND lower(trim(status, ${SQL_WS})) IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
-      : ` AND EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND lower(trim(status, ${SQL_WS})) IN (${expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES}))`;
+      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND ${statusSql('status')} IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
+      : ` AND EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND ${statusSql('status')} IN (${expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES}))`;
   const expectedBind = expected === undefined ? [] : [date, participantId];
   let result;
   if (status === null) {
@@ -288,7 +320,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(lower(trim(records.status, ${SQL_WS})), '') NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', '#', '✗', '✕')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -472,8 +504,22 @@ export async function tg(env, method, payload, fetchFn = fetch) {
 }
 
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
+  const checkResult = (result) => {
+    // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
+    // اتحسبت توصيلًا واستهلكت حجز التذكير (تدريب 06:56 منفذ): عقد
+    // نتيجة لكل طريقة، والمخالف غامض لا نجاح مؤكد.
+    const bad = !result || typeof result !== 'object' || Array.isArray(result)
+      || (result.chat?.id !== undefined && Number(result.chat.id) !== Number(chatId))
+      || (result.message_id !== undefined && !Number.isInteger(result.message_id));
+    if (bad) {
+      const err = new Error('Telegram sendMessage result contract mismatch');
+      err.ambiguous = true;
+      throw err;
+    }
+    return result;
+  };
   try {
-    return await tg(
+    return checkResult(await tg(
     env,
     'sendMessage',
     {
@@ -485,17 +531,17 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
         ...(Number.isInteger(threadId) ? { message_thread_id: threadId } : {}),
       },
       fetchFn,
-    );
+    ));
   } catch (e) {
     // موضوع اتحذف قبل الرد: التأكيد ورسالة الخطأ ماتا معًا في نفس
     // العنوان الميت فتم منح admin بلا أي إبلاغ (تدريب 20:26 منفذ).
     // إعادة إرسال واحدة بلا message_thread_id لأخطاء العنوانة فقط.
     if (!Number.isInteger(threadId) || !/(message thread not found|TOPIC_CLOSED|TOPIC_DELETED)/i.test(String(e?.message ?? ''))) throw e;
-    return tg(env, 'sendMessage', {
+    return checkResult(await tg(env, 'sendMessage', {
       chat_id: chatId,
       text,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-    }, fetchFn);
+    }, fetchFn));
   }
 }
 
@@ -1804,7 +1850,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
               // اسم مزوّر «أحمد (#1)» بره نظام التمييز ضلّل التأكيد
               // (مراجعة 18:56): تسميات على كل النشطين لا الغائبين بس.
-              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id').all(), 'participants'); const labels = displayLabels(all); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(r.name)); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort, id').all(), 'participants'); const labels = displayLabels(all.map((p) => ({ ...p, name: scrubSecrets(env, p.name) }))); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(scrubSecrets(env, r.name))); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],
@@ -2254,7 +2300,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         await sendMessage(
           env,
           chatId,
-          `اتضاف ${safeName(added.name)} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n⚠️ لازم يبعت /start للبوت الأول، وإلا التذكيرات مش هتوصله.\n\n${screen.text}`,
+          `اتضاف ${safeName(scrubSecrets(env, added.name))} بدور ${ROLE_AR[added.role]} ✅${added.stillDisabled ? ' (لسه معطّل — فعّله من شاشته لو قصدك)' : ''}${added.stillNoView ? ' (المشاهدة لسه مقفولة — فعّلها من شاشته لو قصدك)' : ''}${added.stillNoEdit ? ' (التسجيل لسه مقفول — فعّله من شاشته لو قصدك)' : ''}${added.genBumpFailed ? ' (إبطال أزرار الشاشات القديمة فشل — ما تستخدمش أزرار قديمة)' : ''}\n⚠️ لازم يبعت /start للبوت الأول، وإلا التذكيرات مش هتوصله.\n\n${screen.text}`,
           screen.replyMarkup,
           fetchFn,
           threadId,

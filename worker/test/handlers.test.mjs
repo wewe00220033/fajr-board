@@ -5094,3 +5094,93 @@ test('حارس الخطة: حذف udel2 بـCAS داخل DELETE وأهلية ت�
   assert.match(remindersJs, /const eligibleNow = await reminderRecipients\(env\)[\s\S]*?if \(!eligibleNow\.includes\(chatId\)\) \{ revokedDuringDelivery \+= 1; continue; \}/,
     'أهلية مستلم التذكير لا تُعاد قبل الإرسال التالي');
 });
+
+test('حارس الخطة: توكن بنفس الطول وأول حرف واختلاف أخير مرفوض في الأسطح الثلاثة (06:56)', async () => {
+  // طفرة safeEqual تقارن أول حرف بس تسربت 370/370: كل توكنات الاختبار
+  // الغلط كانت مختلفة أول حرف أو الطول. نفس الطول + نفس أول حرف +
+  // اختلاف في آخر حرف لازم 401/403 في المشاهدة والتسجيل والويبهوك.
+  const e = { VIEW_TOKEN: 'view-token-aaaa', ADMIN_TOKEN: 'admin-token-aaaa', WEBHOOK_SECRET: 'hook-secret-aaaa' };
+  const board = await worker.fetch(new Request('https://x.test/api/board?view=view-token-aaab'), e);
+  assert.equal(board.status, 401, 'توكن مشاهدة مختلف آخر حرف اتقبل');
+  const record = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer admin-token-aaab' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), e);
+  assert.equal(record.status, 401, 'توكن مشرف مختلف آخر حرف اتقبل');
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret-aaab' },
+    body: '{}',
+  }), e);
+  assert.equal(hook.status, 403, 'سر ويبهوك مختلف آخر حرف اتقبل');
+});
+
+test('حارس الخطة: حجب الأسرار بصيغ base64 بلا Buffer وhex ومقسوم ومعكوس ونتيجة sendMessage بعقد (06:56)', async () => {
+  const { scrubSecrets } = await import('../src/bot.js');
+  const secret = 'Ab3+xY9/zQ7=wR2tSECRET';
+  const e = { ADMIN_TOKEN: secret };
+  const b64 = Buffer.from(secret).toString('base64');
+  const savedBuffer = globalThis.Buffer;
+  try {
+    globalThis.Buffer = undefined; // بيئة Workers بلا nodejs_compat
+    assert.equal(scrubSecrets(e, b64), '«محجوب»', 'base64 بلا Buffer فلت');
+  } finally { globalThis.Buffer = savedBuffer; }
+  assert.equal(scrubSecrets(e, Buffer.from(secret).toString('hex')), '«محجوب»', 'hex فلت');
+  assert.equal(scrubSecrets(e, [...secret].join('.')), '«محجوب»', 'مقسوم بنقط فلت');
+  assert.equal(scrubSecrets(e, [...secret].join('-')), '«محجوب»', 'مقسوم بشرط فلت');
+  assert.equal(scrubSecrets(e, [...secret].reverse().join('')), '«محجوب»', 'معكوس فلت');
+  assert.equal(scrubSecrets(e, 'سليم'), 'سليم', 'اسم بريء اتحجب');
+  // نتيجة sendMessage ليست رسالة أو لchat آخر: غامضة لا توصيل مؤكد.
+  const mkFetch = (result) => async () => new Response(JSON.stringify({ ok: true, result }),
+    { headers: { 'content-type': 'application/json' } });
+  for (const bad of [true, 'ok', 123, { message_id: 1, chat: { id: 555 } }]) {
+    await assert.rejects(
+      () => sendMessage({ BOT_TOKEN: '424242424:x' }, 111, 'سلام', undefined, mkFetch(bad)),
+      (err) => err.ambiguous === true, `نتيجة ${JSON.stringify(bad)} اتحسبت توصيلًا`);
+  }
+  const good = await sendMessage({ BOT_TOKEN: '424242424:x' }, 111, 'سلام', undefined,
+    mkFetch({ message_id: 7, chat: { id: 111 } }));
+  assert.equal(good.message_id, 7);
+});
+
+test('حارس الخطة: غياب مشكَّل/مطوَّل يحرسه CAS وpreserveAbsent وسجل مكرر متعارض يسقط معلنًا (06:56)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { getBoardData } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  // قاعدة مستوردة/قديمة بلا CHECK الحالة: ده أصل السيناريو نفسه.
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
+    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    INSERT INTO participants (id, name, sort, active) VALUES (1, 'سليم', 1, 1);`);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const pid = 1;
+  const date = '2026-12-28';
+  db.prepare('INSERT INTO records (date, participant_id, status) VALUES (?, ?, ?)').run(date, pid, 'غَائِب');
+  // تبويب قديم شاف ناقصًا: CAS expected=null لازم تعارض لا قلب صامت.
+  assert.equal(await recordStatus({ DB }, { date, participantId: pid, status: 'present', updatedBy: 'test', expected: null }),
+    'conflict', 'غياب مشكَّل اتقلب حاضرًا بلا تأكيد');
+  // مشرف شرعي شاف غائبًا: expected=absent لازم يكتب لا يقفل الخلية.
+  assert.equal(await recordStatus({ DB }, { date, participantId: pid, status: 'present', updatedBy: 'test', expected: 'absent' }),
+    true, 'غياب مشكَّل قفل الخلية على المشرف الشرعي');
+  db.prepare('UPDATE records SET status = ? WHERE date = ? AND participant_id = ?').run('غــائب', date, pid);
+  assert.equal(await recordStatus({ DB }, { date, participantId: pid, status: 'present', updatedBy: 'test', preserveAbsent: true }),
+    'skipped-absent', 'غياب مطوَّل اتقلب في الكل حاضر');
+  // سجل مكرر متعارض عند حد القراءة: الخلية تسقط ناقصًا لا آخر-يكسب.
+  const dupEnv = { DB: { prepare: (sql) => ({ bind() { return this; },
+    async all() {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('JOIN participants')) return { results: [
+        { date, participant_id: pid, status: 'absent' },
+        { date, participant_id: pid, status: 'present' }] };
+      return { results: [{ id: pid, name: 'سليم', base_streak: 0, sort: 1 }] };
+    } }) } };
+  const board = await getBoardData(dupEnv);
+  assert.equal(board.records[date]?.[pid], undefined, 'سجل مكرر متعارض حسمه ترتيب القراءة');
+  db.close();
+});

@@ -312,7 +312,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 370, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 375, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -593,8 +593,8 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 668, `عدد المهام نقص: ${tasks.tasks.length} < 668`);
-  assert.ok(Math.max(...ids) >= 668, 'أعلى رقم مهمة نقص عن 668: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 669, `عدد المهام نقص: ${tasks.tasks.length} < 669`);
+  assert.ok(Math.max(...ids) >= 669, 'أعلى رقم مهمة نقص عن 669: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -668,7 +668,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -694,7 +694,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=81') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=82') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1054,7 +1054,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
+      text: async () => '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1342,9 +1342,9 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 852,
-    'worker/test/handlers.test.mjs': 714,
-    'worker/test/reminders.test.mjs': 143,
+    'test/agreement.test.mjs': 856,
+    'worker/test/handlers.test.mjs': 729,
+    'worker/test/reminders.test.mjs': 146,
     'worker/test/streaks.test.mjs': 52,
   };
   for (const [file, floor] of Object.entries(floors)) {
@@ -1492,7 +1492,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
+      text: async () => '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -1515,7 +1515,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=81', 'index.html', 'styles.css?v=81'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=82', 'index.html', 'styles.css?v=82'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1788,7 +1788,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=81']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=82']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2309,7 +2309,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 668, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 669, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2822,7 +2822,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      '<link href="styles.css?v=81"><script src="app.js?v=81"></script> fajr-ui v81',
+      '<link href="styles.css?v=82"><script src="app.js?v=82"></script> fajr-ui v82',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3223,7 +3223,7 @@ test('حارس الخطة: تأكيد تحصيل حاصل مرفوض وتوصي�
   // مراجعة 02:56: توصيل جزئي موقوف بإعادة فحص فاشلة ظهر cron أخضر.
   assert.match(workerIndex, /result\.recheckFailed \|\| result\.noParticipantsDuringDelivery/,
     'أعلام إيقاف التوصيل الجزئي خارج شرط رمي scheduled');
-  assert.match(workerIndex, /result\.delivered < \(result\.recipients\?\.length \?\? 0\) && !result\.completedDuringDelivery/,
+  assert.match(workerIndex, /result\.delivered < \(result\.recipients\?\.length \?\? 0\) - \(result\.revokedDuringDelivery \?\? 0\) && !result\.completedDuringDelivery/,
     'ثابت التوصيل الجزئي العام غائب من scheduled');
   assert.match(workerIndex, /result\?\.stampFailed\) return new Response\('stamp failed', \{ status: 500 \}\)/,
     'فشل ختم الحجز يرجع 200 فيعيد منح صلاحية عند إعادة تسليم متأخرة');
@@ -3335,4 +3335,27 @@ test('حارس الخطة: سجلات مصفوفة وتاريخ خادم قدي�
     'لا حد أدنى متناظر لتاريخ الخادم القديم أول جلسة');
   assert.match(appJs, /staleReason === 'future'[\s\S]*?ساعة الجهاز متأخرة/,
     'رسالة رجوع التجريبي لا تسمّي سبب الرفض المستقبلي');
+});
+
+test('حارس الخطة: سجل مكرر الهوية بحالتين متعارضتين يُرفض في الواجهة وأسماء التأكيد محجوبة (06:56)', () => {
+  const appJs = read('app.js');
+  const normalize = appJs.match(/function normalizeBoard\(data\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(normalize, 'normalizeBoard مش موجودة');
+  const sandbox = { out: null };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const isValidKey = () => true;
+    ${normalize}
+    try {
+      normalizeBoard({ participants: [{ id: 1, name: 'سليم' }],
+        records: { '2026-12-28': { '1': 'absent', '01': 'present' } } });
+      out = 'accepted';
+    } catch (e) { out = e.message; }
+  `, sandbox);
+  assert.match(sandbox.out, /مكرر الهوية/, 'سجل مكرر متعارض آخره كسب صامتًا في الواجهة');
+  const botJs = read('worker/src/bot.js');
+  assert.match(botJs, /displayLabels\(all\.map\(\(p\) => \(\{ \.\.\.p, name: scrubSecrets\(env, p\.name\) \}\)\)\)/,
+    'أسماء تأكيد الكل حاضر خام بلا حجب أسرار');
+  assert.match(botJs, /اتضاف \$\{safeName\(scrubSecrets\(env, added\.name\)\)\}/,
+    'اسم adduser في رسالة النجاح خام بلا حجب');
 });

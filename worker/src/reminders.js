@@ -415,10 +415,13 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch) {
         break;
       }
       text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]));
-      // أهلية المستلم لقطة واحدة: مشرف أُلغيت صلاحيته بعد أول إرسال
-      // وصله التذكير بأسماء الناقصين وزر التسجيل (تدريب 06:26 منفذ؛
-      // شق الصلاحية من مهمة 551). إعادة فحص «لمن» قبل كل إرسال تالٍ،
-      // وفشل قراءتها يقف مغلقًا كفشل إعادة فحص الاكتمال.
+    }
+    // أهلية المستلم لقطة واحدة: مشرف أُلغيت صلاحيته بعد أول إرسال وصله
+    // التذكير (تدريب 06:26)، وإلغاء أول مستلم أثناء قراءة اللوحة
+    // الطازجة قبل أول إرسال كان خارج الفحص أصلًا (مراجعة 06:56 منفذة):
+    // إعادة فحص «لمن» قبل كل إرسال بما فيه الأول، وفشل قراءتها يقف
+    // مغلقًا كفشل إعادة فحص الاكتمال.
+    {
       const eligibleNow = await reminderRecipients(env).catch(() => null);
       if (!eligibleNow) { recheckFailed = true; break; }
       if (!eligibleNow.includes(chatId)) { revokedDuringDelivery += 1; continue; }

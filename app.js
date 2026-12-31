@@ -1,4 +1,4 @@
-/* fajr-ui v81
+/* fajr-ui v82
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -290,7 +290,15 @@ function normalizeBoard(data) {
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         const alias = { present: 'present', 'حاضر': 'present', '✓': 'present', '✔': 'present',
           absent: 'absent', 'غائب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent' }[norm];
-        if (alias) clean[String(pid)] = alias;
+        if (alias) {
+          // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
+          // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية
+          // المشارك المكررة تُرفض بصوت عالٍ في نفس الدالة.
+          if (clean[String(pid)] && clean[String(pid)] !== alias) {
+            throw new Error('الرد فيه سجل مكرر الهوية بحالتين متعارضتين');
+          }
+          clean[String(pid)] = alias;
+        }
       }
       if (Object.keys(clean).length > 0) records[date] = clean;
     }
