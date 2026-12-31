@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v100';
+const CACHE = 'fajr-board-v101';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=100',
-  'app.js?v=100',
+  'styles.css?v=101',
+  'app.js?v=101',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -140,20 +140,23 @@ const runtimeVersionOk = async (request, response, isNavigate) => {
   }
   return true;
 };
-const safeCacheMatch = (...args) => withTimeout(
-  caches.open(CACHE).then((cache) => cache.match(...args)).catch(() => undefined),
+// Vary: Accept من الاستضافة أخطأ الأصل المخزن (طلب تخزين Accept مختلف
+// عن طلب التنقل) فمات الأوفلاين صامتًا (مراجعة 16:26): ignoreVary
+// للأصول الثابتة المعروفة، وبوابة storable ترفض cookie/authorization.
+const safeCacheMatch = (req, opts = {}) => withTimeout(
+  caches.open(CACHE).then((cache) => cache.match(req, { ...opts, ignoreVary: true })).catch(() => undefined),
   1500, undefined,
 );
 // كاش قديم كامل محفوظ عند امتلاء الحالي بلا مسار قراءة فالأوفلاين مات
 // والنسخة السليمة على الجهاز (تدريب 15:26): ملاذ أخير عند فشل الشبكة
 // وغياب الأصل من الحالي، أحدث سابق أولًا.
-const previousCacheMatch = async (...args) => {
+const previousCacheMatch = async (req, opts = {}) => {
   try {
     const keys = (await withTimeout(caches.keys(), 3000, []))
       .filter((k) => /^fajr-board-v\d+$/.test(k) && k !== CACHE)
       .sort((a, b) => Number(b.slice(11)) - Number(a.slice(11)));
     for (const k of keys) {
-      const hit = await withTimeout(caches.open(k).then((c) => c.match(...args)).catch(() => undefined), 1500, undefined);
+      const hit = await withTimeout(caches.open(k).then((c) => c.match(req, { ...opts, ignoreVary: true })).catch(() => undefined), 1500, undefined);
       if (hit) return hit;
     }
   } catch { /* ملاذ أخير: فشله كغيابه */ }

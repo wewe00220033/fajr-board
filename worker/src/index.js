@@ -37,6 +37,9 @@ import { runReminders } from './reminders.js';
 const envSecret = (v) => (typeof v === 'string' ? v.trim()
   : (typeof v === 'number' || typeof v === 'bigint') ? String(v) : v);
 
+// سر يساوي قيمة عامة منشورة لا سر أصلًا مهما طال (تدريب 16:26).
+const secretIsPublic = (env, secret) => !!secret && ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']
+  .some((k) => safeEqual(secret, envSecret(env[k]) ?? ''));
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   let diff = a.length ^ b.length;
@@ -146,7 +149,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, isolatedParticipantIds, isolatedCount } = await getBoardData(env);
   const isAdmin = safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -159,7 +162,7 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [] } : {}),
     serverDate: cairoNowParts().date,
   });
 }
@@ -179,6 +182,10 @@ async function handleRecord(request, env, url) {
   }
   // تساوي توكن المشاهدة المنشور مع توكن المشرف بالغلط كان يحوّل رابط
   // المشاهدة لصلاحية تسجيل كاملة صامتًا (تدريب 19:26 منفذ): فشل مغلق.
+  if (secretIsPublic(env, envSecret(env.ADMIN_TOKEN))) {
+    console.error('token config error: ADMIN_TOKEN equals a public value; record blocked');
+    return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401);
+  }
   if (envSecret(env.ADMIN_TOKEN) && envSecret(env.VIEW_TOKEN) && safeEqual(envSecret(env.ADMIN_TOKEN), envSecret(env.VIEW_TOKEN))) {
     // الرد الخارجي لازم يطابق رفض أي توكن غلط حرفيًا: رسالة 503 صريحة
     // قبل المصادقة كانت عرّافًا يؤكد لأي غريب أن التوكن المنشور هو
@@ -309,7 +316,7 @@ async function handleWebhook(request, env) {
   // في روابط المشرفين) يحوّل حامله لمزوّر ويبهوك: فشل مغلق (مراجعة 15:56).
   const webhookSecret = envSecret(env.WEBHOOK_SECRET);
   const secretShared = webhookSecret && (safeEqual(webhookSecret, envSecret(env.VIEW_TOKEN))
-    || safeEqual(webhookSecret, envSecret(env.ADMIN_TOKEN)));
+    || safeEqual(webhookSecret, envSecret(env.ADMIN_TOKEN)) || secretIsPublic(env, webhookSecret));
   if (!webhookSecret || secretShared || !safeEqual(secret, webhookSecret)) {
     return new Response('forbidden', { status: 403 });
   }

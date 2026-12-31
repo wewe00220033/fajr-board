@@ -226,8 +226,10 @@ export async function getSettings(env) {
     }
     raw[r.key] = r.value;
   }
-  const bool = (key) =>
-    raw[key] === undefined ? SETTING_DEFAULTS[key] : ['1', 'true'].includes(String(raw[key]).trim().toLowerCase()); // بياض لصق/حروف كبيرة أخفت عناصر اللوحة صامتًا (تدريب 05:56)
+  // تعارض صفوف مكررة لمفتاح إظهار سقط للافتراضي «إظهار» فانكشفت
+  // السلاسل رغم صف يقول إخفاء (مراجعة 16:26): فشل مغلق كالقيمة المجهولة.
+  const bool = (key) => conflictKeys.has(key) ? false
+    : raw[key] === undefined ? SETTING_DEFAULTS[key] : ['1', 'true'].includes(String(raw[key]).trim().toLowerCase()); // بياض لصق/حروف كبيرة أخفت عناصر اللوحة صامتًا (تدريب 05:56)
   return {
     // عنوان بسطر جديد زوّر سطر اكتمال في /board (مراجعة 16:26 منفذة):
     // تعقيم عند حد القراءة فيُحمى كل مستهلك، ومسافات فقط = الافتراضي.
@@ -252,6 +254,7 @@ export async function getSettings(env) {
         && !isValidDateString(raw.start_date.trim())),
     // صالح الصيغة خارج النطاق (قبل البداية أو مستقبلي بخطأ سنة) ابتُلع
     // بلا تحذير والتذكيرات وقفت خضراء (تدريب 13:26): علم نطاق صريح.
+    settingsConflictKeys: [...conflictKeys],
     startDateOutOfRange: (() => {
       const sd = typeof raw.start_date === 'string' ? raw.start_date.trim() : '';
       return isValidDateString(sd) && (sd < INITIATIVE_START || sd > cairoNowParts().date) ? sd : '';
@@ -278,12 +281,16 @@ export const dedupeParticipants = (rows) => {
 export async function getBoardData(env) {
   const [participantsRes, recordsRes, settings] = await Promise.all([
     env.DB.prepare(
-      'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
+      // active شاذ ('yes'/2) رشّحه WHERE قبل العزل فاختفى مشارك واكتمل
+      // اليوم كذبًا (مراجعة 16:26): كل الصفوف وتصنيفها في JS.
+      'SELECT id, name, base_streak, sort, active FROM participants ORDER BY sort IS NULL, sort, id',
     ).all(),
     env.DB.prepare(
-      `SELECT r.date, r.participant_id, r.status
+      // هوية السجل من صف المشارك القانوني لا r.participant_id النصي
+      // ('01' غائب اختفى من الويب فقلبه «الكل حاضر» بلا تأكيد، مراجعة
+      // 16:26). ترشيح النشط/المعزول في JS بـvalidIds.
+      `SELECT r.date, p.id AS participant_id, r.status
          FROM records r JOIN participants p ON p.id = r.participant_id
-        WHERE p.active = 1
         ORDER BY r.date`,
     ).all(),
     getSettings(env),
@@ -296,7 +303,15 @@ export async function getBoardData(env) {
   // وإعلان في اللوج بدل تمريره لكل مستهلك مانعًا صامتًا.
   const invalidIds = new Set(); // صفّان بنفس المعرّف الفاسد هوية شبح واحدة لا اثنتان (مراجعة 14:26)
   const idValid = participantsRes.results.filter((p) => {
-    if (Number.isSafeInteger(p.id) && p.id > 0) return true;
+    if (Number.isSafeInteger(p.id) && p.id > 0) {
+      if (p.active === 0) return false; // تعطيل مقصود: سلوكه الحالي (مهمة 267)
+      if (p.active !== 1 && p.active !== undefined) {
+        invalidIds.add(String(p.id));
+        console.error('board participant with invalid active dropped:', p.id);
+        return false;
+      }
+      return true;
+    }
     invalidIds.add(String(p.id)); // عدّاد معزول: إسقاطه وحده أعلن اكتمالًا كاذبًا ووقف التذكير (مراجعة 13:56)
     console.error('board participant with invalid id dropped:', p.id);
     return false;
@@ -307,6 +322,16 @@ export async function getBoardData(env) {
   // كخلية سجل متعارضة لا حقيقة من ترتيب القراءة.
   const byParticipantId = new Map();
   const conflictParticipantIds = new Set();
+  // صفّا هوية واحدة active=1 و0: الترشيح أخفى التعارض فظهر نشطًا
+  // بلا عزل (مراجعة 16:26).
+  {
+    const actives = new Map();
+    for (const p of participantsRes.results) {
+      if (!Number.isSafeInteger(p.id) || p.id <= 0) continue;
+      if (actives.has(p.id) && actives.get(p.id) !== p.active && p.active !== undefined) conflictParticipantIds.add(p.id);
+      actives.set(p.id, p.active);
+    }
+  }
   for (const p of idValid) {
     const prev = byParticipantId.get(p.id);
     if (!prev) { byParticipantId.set(p.id, p); continue; }
@@ -361,7 +386,7 @@ export async function getBoardData(env) {
     }
   }
 
-  const { startDate, startDateInvalid, startDateOutOfRange, ...publicSettings } = settings;
+  const { startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, ...publicSettings } = settings;
   return {
     participants: validParticipants.map((p) => ({
       id: p.id,
@@ -399,6 +424,7 @@ export async function getBoardData(env) {
     startDate,
     startDateInvalid,
     startDateOutOfRange,
+    settingsConflictKeys: settingsConflictKeys ?? [],
   };
 }
 
@@ -1074,6 +1100,15 @@ function ownerHealthWarning(env, user) {
   for (const k of ['ADMIN_TOKEN', 'VIEW_TOKEN', 'WEBHOOK_SECRET']) {
     const v = String(env[k] ?? '').trim();
     if (v && v.length < 32) parts.push(`${k} قصير (${v.length} حرفًا) وسهل التخمين — بدّله بسر عشوائي 32 حرفًا فأكثر`);
+  }
+  // سر يساوي قيمة عامة منشورة (BOARD_URL) طوله يعدي وكل مشاهد يعرفه
+  // فيسجّل كمشرف/يزوّر ويبهوك بلا تحذير (تدريب 16:26).
+  for (const k of secretNames) {
+    const v = String(env[k] ?? '').trim();
+    if (!v) continue;
+    for (const pub of ['BOARD_URL', 'ALLOWED_ORIGIN', 'BOT_USERNAME', 'OWNER_TELEGRAM_ID']) {
+      if (v === String(env[pub] ?? '').trim()) parts.push(`${k} يساوي ${pub} وهي قيمة عامة معروفة — بدّله بسر عشوائي فورًا`);
+    }
   }
   return parts.length ? `\n\n⚠️ تنبيه للمالك: ${parts.join('؛ ')}.` : '';
 }

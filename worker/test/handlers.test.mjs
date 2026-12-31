@@ -5749,3 +5749,44 @@ test('حارس الخطة: 15:56 — مميّز مزوّر بأرقام غير A
   }), { VIEW_TOKEN: shared, WEBHOOK_SECRET: shared, ADMIN_TOKEN: 'synthetic-admin-0123456789abcdef' });
   assert.equal(hook.status, 403, 'سر ويبهوك مشترك مع VIEW قُبل');
 });
+
+test('حارس الخطة 16:26: active شاذ/متعارض يُعزل وسجل نصي الهوية يظهر وتعـارض إظهار يخفي وسر عام يُرفض', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { getBoardData, getSettings } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  // قاعدة قديمة بلا PK/CHECK: نفس فرضية المراجعة.
+  db.exec(`CREATE TABLE participants (id INTEGER, name, base_streak, sort, active);
+    CREATE TABLE records (date, participant_id TEXT, status);
+    CREATE TABLE settings (key, value);`);
+  db.prepare("INSERT INTO participants VALUES (1,'سليم',0,1,1),(2,'أحمد',0,2,'yes'),(3,'كارما',0,3,1),(3,'كارما',0,3,0),(4,'معطّل',0,4,0)").run();
+  db.prepare("INSERT INTO records VALUES ('2026-12-31','01','absent')").run();
+  db.prepare("INSERT INTO settings VALUES ('showStreaks','0'),('showStreaks','1')").run();
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const board = await getBoardData({ DB });
+  assert.deepEqual(board.participants.map((x) => x.id), [1], 'active شاذ/متعارض أو معطّل ظهر');
+  assert.equal(board.isolatedCount, 2, 'المعزولان (شاذ+متعارض) لم يُعدّا فيمنعان الاكتمال');
+  assert.equal(board.records['2026-12-31']?.[1], 'absent', 'غياب بهوية نصية اختفى من الويب');
+  const settings = await getSettings({ DB });
+  assert.equal(settings.showStreaks, false, 'تعارض إظهار فتح الخصوصية');
+  assert.deepEqual(settings.settingsConflictKeys, ['showStreaks']);
+  db.close();
+  // سر يساوي BOARD_URL العام: تسجيل وويبهوك مرفوضان بشكل الرفض العادي.
+  const pub = 'https://wewe00220033.github.io/fajr-board/';
+  const rec = await worker.fetch(new Request('https://x.test/api/record', { method: 'POST',
+    headers: { authorization: `Bearer ${pub}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ date: '2026-12-31', participantId: 1, status: 'present' }) }),
+  { ADMIN_TOKEN: pub, BOARD_URL: pub, DB });
+  assert.equal(rec.status, 401, 'ADMIN_TOKEN يساوي رابطًا عامًا قُبل');
+  const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': pub },
+    body: JSON.stringify({ update_id: 162601 }) }),
+  { WEBHOOK_SECRET: pub, BOARD_URL: pub, DB });
+  assert.equal(hook.status, 403, 'WEBHOOK_SECRET يساوي رابطًا عامًا قُبل');
+  // عقد wrangler: BOT_USERNAME موجود في [vars] كما يقول SETUP.
+  const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  assert.match(toml, /\[vars\][\s\S]*BOT_USERNAME\s*=/, 'BOT_USERNAME غائب من [vars]');
+});

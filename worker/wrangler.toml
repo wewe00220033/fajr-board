@@ -42,6 +42,10 @@ crons = ["0 * * * *"]
 [vars]
 ALLOWED_ORIGIN = "https://wewe00220033.github.io"
 BOARD_URL = "https://wewe00220033.github.io/fajr-board/"
+# BOT_USERNAME: اسم البوت من غير @ لقبول الأوامر الموجهة له؛ SETUP يسمي
+# هذا البلوك مصدره الواحد وكان غائبًا منه (مراجعة 16:26). المالك يملاه؛
+# لا تنشر فارغًا فوق قيمة مضبوطة من لوحة Cloudflare دون فحص (مهمة 489).
+BOT_USERNAME = ""
 
 # ── الأسرار (من env فقط، ممنوع كتابتها هنا) ───────────────────────────────
 # تضبط مرة واحدة بـ:  wrangler secret put <NAME>
