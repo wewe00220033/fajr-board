@@ -167,6 +167,15 @@ export const scrubSecrets = (env, text) => {
     const hexOfReversed = derived && reversed ? [...new TextEncoder().encode(reversed)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
     const b64OfReversed = derived && reversed.length >= 4 ? b64Of(new TextEncoder().encode(reversed)) : '';
     const b64Reversed = b64Forms.map((b) => [...b].reverse().join(''));
+    // base32/quoted-printable/UTF-16-base64 قياسية قابلة للفك مرّت خارج
+    // عائلة الحجب (تدريب 14:26): صيغ مشتقة مولّدة من السر نفسه.
+    const b32 = (() => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; })();
+    const qp = [...bytes].map((b) => '=' + b.toString(16).toUpperCase().padStart(2, '0')).join('');
+    const utf16 = (le) => { const bs = []; for (let i = 0; i < v.length; i += 1) { const c = v.charCodeAt(i); if (le) bs.push(c & 255, c >> 8); else bs.push(c >> 8, c & 255); } return derived && v.length >= 4 ? b64Of(new Uint8Array(bs)) : ''; };
+    const derivedForms = derived && v.length >= 4
+      ? [b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
+         utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, '')].filter((x) => x.length >= 8)
+      : [];
     if ((v && out.trim() === v)
       || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || (reversed && (f.includes(reversed) || f.includes(squash(reversed))))
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
@@ -179,6 +188,8 @@ export const scrubSecrets = (env, text) => {
         // عليهما (مراجعة 07:56): نفس التجريد على كل صيغة مشتقة.
         || b64Forms.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
         || b64Reversed.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
+        || derivedForms.some((b) => forms.some((f) => f.includes(b) || f.toLowerCase().includes(b.toLowerCase()))
+          || punctForms.some((f) => f.toLowerCase().includes(punctSquash(b).toLowerCase())))
         // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
         // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
         || (hex.length >= 8 && punctForms.some((f) => f.toLowerCase().includes(hex)))
@@ -273,10 +284,10 @@ export async function getBoardData(env) {
   // مشارك بمعرّف صفر/سالب (استيراد/استعادة) كان يمنع اكتمال اليوم
   // للأبد ولا يُسجَّل من أي باب (تدريب 20:26 منفذ): عزل عند حد القراءة
   // وإعلان في اللوج بدل تمريره لكل مستهلك مانعًا صامتًا.
-  let invalidIdCount = 0;
+  const invalidIds = new Set(); // صفّان بنفس المعرّف الفاسد هوية شبح واحدة لا اثنتان (مراجعة 14:26)
   const idValid = participantsRes.results.filter((p) => {
     if (Number.isSafeInteger(p.id) && p.id > 0) return true;
-    invalidIdCount += 1; // عدّاد معزول: إسقاطه وحده أعلن اكتمالًا كاذبًا ووقف التذكير (مراجعة 13:56)
+    invalidIds.add(String(p.id)); // عدّاد معزول: إسقاطه وحده أعلن اكتمالًا كاذبًا ووقف التذكير (مراجعة 13:56)
     console.error('board participant with invalid id dropped:', p.id);
     return false;
   });
@@ -373,7 +384,7 @@ export async function getBoardData(env) {
     })),
     records,
     isolatedParticipantIds: [...conflictParticipantIds],
-    isolatedCount: conflictParticipantIds.size + invalidIdCount,
+    isolatedCount: conflictParticipantIds.size + invalidIds.size,
     settings: publicSettings,
     startDate,
     startDateInvalid,
@@ -482,10 +493,13 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     if (!auth) return 'auth-revoked';
   }
   if (expected !== undefined && result?.meta && result.meta.changes === 0) {
-    const cur = await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
-      .bind(date, participantId).first();
-    const curRaw = cur ? normalizeStatus(cur.status) : null;
-    const curNorm = curRaw === 'present' || curRaw === 'absent' ? curRaw : null; // missing/غير معروف = ناقص كالعرض
+    const curRows = assertD1Read(await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
+      .bind(date, participantId).all(), 'record-cell-after');
+    const curNorms = [...new Set(curRows.map((r) => normalizeStatus(r.status)).filter((n) => n === 'present' || n === 'absent'))];
+    // صف مجهول أولًا أخفى معروفًا ثانيًا فأُعلن مسح كاذب (مراجعة 14:26):
+    // الحقيقة من كل الصفوف لا أولها، وتعارض معروفين تعارض صريح.
+    if (curNorms.length > 1) return 'conflict';
+    const curNorm = curNorms[0] ?? null; // missing/غير معروف = ناقص كالعرض
     // إعادة نفس الطلب بعد التزامه وضياع رده رجعت 409 «اتغيرت من سطح
     // تاني» رغم أن الحالة المطلوبة حاصلة أصلًا (تدريب 10:26 منفذ):
     // المطلوب حاصل = نجاح idempotent لا تعارض.
@@ -518,7 +532,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
 /** يسجّل الكل حاضر في يوم. يرجع عدد المشاركين اللي اتسجلوا. */
 export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   const results = assertD1Read(await env.DB.prepare(
-    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
+    'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id', // حقول الهوية كاملة وإلا تعارض base_streak وحده غير مرئي (مراجعة 14:26)
   ).all(), 'participants');
   const validResults = dedupeParticipants(results);
   // معزول متعارض الهوية كان يختفي من النتيجة فيُعلن «الكل حاضر» ويومه
@@ -555,7 +569,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   // مشارك أُضيف أثناء الحلقة لم يُسجَّل ومع ذلك أُعلن «الكل حاضر»
   // (مراجعة 19:56 منفذة): إعادة قراءة بعد الحلقة تسمّي المتأخرين.
   const after = assertD1Read(await env.DB.prepare(
-    'SELECT id, name FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
+    'SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id',
   ).all(), 'participants-after');
   const seen = new Set(validResults.map((x) => x.id));
   const lateAll = dedupeParticipants(after).filter((x) => !seen.has(x.id));
@@ -857,7 +871,7 @@ export const safeName = (name) => {
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي توائم بلا مميّز (تدريب 12:56)
 const normalizeNameKey = (s) => String(s).normalize('NFKC')
-  .replace(/[\p{Default_Ignorable_Code_Point}\u0640\u064B-\u065F\u0670]/gu, '')
+  .replace(/[\p{Default_Ignorable_Code_Point}\p{M}\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
@@ -1990,7 +2004,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // خلية مكررة متعارضة (present+absent بلا PK) علقت في حلقة
         // stale-set-button بلا مخرج (مراجعة 11:26): مسح تصحيحي يمسح
         // الكل مع إعلان، وكتابة حالة تسمّي التعارض بدل «اتغيّرت».
-        const cellNorms = [...new Set(existingRows.map((r) => normalizeStatus(r.status)).filter(Boolean))];
+        const cellNorms = [...new Set(existingRows.map((r) => normalizeStatus(r.status) ?? (String(r.status ?? '').trim() ? 'unknown' : null)).filter(Boolean))]; // مجهول+معروف علق الزر ومسح كاذب (مراجعة 14:26)
         if (cellNorms.length > 1 && status !== null) {
           if (!(await answerCallback('⚠️ الخلية دي فيها تسجيلين متعارضين في القاعدة — امسحها الأول بزر «مسح ؟» وبعدين سجّل من جديد.'))) return { handled: true, reason: 'rate-limited' };
           const screenX = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
@@ -2071,7 +2085,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         let snapshotMatches = false;
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
-            `SELECT p.id, p.name FROM records r JOIN participants p ON p.id = r.participant_id
+            `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
               WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', '#', '✗', '✕', '✖', '✘') AND p.active = 1 ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)

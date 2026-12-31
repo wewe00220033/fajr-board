@@ -205,3 +205,12 @@ test('حارس الخطة: حالة بإيموجي/ZWNJ لا تسقط ناقصً
   assert.equal(normalizeStatus('غائب\u200C'), STATUS.ABSENT);
   assert.equal(computeStreak(5, ['present', 'غائب\u200C']).streak, 0, 'غياب ZWNJ ضخّم السلسلة');
 });
+
+test('حارس الخطة: علامة صفرية ومسافة وحالة بنفس ترتيب SQL (14:26)', () => {
+  // تدريب 14:26: trim قبل التجريد ترك مسافة محبوسة فسقطت الحالة
+  // مجهولة في JS ومعروفة في SQL على نفس الصف.
+  assert.equal(normalizeStatus('\u200B غائب'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('غائب \u200B'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('\uFE0F حاضر'), STATUS.PRESENT);
+  assert.equal(computeStreak(5, ['\u200B غائب']).streak, 0, 'غياب بعلامة ومسافة ضخّم السلسلة');
+});

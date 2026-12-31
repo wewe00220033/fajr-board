@@ -1,4 +1,4 @@
-/* fajr-ui v96
+/* fajr-ui v97
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -217,7 +217,7 @@ function normalizeBoard(data, demo = false) {
         return units.length > 64 ? out.slice(0, 255) + '…' : out;
       })(),
       baseStreak: typeof p.baseStreak === 'number' && Number.isFinite(p.baseStreak) ? Math.max(0, Math.trunc(p.baseStreak)) : 0, // إكراه true/[17] لرقم كان يخترع سلسلة (مراجعة 05:26)
-      sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
+      sort: typeof p.sort === 'number' && Number.isFinite(p.sort) ? p.sort : Number.MAX_SAFE_INTEGER - 100000 + i, // null/''/[] أُكرِهت صفرًا فتصدّرت (مراجعة 14:26)
     }))
     .sort((a, b) => (a.sort - b.sort) || (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name, 'ar'));
   if (participants.length === 0) throw new Error('الرد مش فيه مشاركين صالحين');
@@ -238,7 +238,7 @@ function normalizeBoard(data, demo = false) {
   // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
   const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي (تدريب 12:56)
   const nameKey = (n) => n.normalize('NFKC')
-    .replace(/[\p{Default_Ignorable_Code_Point}\u0640\u064B-\u065F\u0670]/gu, '')
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{M}\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
@@ -294,7 +294,7 @@ function normalizeBoard(data, demo = false) {
         // حالة بصيغة شاذة ('Absent ') كانت تسقط هنا بينما البوت يطبّعها
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
         const norm = typeof status === 'string'
-          ? status.trim().toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u200B-\u200D\uFE0E\uFE0F]/g, '') : '';
+          ? status.toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u200B-\u200D\uFE0E\uFE0F]/g, '').trim() : ''; // قصّ بعد التجريد كالخادم (تدريب 14:26)
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy

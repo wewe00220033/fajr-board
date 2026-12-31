@@ -63,6 +63,11 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
             ? ['absent','غائب','#','✗','✕'].includes(String(s).replace(/[\u0640\u064B-\u065F\u0670]/g, '').trim().toLowerCase()) : s === 'absent')
           .map(([pid]) => ({ id: Number(pid), name: names[pid] })) };
       }
+      if (sql.includes('FROM records WHERE date = ? AND participant_id = ?')) {
+        const [date, pid] = this.args ?? [];
+        const status = records[date]?.[pid];
+        return { results: status === undefined ? [] : [{ status }] };
+      }
       if (sql.includes('FROM records')) {
         return {
           results: Object.entries(records).flatMap(([date, byPid]) =>
@@ -5592,4 +5597,51 @@ test('حارس الخطة: أسطح 13:56 — غياب # ووسم سر وهوي�
   // مراجعة 13:56: sort=NULL أول في SQL وآخر في الواجهة.
   const botSrc = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
   assert.ok((botSrc.match(/ORDER BY (?:p\.)?sort IS NULL/g) ?? []).length >= 5, 'ترتيب NULL رجع أولًا في استعلام مشاركين');
+});
+
+test('حارس الخطة: توأم قرآني وترميزات سر ومعزول مكرر وخلية مجهول+معروف (14:26)', async () => {
+  const { getBoardData, recordAllPresent: rap2, recordStatus: rs2 } = await import('../src/bot.js');
+  // تدريب 14:26: علامة وقف قرآنية U+06D6 توأم بلا مميّز.
+  const labels = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد\u06D6' }]);
+  assert.ok([...labels.values()].every((l) => /\(#\d\)/.test(l)), 'توأم بعلامة قرآنية بلا مميّز');
+  // تدريب 14:26: base32/quoted-printable/UTF-16LE-base64 مرّت الحجب.
+  const tok = 'Ab3xY9zQ7wR2tK8m';
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, 'IFRDG6CZHF5FCN3XKIZHISZYNU======'), '«محجوب»', 'base32 فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, [...tok].map((c) => '=' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('')), '«محجوب»', 'quoted-printable فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, Buffer.from(tok, 'utf16le').toString('base64')), '«محجوب»', 'UTF-16LE base64 فلت');
+  // مراجعة 14:26: صفّان بنفس المعرّف الفاسد هوية واحدة في العدّاد.
+  const dbDup = { prepare: (sql) => ({ bind() { return this; }, all: async () => ({
+    results: sql.includes('FROM participants')
+      ? [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }, { id: 0, name: 'شبح', base_streak: 0, sort: 2 }, { id: 0, name: 'شبح', base_streak: 0, sort: 2 }]
+      : [],
+  }) }) };
+  assert.equal((await getBoardData({ DB: dbDup })).isolatedCount, 1, 'معزول مكرر عُدّ مرتين');
+  // مراجعة 14:26: تعارض base_streak وحده معزول في «الكل حاضر» لا «مش موجود».
+  const rowsAll = [
+    { id: 1, name: 'سليم', base_streak: 17, sort: 1 },
+    { id: 1, name: 'سليم', base_streak: 99, sort: 1 },
+    { id: 2, name: 'أحمد', base_streak: 0, sort: 2 },
+  ];
+  const dbAll = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    all: async function () {
+      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('WHERE id = ?')) return { results: rowsAll.filter((r) => r.id === this.args[0]).slice(0, 1) };
+      return { results: rowsAll };
+    },
+    first: async () => null,
+    run: async () => ({ success: true, meta: { changes: 1 } }),
+  }) };
+  const allRes = await rap2({ DB: dbAll }, '2026-12-31', 'test');
+  assert.deepEqual(allRes.isolated, [1], 'متعارض base_streak لم يُعزل في الكل حاضر');
+  assert.equal(allRes.recorded, 1);
+  // مراجعة 14:26: مسح خلية مجهول+معروف لا يعلن نجاحًا كاذبًا.
+  const dbCell = { prepare: (sql) => ({ bind() { return this; },
+    all: async () => ({ results: sql.includes('FROM participants')
+      ? [{ id: 1, name: 'سليم', base_streak: 0, sort: 1 }]
+      : [{ status: '???' }, { status: 'present' }] }),
+    first: async () => null,
+    run: async () => ({ success: true, meta: { changes: 0 } }),
+  }) };
+  assert.equal(await rs2({ DB: dbCell }, { date: '2026-12-31', participantId: 1, status: null, updatedBy: 'test', expected: null }),
+    'conflict', 'مسح مجهول+معروف أعلن نجاحًا كاذبًا');
 });

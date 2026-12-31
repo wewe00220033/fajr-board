@@ -45,7 +45,7 @@ const STATUS_ALIASES = new Map([
 export function normalizeStatus(value) {
   // نصوص فقط: قيمة ملفوفة (['present']) كانت تعدّي كحالة صريحة (مراجعة 14:26)
   if (typeof value !== 'string') return null;
-  const key = value.trim().toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u200B-\u200D\uFE0E\uFE0F]/g, '') // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
+  const key = value.toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u200B-\u200D\uFE0E\uFE0F]/g, '').trim() // قصّ بعد التجريد: علامة+مسافة+حالة اختلفت JS عن SQL (تدريب 14:26) // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
   if (!key) return null;
   return STATUS_ALIASES.get(key) ?? null;
 }

@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "410"
+          FAJR_MIN_TESTS: "412"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -54,9 +54,9 @@ jobs:
       - name: Minimum assertion floors
         env:
           FAJR_MIN_ASSERTS_AGREEMENT: "979"
-          FAJR_MIN_ASSERTS_HANDLERS: "807"
+          FAJR_MIN_ASSERTS_HANDLERS: "815"
           FAJR_MIN_ASSERTS_REMINDERS: "160"
-          FAJR_MIN_ASSERTS_STREAKS: "61"
+          FAJR_MIN_ASSERTS_STREAKS: "65"
         run: |
           test "$(grep -o 'assert\.' test/agreement.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_AGREEMENT"
           test "$(grep -o 'assert\.' worker/test/handlers.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_HANDLERS"
