@@ -1480,3 +1480,10 @@ test('حارس الخطة 00:26: complete النصية لا تكتم التذك�
   assert.equal(dueReminderSlot({ ...base, complete: 'false' }), 'morning', "'false' النصية كتمت التذكير");
   assert.equal(dueReminderSlot({ ...base, complete: true }), null, 'اكتمال حقيقي لم يكتم');
 });
+
+test('حارس الخطة 01:26: نطاق تاريخ التذكير مسقوف فلا مسح لانهائي التكلفة', () => {
+  assert.throws(() => reminderTimesForDate('9999-12-31'), /out of range/, 'تاريخ بعيد كلّف ثواني مسح');
+  assert.throws(() => reminderTimesForDate('0001-01-01'), /out of range/);
+  assert.ok(reminderTimesForDate('2100-12-31').morning.hour >= 9);
+  assert.ok(reminderTimesForDate('2025-01-01').evening.hour >= 21);
+});

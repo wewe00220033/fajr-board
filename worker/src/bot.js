@@ -35,6 +35,11 @@ export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8
 // قائمتان منفصلتان في index/bot انحرفتا وعدّت صيغ (مضيف بحروف كبيرة/
 // نقطة أخيرة/مضيف+مسار/مخطط بديل/t.me) في مراجعة 19:26: مصدر واحد
 // مشترك لكل الأسطح (مصادقة ويب، توزيع مشرف، ويبهوك، readiness).
+// طيّ كل أرقام Nd (لا العربية فقط) مساعد واحد: رقم مالك بالديوناكري/
+// البنغالية أفلت حارس السر العام وbase_streak/bool (مراجعة 01:26).
+const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
+export const foldNd = (s) => String(s).replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); });
+
 export function publicSecretForms(env) {
   const forms = new Set();
   const add = (v) => { if (v) { forms.add(v); forms.add(v.toLowerCase()); } };
@@ -50,6 +55,10 @@ export function publicSecretForms(env) {
       const path = u.pathname.replace(/\/+$/, '');
       // hostname+path+'/' أفلتت من الحارس وهي أخمن صيغة (مراجعة 20:26)
       if (path) { add(u.hostname + path); add(u.hostname + path + '/'); add(u.host + path); add(u.host + path + '/'); add(u.origin + path); add(u.origin + path + '/'); }
+      // مقطع مسار/تسمية مضيف عارية (fajr-board/wewe00220033) منشورة
+      // فسر يساويها عام رغم غيابها من الصيغ الكاملة (مراجعة 01:26)
+      for (const seg of u.pathname.split('/').filter(Boolean)) { try { add(decodeURIComponent(seg)); } catch { add(seg); } }
+      for (const label of u.hostname.split('.')) if (label.length >= 4) add(label);
     } catch { /* ليست رابطًا */ }
     if (k === 'BOT_USERNAME') {
       const name = v.replace(/^@/, '');
@@ -64,9 +73,7 @@ export function publicSecretForms(env) {
 // صيغة قانونية واحدة للطرفين، لا قائمة صيغ تتسع كل فحص.
 const canonPublic = (v) => {
   // fullwidth في الرقم/المضيف أفلت المقارنة (مراجعة 22:26): NFKC أولًا.
-  const s = String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/')
-    // أرقام عربية/فارسية لرقم المالك أفلتت حارس السر العام (مراجعة 00:26)
-    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660)));
+  const s = foldNd(String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/')); // كل Nd لا العربية فقط (مراجعة 01:26)
   if (!s) return '';
   // UUID بأقواس أو بلا شرطات هو معرّف القاعدة المنشور نفسه (مراجعة 00:26)
   const uuid = s.replace(/^\{|\}$/g, '').replace(/-/g, '');
@@ -341,13 +348,17 @@ export const scrubSecrets = (env, text) => {
 // المجمّعة أيضًا، لا كل حقل وحده.
 export const containsJoinedSecret = (env, fields) => {
   const core = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const joined = core(fields.join(''));
-  if (!joined) return false;
+  // ترتيب الحقول المعروض وحده فاته مقسوم 11+11 بترتيب معكوس بين
+  // العنوان والاسم (مراجعة 01:26): التجميع والعكس وكل زوج مرتب.
+  const cores = fields.map(core);
+  const joinedForms = [cores.join(''), [...cores].reverse().join(''),
+    ...cores.flatMap((a, i) => cores.map((b, j) => (i === j ? '' : a + b)))];
+  if (!joinedForms[0]) return false;
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint') ? String(raw).trim() : '';
     const cv = core(v);
-    if (cv.length >= 12 && joined.includes(cv)) {
+    if (cv.length >= 12 && joinedForms.some((j) => j.includes(cv))) {
       console.error('display fields joined contained env secret, redacted:', k);
       return true;
     }
@@ -363,7 +374,7 @@ export async function getSettings(env) {
   const results = assertD1Read(await env.DB.prepare(
     // trim(key) وحده يقصّ المسافة فقط فمفتاح بتاب/NBSP ابتُلع قصد
     // إخفائه رغم SQL_WS الجاهزة (مراجعة 19:26): نفس مجموعة البياض.
-    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(${fullwidthFoldSql('key')}, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')`, // مفتاح كامل العرض ابتُلع بلا تشخيص (تدريب 00:56)؛ مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
+    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(${fullwidthFoldSql('key')}, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(${fullwidthFoldSql('key')}, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')` // مركّب كامل عرض+خفي اختفى بلا تشخيص لأن الفروع لا تركّب الطيّات (مراجعة 01:26), // مفتاح كامل العرض ابتُلع بلا تشخيص (تدريب 00:56)؛ مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
   ).all(), 'settings').map((r) => ({
     ...r,
     key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).normalize('NFKC').trim().toLowerCase()] ?? r.key, // كامل العرض لقانوني كالمسافة/الحالة (تدريب 00:56)
@@ -376,7 +387,7 @@ export async function getSettings(env) {
   // تفسير (مراجعة 17:56): علم نوع فاسد صريح يصل المشرف/المالك.
   const typeInvalidKeys = new Set(); const nearMatchKeys = new Set();
   for (const r of results) {
-    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).replace(/[\u200B-\u200F\u2060\u00AD\u061C\uFEFF]/g, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD اختفى بلا تشخيص (مراجعة 20:26)
+    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\u200B-\u200F\u2060\u00AD\u061C\uFEFF]/g, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD اختفى بلا تشخيص (مراجعة 20:26)
     if (typeof r.value !== 'string') {
       typeInvalidKeys.add(r.key);
       console.error('settings value non-text type:', r.key);
@@ -398,9 +409,7 @@ export async function getSettings(env) {
   const bool = (key) => {
     if (conflictKeys.has(key)) return false;
     if (raw[key] === undefined) return SETTING_DEFAULTS[key];
-    const v = String(raw[key]).trim().toLowerCase()
-      .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-      .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    const v = foldNd(String(raw[key]).trim().normalize('NFKC').toLowerCase()); // Nd غير عربية وｔｒｕｅ أخفيا بتشخيص ناقص (مراجعة 01:26)
     if (['1', 'true'].includes(v)) return true;
     if (['0', 'false', ''].includes(v)) return false;
     boolInvalidKeys.add(key);
@@ -448,7 +457,7 @@ export async function getSettings(env) {
 export const dedupeParticipants = (rows) => {
   const byId = new Map(); const conflicts = new Set();
   for (const p of rows) {
-    if (!Number.isSafeInteger(p.id) || p.id <= 0) continue;
+    if (!Number.isSafeInteger(p.id) || p.id <= 0) { console.error('participant invalid id dropped in dedupe:', typeof p.id); continue; } // إسقاط صامت بلا عدّاد (تدريب 01:26)
     const prev = byId.get(p.id);
     if (!prev) { byId.set(p.id, p); continue; }
     // دلالة BLOB واحدة في كل الأسطح (مراجعة 17:56): صف اسم غير نصي
@@ -586,8 +595,9 @@ export async function getBoardData(env) {
   }
   // sort نصي رتّبه SQL معجميًا والويب أخّره كله فتباعد ترتيب البوت عن
   // الموقع لنفس الأشخاص (مراجعة 00:56): إعادة فرز بمفتاح حمولة الويب.
-  const sortKey = (p) => (typeof p.sort === 'number' && Number.isFinite(p.sort)) ? p.sort
-    : p.sort === -Infinity ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+  const sortNum = (v) => (typeof v === 'number' && Number.isFinite(v)) ? v
+    : (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(foldNd(v.trim().normalize('NFKC')))) ? Number(foldNd(v.trim().normalize('NFKC'))) : null;
+  const sortKey = (p) => sortNum(p.sort) ?? (p.sort === -Infinity ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER); // sort='٢' آخر القائمة بلا سبب (مراجعة 01:26)
   const validParticipants = [...byParticipantId.values()]
     .filter((p) => !conflictParticipantIds.has(p.id))
     .sort((a, b) => (sortKey(a) - sortKey(b)) || (a.id - b.id));
@@ -665,9 +675,7 @@ export async function getBoardData(env) {
       // القراءة، وغير الصالح صفر معلن في اللوج لا تمرير خام.
       baseStreak: (() => {
         const raw = typeof p.base_streak === 'string'
-          ? p.base_streak.trim().normalize('NFKC').replace(/\u066B/g, '.') // فاصلة عشرية عربية/عرض كامل كانا يصفّران (مراجعة 05:26)
-            .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-            .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) : p.base_streak;
+          ? foldNd(p.base_streak.trim().normalize('NFKC').replace(/\u066B/g, '.')) : p.base_streak; // Nd غير عربية صفّرت بصمت (مراجعة 01:26)
         // كسر نصي «17.5» كان يصفّر بينما الرقمي 17.5 يقصّ لـ17، وفارسي
         // «۱۷» يصفّر معلنًا (مراجعة 04:26): نفس القاعدة لكل صيغة.
         const n = typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
@@ -679,7 +687,8 @@ export async function getBoardData(env) {
       // sort نصي (سر ملصوق) كان يخرج خامًا في الرد (مراجعة 07:26):
       // رقم منتهٍ فقط وإلا صفر معلن.
       sort: (() => {
-        if (typeof p.sort === 'number' && Number.isFinite(p.sort)) return p.sort;
+        const sn = sortNum(p.sort);
+        if (sn !== null) return sn;
         // -Infinity أول SQL وأخير ويب (مراجعة 18:56): طرفاه يحفظان جهتهما
         if (p.sort === -Infinity) return -Number.MAX_SAFE_INTEGER;
         if (p.sort === Infinity) return Number.MAX_SAFE_INTEGER;
@@ -1287,12 +1296,17 @@ const labelKeyOf = (label) => normalizeNameKey(label);
 // النهائية ويتكرر لحد التفرّد، وعدّاد Map لا كائن عادي (16:56).
 // كشف المميّز المزوّر على صيغة مطبّعة كالمقارنة: تجريد غير المرئي وطي
 // كل أرقام Nd (لا العربية/كاملة العرض فقط) فلا يفلت مزوّر وحيد بصريًا.
-const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
-const foldForgedLabel = (s) => String(s).normalize('NFKC')
-  .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D]/gu, '')
-  .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); })
-  .trim();
+const foldForgedLabel = (s) => foldNd(String(s).normalize('NFKC')
+  .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D]/gu, '')).trim();
 export const displayLabels = (items) => {
+  // تصادم 1 و'1' بعد String(id) محا مشاركًا وكرّر اسم غيره في
+  // التذكير (تدريب 01:26): تصادم المفتاح رفض معلن لا انطواء صامت.
+  const seenKeys = new Set();
+  for (const it of items) {
+    const k = String(it.id);
+    if (seenKeys.has(k)) throw new TypeError(`displayLabels: duplicate id key ${k}`);
+    seenKeys.add(k);
+  }
   const labels = items.map((it) => ({ id: it.id, label: safeName(it.name) }));
   for (let round = 0; round < 4; round += 1) {
     const counts = new Map();
@@ -1341,6 +1355,9 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
   // نص مكان مصفوفة اتفكك حروفًا سطرًا سطرًا (تدريب 00:26): عقد أنواع
   // لكل الدوال النقية لا حيث ظهر الدرس أول مرة بس.
   if (![head, itemLines, tail].every(Array.isArray)) throw new TypeError('fitTelegramText: head/itemLines/tail لازم مصفوفات');
+  // عنصر رقمي سمّم المجمّع بـNaN فتعطّل القص وتجاوز حد Telegram
+  // بخمس مرات بلا خطأ (تدريب 01:26): عقد العناصر كعقد الحاويات.
+  if (![...head, ...itemLines, ...tail].every((l) => typeof l === 'string')) throw new TypeError('fitTelegramText: كل سطر لازم نص');
   const budget = 4000;
   const headLines = [...head];
   // الذيل وحده (20 اسمًا عند سقف safeName) كسر 4096 رغم قص البنود

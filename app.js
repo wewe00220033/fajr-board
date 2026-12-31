@@ -1,4 +1,4 @@
-/* fajr-ui v117
+/* fajr-ui v118
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 

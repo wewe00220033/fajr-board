@@ -40,6 +40,11 @@ export function reminderTimesForDate(dateStr) {
   if (!m || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== dateStr) {
     throw new RangeError(`reminder date invalid: ${String(dateStr)}`);
   }
+  // المسح من المرساة خطي في الأيام: 9999 كلّف 6.5 ثانية وكل سنة
+  // تضيف تكلفة بلا تغيير كود (تدريب+مراجعة 01:26): نطاق معلن مسقوف.
+  if (dateStr < '2025-01-01' || dateStr > '2100-12-31') {
+    throw new RangeError(`reminder date out of range: ${dateStr}`);
+  }
   // «وقت مختلف كل يوم» حرفيًا: هاش اليوم وحده كرر ساعة أمس في 35% من
   // الأيام (تدريب 00:56 منفذ على 365 يومًا). الاختيار يمشي من مرساة
   // ثابتة ويزحزح عند مساواة اليوم السابق، فلا تتكرر خانة يومين ورا بعض.

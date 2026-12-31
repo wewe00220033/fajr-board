@@ -191,7 +191,7 @@ async function readJsonBody(request, maxBytes, timeoutMs = BODY_READ_TIMEOUT_MS)
 
 function bearerToken(request) {
   const header = request.headers.get('Authorization') ?? '';
-  const match = header.match(/^Bearer\s+(.+)$/i);
+  const match = header.match(/^Bearer[ \t]+(.+)$/i); // NBSP فاصلًا عدّى رغم عقد المسافة/Tab (مراجعة 01:26)
   return match ? match[1].trim() : null;
 }
 
@@ -317,7 +317,7 @@ async function handleRecord(request, env, url) {
     return json(request, env, { error: 'Content-Type لازم يكون application/json.' }, 415);
   }
   const charset = charsets[0];
-  if (charset && charset.toLowerCase() !== 'utf-8' && charset.toLowerCase() !== 'utf8') {
+  if (charset !== undefined && charset.toLowerCase() !== 'utf-8' && charset.toLowerCase() !== 'utf8') { // charset فارغ عدّى البوابة (مراجعة 01:26)
     return json(request, env, { error: `ترميز الجسم (${charset}) غير مدعوم — ابعت JSON بترميز UTF-8.` }, 415);
   }
   let body;
@@ -413,7 +413,7 @@ async function handleRecord(request, env, url) {
   return json(request, env, { ok: true, date, participantId, status });
 }
 
-async function handleWebhook(request, env) {
+async function handleWebhook(request, env, url) {
   // من غير WEBHOOK_SECRET مضبوط في env نرفض: webhook مفتوح يعني أي حد يقدر
   // يزوّر تحديثات باسم المالك.
   const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
@@ -434,6 +434,14 @@ async function handleWebhook(request, env) {
   if (duplicated && !safeEqual(presented, webhookSecret)) console.error('webhook secret header duplicated');
   if (!webhookSecret || secretShared || !safeEqual(presented, webhookSecret)) {
     return new Response('forbidden', { status: 403 });
+  }
+  // عقد ويبهوك مغلق كمسار التسجيل: text/plain وquery عدّيا ونُفّذا
+  // (مراجعة 01:26). الإسقاط بـ200 كالجسم السام حتى لا تعيد Telegram
+  // تسليم ما لن يُنفَّذ أبدًا، وبلا أي تنفيذ.
+  const webhookCt = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (webhookCt !== 'application/json' || url?.search) {
+    console.error('webhook bad content-type/query dropped');
+    return new Response('ok', { status: 200 });
   }
   let update;
   try {
@@ -535,7 +543,7 @@ export default {
               // جدول ناقص عمود من استعادة قديمة: اللوحة 500 وreadiness
               // خضراء (مراجعة 20:56): أعمدة أساسية لكل جدول.
               const cols = await env.DB.prepare(
-                "SELECT 'participants' AS t, name, pk FROM pragma_table_info('participants') UNION ALL SELECT 'records', name, pk FROM pragma_table_info('records') UNION ALL SELECT 'telegram_users', name, pk FROM pragma_table_info('telegram_users') UNION ALL SELECT 'settings', name, pk FROM pragma_table_info('settings') UNION ALL SELECT 'reminder_log', name, pk FROM pragma_table_info('reminder_log') UNION ALL SELECT 'processed_updates', name, pk FROM pragma_table_info('processed_updates')",
+                "SELECT 'participants' AS t, name, type, pk FROM pragma_table_info('participants') UNION ALL SELECT 'records', name, type, pk FROM pragma_table_info('records') UNION ALL SELECT 'telegram_users', name, type, pk FROM pragma_table_info('telegram_users') UNION ALL SELECT 'settings', name, type, pk FROM pragma_table_info('settings') UNION ALL SELECT 'reminder_log', name, type, pk FROM pragma_table_info('reminder_log') UNION ALL SELECT 'processed_updates', name, type, pk FROM pragma_table_info('processed_updates')",
               ).all();
               const have = new Set((cols?.results ?? []).map((x) => `${x.t}.${x.name}`));
               const need = ['participants.id','participants.name','participants.base_streak','participants.sort','participants.active','records.date','records.participant_id','records.status','records.updated_by','records.updated_at','telegram_users.telegram_id','telegram_users.display_name','telegram_users.role','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','settings.key','settings.value','reminder_log.date','reminder_log.slot','reminder_log.sent_at','processed_updates.update_id','processed_updates.seen_at','processed_updates.claim_token','processed_updates.done']; // أعمدة مستخدمة غائبة من القائمة فصحة خضراء فوق بوت مكسور (مراجعة 21:26)
@@ -546,7 +554,12 @@ export default {
               // PK زائد الأعمدة (records+status) مرّ لأن المطلوب جزء منه ثم
               // انهار ON CONFLICT عند أول كتابة (مراجعة 22:26 منفذة):
               // مجموعة المفتاح مطابقة تمامًا لا احتواء.
-              ready = cols?.success !== false && need.every((c) => have.has(c))
+              // أنواع أعمدة معكوسة (id نصي/name BLOB) مرّت خضراء فوق
+              // لوحة صفر مشاركين (مراجعة 01:26): affinity معلنة لكل عمود.
+              const typeOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, String(x.type ?? '').toUpperCase()]));
+              const intCols = ['participants.id','participants.base_streak','participants.sort','participants.active','records.participant_id','telegram_users.telegram_id','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','processed_updates.update_id','processed_updates.done'];
+              const typesOk = need.every((c) => intCols.includes(c) ? typeOf.get(c)?.includes('INT') : /TEXT|CHAR|CLOB/.test(typeOf.get(c) ?? ''));
+              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk
                 && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }
             if (ready) {
@@ -571,7 +584,7 @@ export default {
         return await handleRecord(request, env, url);
       }
       if (request.method === 'POST' && url.pathname === '/telegram/webhook') {
-        return await handleWebhook(request, env);
+        return await handleWebhook(request, env, url);
       }
       const known = { '/': 'GET, HEAD', '/api/board': 'GET, HEAD', '/api/record': 'POST', '/telegram/webhook': 'POST' }[url.pathname];
       // HEAD على 405/404 حمل جسمًا في المعالج (مراجعة 00:26): تجريد

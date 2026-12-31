@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v117';
+const CACHE = 'fajr-board-v118';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=117',
-  'app.js?v=117',
+  'styles.css?v=118',
+  'app.js?v=118',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -86,7 +86,10 @@ const storable = (request, response) => {
 // عدّ المراجع وحده قبل مرجعًا واحدًا (طفرة 13:56) ومرجعين لنفس الأصل
 // بلا الآخر (مراجعة 13:56): كل أصل مرة على الأقل وبنفس نسخة الكاش.
 const bundleVersionOk = (html, version) => {
-  const refs = [...html.matchAll(/(app\.js|styles\.css)\?v=(\d+)/g)];
+  // تعليق صيانة فيه السلسلتان بلا script/link عدّى كمطابقة نصية
+  // فرعية (مراجعة 01:26): المراجع داخل وسوم script/link فعلية فقط.
+  const tags = [...html.matchAll(/<(?:script|link)\b[^>]*>/gi)].map((m) => m[0]).join(' ');
+  const refs = [...tags.matchAll(/(app\.js|styles\.css)\?v=(\d+)/g)];
   return Boolean(version) && refs.some((m) => m[1] === 'app.js') && refs.some((m) => m[1] === 'styles.css')
     && refs.every((m) => m[2] === version);
 };
@@ -111,7 +114,7 @@ const precacheOne = async (cache, asset, generation) => {
   if (/^(?:app\.js|styles\.css)\?v=\d+$/.test(asset)) {
     const version = CACHE.match(/v(\d+)$/)?.[1];
     const text = await response.clone().text();
-    if (!version || !text.includes(`fajr-ui v${version}`)) {
+    if (!version || !text.slice(0, 64).includes(`fajr-ui v${version}`) /* علامة بذيل ملف قديم عدّت: العلامة في الرأس فقط (مراجعة 01:26) */) {
       throw new Error('precache asset version marker mismatch: ' + asset);
     }
   }
@@ -138,7 +141,7 @@ const runtimeVersionOk = async (request, response, isNavigate) => {
     return bundleVersionOk(html, version);
   }
   if (/\/(?:app\.js|styles\.css)$/.test(pathname)) {
-    return (await response.clone().text()).includes(`fajr-ui v${version}`);
+    return (await response.clone().text()).slice(0, 64).includes(`fajr-ui v${version}`);
   }
   return true;
 };
@@ -223,7 +226,7 @@ self.addEventListener('activate', (event) => {
           try {
             const text = await withTimeout(hit.clone().text(), 1500, '');
             if (ASSETS[i] === './' || ASSETS[i] === 'index.html') return bundleVersionOk(text, version);
-            return text.includes(`fajr-ui v${version}`);
+            return text.slice(0, 64).includes(`fajr-ui v${version}`) /* علامة بذيل ملف قديم عدّت: العلامة في الرأس فقط (مراجعة 01:26) */;
           } catch { return false; }
         }));
         const complete = matched.length === ASSETS.length && identity.every(Boolean);
