@@ -154,7 +154,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
         if (processed.has(this.args[0])) processed.set(this.args[0], 1);
         return { success: true, meta: { changes: 1 } };
       }
-      if (sql.includes('AND seen_at')) {
+      if (sql.includes('AND datetime(seen_at)')) {
         // قيمة done شاذة تُسترد فورًا لو الشرط في SQL (مراجعة 00:56)
         if (sql.includes('done NOT IN (0, 1)') && ![0, 1].includes(processed.get(this.args[0]))) {
           processed.delete(this.args[0]);
@@ -1248,7 +1248,7 @@ test('حارس الخطة: missing/future وتاريخ قبل البداية م�
   assert.deepEqual(fake.writes, [], 'حصلت كتابة رغم الرفض');
   const { recordStatus } = await import('../src/bot.js');
   assert.equal(await recordStatus(envRec, { date: '2026-12-28', participantId: 1, status: 'missing' }), false);
-  assert.equal(await recordStatus(envRec, { date: '2026-12-21', participantId: 1, status: 'present' }), false);
+  assert.equal(await recordStatus(envRec, { date: '2026-12-21', participantId: 1, status: 'present' }), 'before-start');
   assert.deepEqual(fake.writes, [], 'recordStatus كتب رغم الحارس');
 });
 
@@ -2444,7 +2444,7 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
   await handleUpdate(
     { update_id: 720001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn);
-  const reclaim = sqls.findIndex((s) => s.includes("seen_at < datetime('now', '-21 minutes')"));
+  const reclaim = sqls.findIndex((s) => s.includes("datetime(seen_at) < datetime('now', '-21 minutes')"));
   const claim = sqls.findIndex((s) => s.includes('INSERT OR IGNORE INTO processed_updates'));
   assert.ok(reclaim >= 0 && reclaim < claim, 'استرداد الحجز القديم غائب أو بعد الحجز');
   assert.ok(sqls.some((s) => s.includes("UPDATE processed_updates SET seen_at = datetime('now', '+2 days')")),
@@ -3294,7 +3294,7 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
   assert.deepEqual(out.skipped.map((x) => x.id), [1]);
   // مراجعة 14:56: سجل قبل البداية لا يُمسح من أي سطح؛ المسح تصحيحي
   store['2026-12-21'] = { 1: 'present' };
-  assert.equal(await recordStatus({ DB }, { date: '2026-12-21', participantId: 1, status: 'absent', updatedBy: 't' }), false,
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-21', participantId: 1, status: 'absent', updatedBy: 't' }), 'before-start',
     'كتابة قبل البداية اتقبلت');
   assert.equal(await recordStatus({ DB }, { date: '2026-12-21', participantId: 1, status: null, updatedBy: 't' }), true,
     'مسح تصحيحي قبل البداية اترفض');
@@ -4852,7 +4852,7 @@ test('حارس الخطة 04:00: base_streak عربي/كسري وstart_date وte
   const board = await getBoardData({ DB });
   assert.deepEqual(board.participants.filter((x) => x.id > 10).map((x) => x.baseStreak), [17, 17, 0]);
   // كتابة قبل start_date الفعّال مرفوضة بلا صف، والمسح التصحيحي مسموح.
-  assert.equal(await recordStatus({ DB }, { date: '2026-12-25', participantId: 11, status: 'present', updatedBy: 't' }), false);
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-25', participantId: 11, status: 'present', updatedBy: 't' }), 'before-start');
   assert.equal(db.prepare("SELECT COUNT(*) c FROM records WHERE date='2026-12-25'").get().c, 0);
   // معرّف مقرَّب فوق 2^53 لا يدخل المستلمين، والسليم يدخل مرتبًا.
   assert.deepEqual(await reminderRecipients({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }), [999, 555]);
@@ -4900,7 +4900,7 @@ test('حارس الخطة: حجز مستقبلي/فاسد يُسترد وبوا�
     'أساس فارسي/كسري نصي صفّر السلسلة');
 
   // بداية مستقبلية: كتابة قبلها مخفية عند التفعيل فتُرفض بلا صف.
-  assert.equal(await recordStatus({ DB }, { date: '2026-12-30', participantId: 11, status: 'present', updatedBy: 't' }), false);
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-30', participantId: 11, status: 'present', updatedBy: 't' }), 'before-start');
   assert.equal(db.prepare("SELECT COUNT(*) c FROM records WHERE date='2026-12-30'").get().c, 0);
   // فشل قراءة الإعدادات فشل مغلق لا بوابة مفتوحة.
   settingsDown = true;
@@ -4935,4 +4935,89 @@ test('حارس الخطة: Authorization مكرر رفض مسمّى وOrigin م�
     method: 'OPTIONS', headers: { Origin: 'https://example.test.evil.example' },
   }), envCors);
   assert.equal(evil.status, 403, 'أصل غريب قريب الصيغة اتقبل');
+});
+
+
+test('حارس الخطة: تسميات حاضر/غائب مقترنة بصاحبها وretry_after كسري مرفوض (05:26)', async () => {
+  // طفرتا 05:26 تسربتا: تبديل STATUS_AR عدّى 362 اختبارًا لأن الوحيد
+  // المذكور فيه «غائب #» فحص وجود لا اقتران، وحذف isInteger من
+  // retry_after قبل 1.5 وحفظ مهلة كسرية.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { tg, cairoNowParts } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const today = cairoNowParts().date;
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?,1,'present'),(?,2,'absent')").run(today, today);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  await handleUpdate({ update_id: 8101, message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
+    date: Math.floor(Date.now() / 1000), text: '/board' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn);
+  const boardText = sent.map((m) => m.text ?? '').join('\n');
+  assert.match(boardText, /سليم: حاضر ✓/, 'الحاضر المعروف مش مقترن بتسميته');
+  assert.match(boardText, /أحمد: غائب #/, 'الغائب المعروف مش مقترن بتسميته');
+
+  const err = await tg({ BOT_TOKEN: '424242424:x', DB }, 'sendMessage', { chat_id: 1, text: 'x' },
+    async () => new Response(JSON.stringify({ ok: false, error_code: 429, description: 'flood',
+      parameters: { retry_after: 1.5 } }), { status: 429, headers: { 'content-type': 'application/json' } }))
+    .then(() => null, (e) => e);
+  assert.equal(err?.errorCode, 429);
+  assert.equal(err?.retryAfter, undefined, 'retry_after كسري اتقبل');
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM settings WHERE key='tg_retry_until'").get().c, 0,
+    'مهلة كسرية اتحفظت');
+  db.close();
+});
+
+test('حارس الخطة: قبل البداية مصنّف، وسر في حقل عرض محجوب، وحجز NULL يُسترد (05:26)', async () => {
+  // مراجعة+تدريب 05:26 منفذان: رفض start_date اتصنّف «مش موجود»،
+  // وتوكن ملصوق في عنوان/اسم اتبث للمشاهدين، وحجز done=NULL عالق.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { getBoardData } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare("INSERT INTO participants (id, name, base_streak, sort, active) VALUES (11,'SECRET-ADMIN-TOKEN-XYZ','١٧٫٥',11,1),(12,'１７',0,12,1)").run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  db.prepare("INSERT INTO settings (key,value) VALUES ('title','لوحة SECRET-ADMIN-TOKEN-XYZ'),('start_date','2027-01-05') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  // جدول حجز بصيغة مستوردة بلا NOT NULL على done.
+  db.exec('DROP TABLE IF EXISTS processed_updates');
+  db.exec('CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER)');
+  db.prepare("INSERT INTO processed_updates (update_id, seen_at, done) VALUES (8201, datetime('now'), NULL)").run();
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envX = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', ADMIN_TOKEN: 'SECRET-ADMIN-TOKEN-XYZ', DB };
+  const board = await getBoardData(envX);
+  assert.ok(!JSON.stringify(board).includes('SECRET-ADMIN-TOKEN-XYZ'), 'سر ملصوق اتبث في اللوحة');
+  assert.equal(board.participants.find((x) => x.id === 11).baseStreak, 17, 'فاصلة عشرية عربية صفّرت الأساس');
+  assert.equal(await recordStatus(envX, { date: '2026-12-30', participantId: 11, status: 'present', updatedBy: 't' }),
+    'before-start', 'رفض قبل البداية اتصنّف غلط');
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: {} }),
+    { headers: { 'content-type': 'application/json' } });
+  const res = await handleUpdate({ update_id: 8201, message: { from: { id: 999 },
+    chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/today' } }, envX, fetchFn);
+  assert.notEqual(res.reason, 'duplicate-in-progress', 'حجز done=NULL عالق للأبد');
+
+  // عقد Content-Type وسر رقمي وAPI قبل البداية.
+  const envNum = { VIEW_TOKEN: 6789, ADMIN_TOKEN: 12345, WEBHOOK_SECRET: 9999, DB };
+  const wrongType = await worker.fetch(new Request('https://x.test/api/record', { method: 'POST',
+    headers: { 'content-type': 'text/plain', authorization: 'Bearer 12345' },
+    body: JSON.stringify({ date: '2026-12-30', participantId: 11, status: 'present' }) }), envNum);
+  assert.equal(wrongType.status, 415, 'media type غلط كتب أو اترفض بغير 415');
+  const beforeStart = await worker.fetch(new Request('https://x.test/api/record', { method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer 12345' },
+    body: JSON.stringify({ date: '2026-12-30', participantId: 11, status: 'present' }) }), envNum);
+  assert.equal(beforeStart.status, 400, 'سر رقمي أو تصنيف قبل البداية في API غلط');
+  assert.match((await beforeStart.json()).error, /قبل بداية التسجيل/);
+  db.close();
 });

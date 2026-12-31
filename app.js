@@ -1,4 +1,4 @@
-/*
+/* fajr-ui v79
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -201,7 +201,7 @@ function normalizeBoard(data) {
         }
         return units.length > 64 ? out.slice(0, 255) + '…' : out;
       })(),
-      baseStreak: Number.isFinite(Number(p.baseStreak)) ? Math.max(0, Math.trunc(Number(p.baseStreak))) : 0, // سالب/كسري من مصدر شاذ كان يعرض سلسلة مستحيلة (مراجعة 17:26)
+      baseStreak: typeof p.baseStreak === 'number' && Number.isFinite(p.baseStreak) ? Math.max(0, Math.trunc(p.baseStreak)) : 0, // إكراه true/[17] لرقم كان يخترع سلسلة (مراجعة 05:26)
       sort: Number.isFinite(Number(p.sort)) ? Number(p.sort) : i,
     }))
     .sort((a, b) => (a.sort - b.sort) || (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name, 'ar'));
@@ -277,11 +277,13 @@ function normalizeBoard(data) {
   const settings = {
     // عنوان بسطر جديد يزوّر سطور حالة في أي سطح نصي (مراجعة 16:26)
     title: typeof s.title === 'string' && s.title.trim()
-      ? [...s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 64).join('')
+      ? [...s.title.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/\s+/g, ' ').trim()].slice(0, 64).join('')
       : 'مبادرة رجال الفجر',
-    showStreaks: s.showStreaks !== false,
-    showTable: s.showTable !== false,
-    showRecordCard: s.showRecordCard !== false,
+    // قيمة إخفاء مشوّهة النوع (0/'false'/null) كانت تفتح العرض
+    // (مراجعة 05:26): غائب افتراضي إظهار، وصريح الإظهار بس يظهر.
+    showStreaks: s.showStreaks === undefined ? true : [true, 1, '1', 'true'].includes(s.showStreaks),
+    showTable: s.showTable === undefined ? true : [true, 1, '1', 'true'].includes(s.showTable),
+    showRecordCard: s.showRecordCard === undefined ? true : [true, 1, '1', 'true'].includes(s.showRecordCard),
   };
 
   return {
@@ -927,7 +929,7 @@ function applyLocally(entries) {
         if (Object.keys(state.records[date]).length === 0) delete state.records[date];
       }
     } else {
-      if (!state.records[date]) state.records[date] = {};
+      if (!state.records[date]) state.records[date] = Object.create(null); // __proto__ كان يبتلع التسجيل المتفائل (مراجعة 05:26)
       state.records[date][participantId] = status;
     }
   }
@@ -964,6 +966,13 @@ async function recordMany(entries) {
   // الملوث لا يُمسح من أي سطح (مراجعة 21:26): المسح بس يعدّي.
   if (state.mode !== 'demo' && entries.some((e) => e.date < INITIATIVE_START && e.status !== null)) { // التجريبي تواريخه نسبية حول جهاز قد تسبق البداية الحقيقية (مراجعة 00:56)
     showMessage('اليوم ده قبل بداية المبادرة (22/12)، مفيش تسجيل قبله.', 'error');
+    return;
+  }
+  // أزرار قبل start_date المضبوطة كانت محكومًا عليها برفض الخادم
+  // (مراجعة 05:26): رفض صريح هنا قبل التطبيق المتفائل، والمسح يعدّي.
+  if (state.mode === 'api' && state.startDate && state.startDate >= INITIATIVE_START
+    && entries.some((e) => e.date < state.startDate && e.status !== null)) {
+    showMessage('اليوم ده قبل بداية التسجيل المضبوطة (' + state.startDate + ')، مفيش تسجيل قبله.', 'error');
     return;
   }
 

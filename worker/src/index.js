@@ -32,7 +32,10 @@ import { runReminders } from './reminders.js';
 // بياض طرفي من لصق السر (سطر جديد أخير) كان يقتل البوت والـAPI صامتًا
 // بلا قناة إبلاغ (مراجعة 12:26 منفذة): تطبيع عند الاستهلاك، والعقود
 // أصلًا ترفض البياض داخل التوكنات.
-const envSecret = (v) => (typeof v === 'string' ? v.trim() : v);
+// سر رقمي في TOML بلا اقتباس كان يقفل كل شيء بـ401 مضلل (مراجعة
+// 05:26): الرقم/الكبير نصّه هو السر المقصود.
+const envSecret = (v) => (typeof v === 'string' ? v.trim()
+  : (typeof v === 'number' || typeof v === 'bigint') ? String(v) : v);
 
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
@@ -196,6 +199,11 @@ async function handleRecord(request, env, url) {
   if (charsets.length > 1) {
     return json(request, env, { error: 'بارامتر charset مكرر في Content-Type — ابعت ترميزًا واحدًا UTF-8.' }, 415);
   }
+  // أي media type (أو غيابه) كان يكتب رغم عقد JSON الصارم (مراجعة
+  // 05:26): application/json بس، والبارامترات بعدها مفحوصة.
+  if ((ctParams[0] ?? '').trim().toLowerCase() !== 'application/json') {
+    return json(request, env, { error: 'Content-Type لازم يكون application/json.' }, 415);
+  }
   const charset = charsets[0];
   if (charset && charset.toLowerCase() !== 'utf-8' && charset.toLowerCase() !== 'utf8') {
     return json(request, env, { error: `ترميز الجسم (${charset}) غير مدعوم — ابعت JSON بترميز UTF-8.` }, 415);
@@ -257,13 +265,15 @@ async function handleRecord(request, env, url) {
     }
     expected = body.expected;
   }
-  const ok = await recordStatus(env, {
-    date,
-    participantId,
-    status,
-    updatedBy: 'web-admin',
-    expected,
-  });
+  let ok;
+  try {
+    ok = await recordStatus(env, { date, participantId, status, updatedBy: 'web-admin', expected });
+  } catch { // فشل قراءة إعدادات كان 500 عامًا لا 503 مصنفة (مراجعة 05:26)
+    return json(request, env, { error: 'الكتابة فشلت في قاعدة البيانات — جرّب تاني.' }, 503);
+  }
+  if (ok === 'before-start') {
+    return json(request, env, { error: 'التاريخ قبل بداية التسجيل المضبوطة.' }, 400);
+  }
   if (ok === 'conflict') {
     return json(request, env, { error: 'الحالة اتغيرت من سطح تاني — حدّث اللوحة قبل التسجيل.' }, 409);
   }

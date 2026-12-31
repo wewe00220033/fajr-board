@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v78';
+const CACHE = 'fajr-board-v79';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=78',
-  'app.js?v=78',
+  'styles.css?v=79',
+  'app.js?v=79',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -84,6 +84,15 @@ const precacheOne = async (cache, asset, generation) => {
     const refs = [...html.matchAll(/(?:app\.js|styles\.css)\?v=(\d+)/g)].map((m) => m[1]);
     if (!version || refs.length < 2 || refs.some((v) => v !== version)) {
       throw new Error('precache bundle version mismatch: ' + asset);
+    }
+  }
+  // انتشار مختلط: HTML جديد مع JS/CSS قديم تحت ?v= الجديد خُزّن كأنه
+  // الجديد (تدريب 05:26 منفذ): علامة نسخة داخل محتوى الأصل نفسه.
+  if (/^(?:app\.js|styles\.css)\?v=\d+$/.test(asset)) {
+    const version = CACHE.match(/v(\d+)$/)?.[1];
+    const text = await response.clone().text();
+    if (!version || !text.includes(`fajr-ui v${version}`)) {
+      throw new Error('precache asset version marker mismatch: ' + asset);
     }
   }
   if (generation !== precacheGeneration) return;

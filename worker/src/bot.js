@@ -83,6 +83,18 @@ export function assertD1Read(res, what) {
   return res.results;
 }
 
+// سر ملصوق بالغلط في حقل عرض (عنوان/اسم بـSQL يدوي) كان يتبث لكل
+// مشاهد ويفتح التسجيل (تدريب 05:26 منفذ): كل حقل عرض قناة خروج،
+// والمطابق لقيمة سر بيئة معروف يُحجب عند حد القراءة ويُعلن في اللوج.
+export const scrubSecrets = (env, text) => {
+  let out = String(text ?? '');
+  for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
+    const v = typeof env?.[k] === 'string' ? env[k].trim() : '';
+    if (v.length >= 4 && out.includes(v)) { console.error('display field contained env secret, redacted:', k); out = out.split(v).join('«محجوب»'); }
+  }
+  return out;
+};
+
 export async function getSettings(env) {
   // قراءة كل الصفوف كانت تجلب مفاتيح ugen:* المتراكمة بلا حذف في كل جلب
   // لوحة (مراجعة 21:26 منفذة بـ504 صفوف): المفاتيح المعروفة بس.
@@ -95,7 +107,7 @@ export async function getSettings(env) {
   return {
     // عنوان بسطر جديد زوّر سطر اكتمال في /board (مراجعة 16:26 منفذة):
     // تعقيم عند حد القراءة فيُحمى كل مستهلك، ومسافات فقط = الافتراضي.
-    title: typeof raw.title === 'string' && raw.title.trim() ? safeName(raw.title) : SETTING_DEFAULTS.title,
+    title: typeof raw.title === 'string' && raw.title.trim() ? safeName(scrubSecrets(env, raw.title)) : SETTING_DEFAULTS.title,
     showStreaks: bool('showStreaks'),
     showTable: bool('showTable'),
     showRecordCard: bool('showRecordCard'),
@@ -153,13 +165,13 @@ export async function getBoardData(env) {
   return {
     participants: validParticipants.map((p) => ({
       id: p.id,
-      name: safeName(p.name), // سقف/تعقيم عند حد القراءة لكل الأسطح (مراجعة 17:56)
+      name: safeName(scrubSecrets(env, p.name)), // سقف/تعقيم وحجب سر ملصوق عند حد القراءة (17:56، تدريب 05:26)
       // base_streak نصي بأرقام عربية (١٧) أو كسري من استيراد كان يصفّر
       // السلسلة صامتًا (تدريب 04:00 منفذ): تطبيع أرقام عربية عند حد
       // القراءة، وغير الصالح صفر معلن في اللوج لا تمرير خام.
       baseStreak: (() => {
         const raw = typeof p.base_streak === 'string'
-          ? p.base_streak.trim()
+          ? p.base_streak.trim().normalize('NFKC').replace(/\u066B/g, '.') // فاصلة عشرية عربية/عرض كامل كانا يصفّران (مراجعة 05:26)
             .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
             .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) : p.base_streak;
         // كسر نصي «17.5» كان يصفّر بينما الرقمي 17.5 يقصّ لـ17، وفارسي
@@ -189,7 +201,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   if (date > cairoNowParts().date && status !== null) return false; // مسح تصحيحي لمستقبلي مسموم مسموح كقبل البداية (مراجعة 01:26)
   // سجل شاذ قبل البداية كان لا يُمسح تصحيحيًا من أي سطح (مراجعة
   // 14:56): الكتابة قبل البداية مرفوضة، والمسح التصحيحي مسموح.
-  if (date < INITIATIVE_START && status !== null) return false;
+  if (date < INITIATIVE_START && status !== null) return 'before-start'; // تصنيف «مش موجود» وجّه لعلاج وهمي (مراجعة 05:26)
   // كتابة قبل start_date الفعّال كانت تُكتب وتختفي من الجدول والسلسلة
   // و«أقدم ناقص» ثم تظهر لو تحركت البداية (مراجعة 04:00 منفذة):
   // الرفض في طبقة الكتابة المشتركة، والمسح التصحيحي يفضل مسموحًا.
@@ -199,7 +211,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     // الخطأ يطلع فشلًا مغلقًا والمتصلون يعالجونه. وبداية مستقبلية
     // تعني «لسه ما بدأش» فكتابة قبلها مخفية عند تفعيلها: تُرفض كمان.
     const sd = (await getSettings(env)).startDate;
-    if (isValidDateString(sd) && sd >= INITIATIVE_START && date < sd) return false;
+    if (isValidDateString(sd) && sd >= INITIATIVE_START && date < sd) return 'before-start';
   }
   // الحالة عقد صارم في طبقة الكتابة المشتركة نفسها، مش في كل باب لوحده:
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
@@ -323,7 +335,11 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     const authMatch = /^telegram:(\d+)$/.exec(String(updatedBy ?? ''));
     const authTelegramId = authMatch && authMatch[1] !== String(env.OWNER_TELEGRAM_ID ?? '').trim()
       ? Number(authMatch[1]) : null; // مالك البيئة بلا صف مستخدم بالضرورة
-    const outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy, preserveAbsent: !flip.has(p.id), authTelegramId });
+    // فشل قراءة إعدادات في المنتصف كان يرمي بعد كتابة جزئية بلا نتيجة
+    // معلنة (مراجعة 05:26): كل مشارك يُصنّف ويكمل الباقي.
+    let outcome;
+    try { outcome = await recordStatus(env, { date, participantId: p.id, status: 'present', updatedBy, preserveAbsent: !flip.has(p.id), authTelegramId }); }
+    catch { outcome = 'write-failed'; }
     if (outcome === true) recorded += 1;
     else if (outcome === 'skipped-absent') skipped.push(p);
     else failed.push({ ...p, reason: outcome }); // معطّل أثناء الحلقة شُخّص فشل كتابة (مراجعة 12:56)
@@ -818,7 +834,7 @@ async function nameTag(name) {
 }
 
 async function recordScreen(env, date, page = 0) {
-  const { participants, records } = await getBoardData(env);
+  const { participants, records, startDate } = await getBoardData(env);
   const names = displayNames(participants);
   const itemLines = [];
   const rows = [];
@@ -836,7 +852,7 @@ async function recordScreen(env, date, page = 0) {
     // زر قديم قلب غيابًا أحدث صامتًا (تدريب 21:26 منفذ): الزر يحمل الحالة
     // اللي شافها وقت الرسم (p/a/n) والضغط عند اختلافها يعيد العرض بلا كتابة.
     const expected = status === 'present' ? 'p' : status === 'absent' ? 'a' : 'n';
-    if (date < INITIATIVE_START) {
+    if (date < INITIATIVE_START || (isValidDateString(startDate) && startDate >= INITIATIVE_START && date < startDate)) { // أزرار محكوم عليها بالرفض قبل start_date (مراجعة 05:26)
       // مسح تصحيحي قبل البداية مسموح خادميًا وغير قابل للوصول من أي سطح
       // (مراجعة 21:26): شاشة مسح فقط، لا حاضر/غائب قبل البداية.
       rows.push([btn(`${names.get(String(p.id))}: مسح ؟`, `set:${date}:${p.id}:none:${cur}:${expected}`)]);
@@ -1230,7 +1246,11 @@ async function parseAddUser(env, text) {
   }
   // اسم علامات ترقيم فقط (--- admin) كان يُقبل ويمنح admin (مراجعة 01:26)
   if (!/[\p{L}\p{N}]/u.test(rest)) return 'name-no-letters'; // اسم إيموجي فقط شُخّص دورًا ملتبسًا (مراجعة 12:56)
-  if (rest.length > 64) return 'name-too-long';
+  // حد الاسم بوحدات UTF-16 رفض اسمًا 33 grapheme بتشكيل ورسالته كاذبة
+  // عدديًا (مراجعة 05:26): العدّ grapheme كـsafeName.
+  const graphemes = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(rest)].length : [...rest].length;
+  if (graphemes > 64) return 'name-too-long';
   if (!rest) return null; // اسم أطول يصنع رسائل فوق حد Telegram 4096 فيعطّل شاشة المستخدمين
   // صف owner في القاعدة كان يُخفَّض لـviewer بـ/adduser رغم حماية زر
   // تغيير الدور (مراجعة 00:56): كل أسطح الكتابة نفس الحماية.
@@ -1297,7 +1317,7 @@ async function claimUpdate(env, updateId) {
   // SQLite فعلي): جارٍ مستقبلي/فاسد يُسترد، ومتمم فاسد أو مستقبلي
   // أبعد من الاحتفاظ المقصود (+2 يوم) يُمسح، والمتمم الشرعي يبقى.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE datetime(seen_at) IS NULL OR (done = 1 AND (seen_at < datetime('now') OR seen_at > datetime('now', '+3 days'))) OR (done = 0 AND (seen_at < datetime('now', '-2 days') OR seen_at > datetime('now', '+10 minutes')))",
+    "DELETE FROM processed_updates WHERE datetime(seen_at) IS NULL OR (done = 1 AND (datetime(seen_at) < datetime('now') OR datetime(seen_at) > datetime('now', '+3 days'))) OR (done = 0 AND (datetime(seen_at) < datetime('now', '-2 days') OR datetime(seen_at) > datetime('now', '+10 minutes')))",
   ).run().catch((err) => console.error('bot claim cleanup failed:', err)); // فشل تنظيف صامت يراكم صفوفًا تبتلع معرّفًا معاد تدويره (مراجعة 13:26)
   // حجز بلا إتمام: موت التنفيذ بعد الحجز وقبل الأثر كان يبتلع الأمر
   // نهائيًا وإعادة التسليم تُرفض بصمت (تدريب 06:56 منفذ). الاسترداد
@@ -1305,7 +1325,7 @@ async function claimUpdate(env, updateId) {
   // كانت تتداخل مع الاسترداد فإعادة تسليم بينهما أعادت منح admin فوق
   // تخفيض أحدث (تدريب 02:56 منفذ)؛ بعد 21 الأمر منتهي العمر أصلًا.
   await env.DB.prepare(
-    "DELETE FROM processed_updates WHERE update_id = ? AND (done NOT IN (0, 1) OR datetime(seen_at) IS NULL OR (done = 0 AND seen_at > datetime('now', '+10 minutes')) OR (done = 1 AND seen_at > datetime('now', '+3 days')) OR (seen_at < datetime('now', '-21 minutes') AND seen_at > datetime('now', '-2 days')))",
+    "DELETE FROM processed_updates WHERE update_id = ? AND (done IS NULL OR done NOT IN (0, 1) OR datetime(seen_at) IS NULL OR (done = 0 AND datetime(seen_at) > datetime('now', '+10 minutes')) OR (done = 1 AND datetime(seen_at) > datetime('now', '+3 days')) OR (datetime(seen_at) < datetime('now', '-21 minutes') AND datetime(seen_at) > datetime('now', '-2 days')))",
   ).bind(updateId).run().catch(() => {});
   const claim = await env.DB.prepare(
     'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
@@ -1686,7 +1706,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           await reply(env, ctx, screenK.text, screenK.replyMarkup, fetchFn);
           return { handled: true, reason: 'stale-set-button' };
         }
-        if (!(await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'auth-revoked' ? '⚠️ صلاحيتك اتغيّرت — ما اتسجلش.' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : 'المشارك مش موجود.'))) {
+        if (!(await answerCallback(ok === true ? 'اتسجل ✅' : ok === 'auth-revoked' ? '⚠️ صلاحيتك اتغيّرت — ما اتسجلش.' : ok === 'write-failed' ? '⚠️ الكتابة فشلت — جرّب تاني.' : ok === 'before-start' ? '⚠️ التاريخ قبل بداية التسجيل المضبوطة — ما اتسجلش.' : 'المشارك مش موجود.'))) {
           return { handled: true, reason: 'rate-limited' };
         }
         const screen = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
@@ -1757,18 +1777,20 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         // والأسماء في شاشة التسجيل اللي بعدها.
         const writeFailed = failed.filter((p) => p.reason === 'write-failed').length;
         const authRevoked = failed.filter((p) => p.reason === 'auth-revoked').length;
-        const notFound = failed.length - writeFailed - authRevoked;
+        const beforeStart = failed.filter((p) => p.reason === 'before-start').length;
+        const notFound = failed.length - writeFailed - authRevoked - beforeStart;
         // أجزاء النتيجة كانت تسقط بالأولوية (فشل يخفي متخطّى ومتأخر)
         // فيظن المشرف الباقي تمامًا (مراجعة 04:00 منفذة): تركيب الكل.
         // الأجزاء الخمسة معًا بعدّادات ثنائية كانت 201 حرفًا فذيلها
         // يتقص صامتًا عند سقف إجابة callback 200 (مراجعة 04:26):
         // صيغ مختصرة يبقى مجموعها الأسوأ تحت السقف بعلاماته.
         const allParts = [
-          ...(authRevoked ? ['صلاحيتك اتغيّرت فالباقي ما اتسجلش'] : []),
+          ...(authRevoked ? ['صلاحيتك اتغيّرت'] : []),
           ...(writeFailed ? [`فشلت كتابة ${writeFailed} — جرّب تاني`] : []),
+          ...(beforeStart ? ['قبل بداية التسجيل'] : []),
           ...(notFound ? [`${notFound} مش موجود/معطّل`] : []),
           ...(skipped.length ? [`فضل غائب بلا تأكيد (${skipped.length})`] : []),
-          ...(late.length ? [`اتضاف ${late.length} أثناء التسجيل ولسه ناقص`] : []),
+          ...(late.length ? [`اتضاف ${late.length} ولسه ناقص`] : []),
         ];
         const allAnswered = await answerCallback(allParts.length
           ? `${failed.length ? '⚠️' : '✅'} اتسجل حاضر (${count}) — ${allParts.join('، و')}.`
