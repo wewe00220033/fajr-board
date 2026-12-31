@@ -679,6 +679,10 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // 'missing'/'future' حالات عرض لا تُكتب (طفرة 15:26 تسرّبت من API).
   if (!Number.isSafeInteger(participantId) || participantId <= 0) return false; // معرّف مقرَّب فوق 2^53 (تدريب 12:26)
   if (status !== null && status !== 'present' && status !== 'absent') return false;
+  // expected شاذ ('missing'/رقم) فُسّر صامتًا كغائب في شرط CAS فقلب
+  // خلية غائبة بلا اشتراط مقصود (تدريب 23:26 منفذ): عقد الطبقة
+  // المشتركة مغلق كالحالة، لا «غير حاضر يعني غائب».
+  if (expected !== undefined && expected !== null && expected !== 'present' && expected !== 'absent') return false;
   const participantRows = assertD1Read(await env.DB.prepare(
     'SELECT id, name, base_streak, sort, active FROM participants WHERE id = ?',
   )
@@ -971,7 +975,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     // كائن فارغ/بلا chat/message_id كان توصيلًا مؤكدًا يستهلك حجز
     // التذكير (مراجعة 07:26 منفذة): الهوية شرط حضور لا غياب خطأ.
     const expectedCbs = (replyMarkup?.inline_keyboard ?? []).flat().map((b) => b.callback_data).filter(Boolean);
-    const gotCbs = (result?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data);
+    const gotCbs = (result?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data).filter(Boolean);
     const bad = !result || typeof result !== 'object' || Array.isArray(result)
       || Number(result.chat?.id) !== Number(chatId)
       // نتيجة بموضوع غير المطلوب نجاح في مكان لا يراه المستخدم
@@ -980,8 +984,10 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       || !Number.isSafeInteger(result.message_id) || result.message_id <= 0
       // نص/أزرار مختلفة عن المرسل اتحسبت توصيلًا (مراجعة 14:56)
       || (typeof result.text === 'string' && result.text !== text)
+      // احتواء جزئي قبل زرًا إداريًا إضافيًا لم يُرسل (تدريب 23:26 منفذ):
+      // عقد الأزرار مساواة كاملة عددًا وترتيبًا لا «المتوقع موجود».
       || (expectedCbs.length > 0 && result.reply_markup !== undefined
-        && !expectedCbs.every((c) => gotCbs.includes(c)))
+        && (gotCbs.length !== expectedCbs.length || gotCbs.some((c, i) => c !== expectedCbs[i])))
       // نتيجة معادة من بوت آخر وبتاريخ 2020 قُبلت توصيلًا الآن (تدريب
       // 22:56 منفذ): هوية النتيجة مَن+متى+أين+ماذا، والحاضر منها يُفحص.
       || (result.from !== undefined && botIdFromToken(env) !== null
@@ -1259,7 +1265,7 @@ const looksLikeCommand = (msg) => {
 // نص قائمة بميزانية حد Telegram 4096: 90 مشاركًا كسروا /board صامتًا
 // (تدريب 16:26 منفذ) — قصّ معلن بعدد المحذوف لا موت صامت، والتصفيح
 // الكامل مهمة 619.
-export const fitTelegramText = (head, itemLines, tail) => {
+export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة كاملة على الموقع') => {
   const budget = 4000;
   const headLines = [...head];
   // الذيل وحده (20 اسمًا عند سقف safeName) كسر 4096 رغم قص البنود
@@ -1299,7 +1305,7 @@ export const fitTelegramText = (head, itemLines, tail) => {
     lines.push(line); used += line.length + 1; shown++;
   }
   if (shown < itemLines.length) {
-    lines.push(`… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — اللوحة كاملة على الموقع.`);
+    lines.push(`… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — ${cutNote}.`); // إحالة الموقع لقائمة مستخدمين ليست عليه كذب سياق (مراجعة 23:26)
   }
   return [...lines, ...tailLines].join('\n');
 };
@@ -1674,8 +1680,10 @@ async function usersScreen(env, page = 0, focusId = null) {
     );
     // معرّف نصي النوع: التذكير كان يوصله والبوت يرفضه والإدارة لا تجده
     // (مراجعة 21:26): معزول معلن بلا زر إدارة ميت.
-    if (typeof u.telegram_id === 'number') rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
-    else lines.push('  ⚠️ الصف اللي فوق معرّفه غير رقمي النوع فمعزول: لا تذكير ولا دخول ولا إدارة — صلّح نوعه في القاعدة.');
+    // معرّف رقمي فوق 2^53 يُقرأ مقرّبًا لشخص آخر فزر إدارته يدير غيره
+    // (مراجعة 23:26): الآمن الموجب بس له زر، وغيره معزول معلن.
+    if (typeof u.telegram_id === 'number' && Number.isSafeInteger(u.telegram_id) && u.telegram_id > 0) rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
+    else lines.push('  ⚠️ الصف اللي فوق معرّفه غير رقمي النوع أو غير آمن فمعزول: لا تذكير ولا دخول ولا إدارة — صلّح نوعه في القاعدة.');
   }
   lines.push(
     '',
@@ -1693,7 +1701,7 @@ async function usersScreen(env, page = 0, focusId = null) {
   rows.push([btn('⬅️ القائمة الرئيسية', 'menu')]);
   // 20 اسمًا عند سقف safeName كسروا حد Telegram 4096 فماتت شاشة
   // الإدارة نفسها (مراجعة 04:00 منفذة): قصّ معلن بالمساعد المشترك.
-  return { text: fitTelegramText(lines.slice(0, 3), lines.slice(3, -5), lines.slice(-5)), replyMarkup: inline(rows) };
+  return { text: fitTelegramText(lines.slice(0, 3), lines.slice(3, -5), lines.slice(-5), 'باقي أسماء الصفحة في الأزرار تحت'), replyMarkup: inline(rows) };
 }
 
 async function userDetailScreen(env, telegramId) {
@@ -1702,7 +1710,7 @@ async function userDetailScreen(env, telegramId) {
   )
     .bind(telegramId)
     .first();
-  if (!rawU || typeof rawU.telegram_id !== 'number') return { text: 'المستخدم ده مش موجود أو معرّفه غير رقمي النوع فمعزول — صلّح نوعه في القاعدة.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
+  if (!rawU || typeof rawU.telegram_id !== 'number' || !Number.isSafeInteger(rawU.telegram_id) || rawU.telegram_id <= 0) return { text: 'المستخدم ده مش موجود أو معرّفه غير رقمي النوع أو غير آمن فمعزول — صلّح نوعه في القاعدة.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
   const u = { ...rawU, role: String(rawU.role ?? '').trim().toLowerCase(),
     can_view: rawU.can_view === 1 ? 1 : 0, can_edit: rawU.can_edit === 1 ? 1 : 0,
     active: rawU.active === 1 ? 1 : 0 }; // أعلام غير قانونية مقفولة (مراجعة 18:26)
@@ -1836,14 +1844,14 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
       // شاشة قديمة حية فوق كتابة ملتزمة بلا بديل (تدريب 11:26 منفذ):
       // عقد هوية editMessageText كعقد sendMessage، والمخالف يشغّل البديل.
       const expectedCbs = (replyMarkup?.inline_keyboard ?? []).flat().map((b) => b.callback_data).filter(Boolean);
-      const gotCbs = (edited?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data);
+      const gotCbs = (edited?.reply_markup?.inline_keyboard ?? []).flat().map((b) => b?.callback_data).filter(Boolean);
       if (!edited || typeof edited !== 'object' || Array.isArray(edited)
         || Number(edited.chat?.id) !== Number(ctx.chatId)
         || Number(edited.message_id) !== Number(ctx.messageId)
         // هوية صحيحة بنص/أزرار قديمة اتحسبت تعديلًا ناجحًا (مراجعة 15:26)
         || (typeof edited.text === 'string' && edited.text !== text)
         || (expectedCbs.length > 0 && edited.reply_markup !== undefined
-          && !expectedCbs.every((c) => gotCbs.includes(c)))
+          && (gotCbs.length !== expectedCbs.length || gotCbs.some((c, i) => c !== expectedCbs[i]))) // زر إضافي في نتيجة التعديل كالإرسال (تدريب 23:26)
         || (edited.from !== undefined && botIdFromToken(env) !== null
           && (Number(edited.from?.id) !== botIdFromToken(env) || edited.from?.is_bot !== true))) {
         throw new Error('Telegram editMessageText result contract mismatch');
@@ -2087,6 +2095,9 @@ async function claimUpdate(env, updateId) {
   await env.DB.prepare(
     'ALTER TABLE processed_updates ADD COLUMN done INTEGER NOT NULL DEFAULT 0',
   ).run().catch(() => {});
+  await env.DB.prepare(
+    'ALTER TABLE processed_updates ADD COLUMN claim_token TEXT',
+  ).run().catch(() => {});
   // التنظيف بعد الحجز والاحتفاظ 30 يومًا كانا يبتلعان أول أمر بعد خمول
   // أسبوع لو Telegram أعاد تدوير update_id على رقم محجوز، برد نجاح كاذب
   // (تدريب 05:56 منفذ): تنظيف قبل الحجز واحتفاظ 48 ساعة (أطول من نافذة
@@ -2109,9 +2120,13 @@ async function claimUpdate(env, updateId) {
   await env.DB.prepare(
     "DELETE FROM processed_updates WHERE update_id = ? AND (done IS NULL OR done NOT IN (0, 1) OR datetime(seen_at) IS NULL OR (done = 0 AND datetime(seen_at) > datetime('now', '+10 minutes')) OR (done = 1 AND datetime(seen_at) > datetime('now', '+3 days')) OR (datetime(seen_at) < datetime('now', '-21 minutes') AND datetime(seen_at) > datetime('now', '-2 days')))",
   ).bind(updateId).run().catch(() => {});
+  // هوية الحجز seen_at بدقة ثانية: فكٌّ ناجح ضاع ردّه ثم إعادة محاولته
+  // مسحت حجز مالك أحدث في نفس الثانية (تدريب 23:26 منفذ بـSQLite):
+  // nonce عشوائي لكل حجز هو هوية الملكية لا الطابع الزمني.
+  const claimToken = crypto.randomUUID();
   const claim = await env.DB.prepare(
-    'INSERT OR IGNORE INTO processed_updates (update_id) VALUES (?)',
-  ).bind(updateId).run();
+    'INSERT OR IGNORE INTO processed_updates (update_id, claim_token) VALUES (?, ?)',
+  ).bind(updateId, claimToken).run();
   // غياب meta.changes كان يفشل مفتوحًا فيتنفذ الأمر وربما مرتين عند
   // إعادة التسليم (مراجعة 04:56): الحجز لا يُصدَّق إلا بـchanges=1.
   // غياب meta أو changes شاذة فشل حجز صريح لا «مكرر» ولا تنفيذ (22:26)
@@ -2119,8 +2134,8 @@ async function claimUpdate(env, updateId) {
   if (claim.meta?.changes === 1) {
     // هوية الحجز seen_at: فكّ مالك قديم بعد استرداد بائت مسح ختم
     // تنفيذ أحدث فأعيد التنفيذ ثالثًا (تدريب 19:56 منفذ).
-    const mine = await env.DB.prepare('SELECT seen_at FROM processed_updates WHERE update_id = ?').bind(updateId).first().catch(() => null);
-    return { ok: true, seenAt: mine?.seen_at ?? null };
+    const mine = await env.DB.prepare('SELECT seen_at, claim_token FROM processed_updates WHERE update_id = ?').bind(updateId).first().catch(() => null);
+    return { ok: true, seenAt: mine?.seen_at ?? null, claimToken: mine?.claim_token ?? claimToken };
   }
   // مكرر متزامن رد «اتنفذ قبل كده ✅» على تنفيذ لسه جارٍ وسيفشل بلا أي
   // كتابة (تدريب 22:26 منفذ): «جارٍ» غير «تم»، وعمود done هو الفاصل.
@@ -2135,13 +2150,15 @@ async function claimUpdate(env, updateId) {
   return typeof row?.age_min === 'number' && row.age_min > 2 ? 'in-progress-stale' : 'in-progress';
 }
 
-async function releaseUpdateClaim(env, updateId, seenAt = null) {
+async function releaseUpdateClaim(env, updateId, seenAt = null, claimToken = null) {
   if (!Number.isInteger(updateId)) return false;
   // فشل فك الحجز كان يحوّل إعادة التسليم لـ«مكرر» والأمر يضيع (مراجعة
   // 13:26 منفذة): محاولة ثانية وإعلان الفشل في اللوج والنتيجة.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const released = seenAt
+      const released = claimToken
+        ? await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ? AND claim_token = ? AND done = 0').bind(updateId, claimToken).run()
+        : seenAt
         ? await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ? AND seen_at = ? AND done = 0').bind(updateId, seenAt).run()
         : await env.DB.prepare('DELETE FROM processed_updates WHERE update_id = ? AND done = 0').bind(updateId).run(); // لا مسح لختم done أحدث أبدًا (تدريب 19:56)
       if (released?.success === false) throw new Error('D1 release success:false'); // مراجعة 13:56
@@ -2239,7 +2256,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         const sent = await sendMessage(env, em.chat.id, 'تعديل الرسالة ما بيتنفذش هنا — ابعت الأمر من جديد كرسالة جديدة عشان يتنفذ.', undefined, fetchFn, Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined)
           .then(() => true).catch(() => false);
         if (!sent) {
-          await releaseUpdateClaim(env, update.update_id, editedClaimed.seenAt);
+          await releaseUpdateClaim(env, update.update_id, editedClaimed.seenAt, editedClaimed.claimToken);
           // فشل الرد كان يُختم كأنه تم فيمنع إعادة المحاولة (مراجعة 13:56)
           return { handled: false, reason: 'edited-reply-failed' };
         }
@@ -2291,7 +2308,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     if (callback) await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
     return { handled: false, reason: 'bad-update-id' };
   }
-  let claimedUpdateId = null; let claimedSeenAt = null;
+  let claimedUpdateId = null; let claimedSeenAt = null; let claimedToken = null;
   if (Number.isSafeInteger(update?.update_id) && update.update_id > 0) {
     let claimed;
     try { claimed = await claimUpdate(env, update.update_id); }
@@ -2321,7 +2338,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         reason: claimed === false ? 'claim-failed'
           : claimed === 'in-progress' ? 'duplicate-in-progress' : claimed === 'in-progress-stale' ? 'duplicate-in-progress-stale' : 'duplicate-update' };
     }
-    claimedUpdateId = update.update_id; claimedSeenAt = claimed.seenAt;
+    claimedUpdateId = update.update_id; claimedSeenAt = claimed.seenAt; claimedToken = claimed.claimToken;
   }
 
   // فك الحجز عند أي خطأ كان يعيد تنفيذ أمر كتب فعلًا ثم فشل بعده،
@@ -2731,6 +2748,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             return { handled: true, reason: 'bad-request' };
           }
           const targetId = Number(args[0]);
+          // هدف فوق 2^53 يُقرّب لشخص آخر فالإدارة تعمل على غير المقصود
+          // (مراجعة 23:26): رفض قبل أي قراءة/حجز جيل/كتابة.
+          if (!Number.isSafeInteger(targetId) || targetId <= 0) {
+            await reply(env, ctx, '⚠️ طلب غير صالح — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
+            return { handled: true, reason: 'bad-request' };
+          }
           if (action === 'ustale') {
             // تخفيض مالك قديم: بجيل الشاشة، وبشرط ألا يكون مالك env نفسه
             // في SQL نفسه فلا زر قديم يخفّض المالك الحقيقي (تدريب 22:26).
@@ -3133,7 +3156,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     // التحديث)؛ بعد أثر ملتزم الحجز يفضل فلا يُعاد تنفيذ أمر قديم فوق
     // تصحيح أحدث (مراجعة 04:26).
     if (claimedUpdateId !== null && !committedEffect) {
-      await releaseUpdateClaim(env, claimedUpdateId, claimedSeenAt);
+      await releaseUpdateClaim(env, claimedUpdateId, claimedSeenAt, claimedToken);
     }
     console.error('bot handleUpdate error:', err);
     if (callback && callbackAnswered && err?.errorCode !== 429) { // إرسال ثانٍ بعد 429 يفاقم الحظر (مراجعة 21:26)

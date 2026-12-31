@@ -278,8 +278,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     const yesterday = y.toISOString().slice(0, 10);
     // صفر مشاركين اكتماله فراغي فيبتلع العلم (مراجعة 23:26): بلا
     // مشاركين، غياب أي سجل أمس هو غياب دليل اكتمال لا اكتمال.
+    // اكتمال أمس بلا خصم المعزول بلّغ «مفيش فوات» رغم أن تذكير المساء
+    // كان مستحقًا بسببه وحده (مراجعة 23:26 بتنفيذ): نفس دلالة اليوم.
     const yesterdayComplete = participants.length
-      ? dayCompleteness(participants, records[yesterday]).complete
+      ? dayCompleteness(participants, records[yesterday]).complete && !isolatedCount
       : Object.keys(records[yesterday] ?? {}).length > 0;
     // أمس قبل start_date المضبوط كان مكبوتًا not-started فبلاغ فوته
     // كاذب وcron أحمر عن يوم غير قابل للتسجيل (مراجعة 11:26)

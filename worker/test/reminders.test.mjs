@@ -1439,3 +1439,28 @@ test('حارس الخطة 22:26: تاريخ reminder_log مكافئ الصيغة
     assert.equal(sends, 0, 'اتبعت رغم خانة مسجلة بصيغة مكافئة');
   }
 });
+
+test('حارس الخطة 23:26: فوات مساء أمس يُبلَّغ لو النقص الوحيد معزول', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
+    INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);
+    INSERT INTO participants VALUES (4, X'FFFE', 0, 4, 1);
+    INSERT INTO records VALUES ('2026-12-30', 1, 'present', 't', 'x');
+    INSERT INTO records VALUES ('2026-12-31', 1, 'present', 't', 'x');
+    INSERT INTO reminder_log VALUES ('2026-12-31', 'morning', 'x');
+    INSERT INTO telegram_users VALUES (111, 'مشرف', 'admin', 1, 1, 1);`);
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const r = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+    new Date('2026-12-31T08:00:00Z'), async () => { throw new Error('ما يبعتش'); });
+  assert.equal(r.missedEvening, true, 'فوات مساء أمس ابتُلع لأن النقص معزول وحده');
+  db.close();
+});

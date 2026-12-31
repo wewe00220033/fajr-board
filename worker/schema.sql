@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS reminder_log (
 CREATE TABLE IF NOT EXISTS processed_updates (
   update_id INTEGER PRIMARY KEY,
   seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  claim_token TEXT, -- nonce ملكية الحجز: seen_at بدقة ثانية مسح حجز مالك أحدث (تدريب 23:26)
   done      INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)) -- قيمة شاذة سمّمت الحجز للأبد (مراجعة 00:56)  -- 1 = متمم وseen_at لحظة انتهاء احتفاظ 48 ساعة (مراجعة 17:56)
 );
 

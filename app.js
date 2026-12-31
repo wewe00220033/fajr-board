@@ -1,4 +1,4 @@
-/* fajr-ui v113
+/* fajr-ui v114
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -123,6 +123,7 @@ const state = {
   demoTombstones: new Set(), // خلايا مسحتها للتو: دمج التبويبين لا يحييها (مراجعة 07:56)
   isolatedParticipantIds: [],
   isolatedCount: 0,
+  isolatedDiagnostics: [],
   settingsConflictKeys: [], // تعارض صفوف إعدادات يصل المشرف لا حقل ميت (مراجعة 16:56)
   settingsTypeInvalidKeys: [], // قيم إعدادات غير نصية تصل المشرف بعلم صريح (مراجعة 17:56)
   settingsNearMatchKeys: [], settingsBoolInvalidKeys: [], orphanParticipantCount: 0, orphanRecordCount: 0, invalidRecordCount: 0, // تشخيصات مشرف كانت تسقط في التطبيع (مراجعة 19:56)
@@ -397,6 +398,10 @@ function normalizeBoard(data, demo = false) {
     // مقارنة نوع ميتة: p.id نصي بعد canonId والمقارنة ضد رقم فالمرئي
     // لم يُستبعد أبدًا، ومعزول نصي سقط كليًا (مراجعة 13:56): canon للكل.
     isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)).map(Number))] : [],
+    // تشخيص المعزول وصل API للمشرف وسقط في التطبيع فالويب بلا معرّف
+    // ولا سبب (مراجعة 23:26): يمر منظفًا بحد معلن كالبوت.
+    isolatedDiagnostics: Array.isArray(data.isolatedDiagnostics)
+      ? data.isolatedDiagnostics.filter((d) => d && (Number.isSafeInteger(d.id) || d.id === 'non-numeric-id' || d.id === 'blob-id') && typeof d.reason === 'string').slice(0, 10).map((d) => ({ id: d.id, reason: d.reason.slice(0, 80) })) : [],
     isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)))].length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد من طول القائمة الخام اخترع معزولًا شبحًا من مرئي/مكررات (تدريب 22:56)؛ المنظفة بس
   };
 }
@@ -443,6 +448,7 @@ function applyBoard(board, keepSelected) {
   state.participants = board.participants;
   state.isolatedParticipantIds = board.isolatedParticipantIds || [];
   state.isolatedCount = Math.max(board.isolatedCount || 0, state.isolatedParticipantIds.length);
+  state.isolatedDiagnostics = board.isolatedDiagnostics || [];
   state.records = board.records;
   state.recordsVersion += 1;
   state.settings = board.settings;
@@ -859,7 +865,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -1038,7 +1044,8 @@ function renderRecord() {
   }
   if (state.isolatedCount) { // حتى على يوم مستقبلي/بطاقة مخفية الشارة في الجدول (مراجعة 12:26)
     hint.textContent = (hint.textContent ? hint.textContent + ' ' : '')
-      + '⚠ فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.';
+      + '⚠ فيه ' + state.isolatedCount + ' مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.'
+      + (state.isolatedDiagnostics?.length ? ' (' + state.isolatedDiagnostics.map((d) => '#' + d.id + ' ' + d.reason).join('، ') + ')' : '');
   }
 }
 
@@ -1840,9 +1847,12 @@ async function init() {
       // (مراجعة 15:26): تنظيف كل مقطع يحمل admin/view بلا استهلاك.
       clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view|%61dmin|a%64min|ad%6din|adm%69n|admi%6e|%76iew|v%69ew|vi%65w|vie%77)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
         .replace(/^#&+/, '#').replace(/^#$/, ''); // مفتاح مرمّز بأي موضع كان يفلت (مراجعة 22:26)
+      let cleaned = true;
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
-      catch (e) { /* التحذير تحت يسمي المطلوب يدويًا */ }
-      adminLinkError = '⚠ توكن المشرف وصل في رابط بصيغة غير قياسية (?admin= أو #ADMIN=) فما اتفعّلش ومسحناه من العنوان — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
+      catch (e) { cleaned = false; }
+      // ادعاء المسح عند فشل replaceState كذب يبقي التوكن في العنوان
+      // والسجل (مراجعة 23:26): الرسالة شرطية بنجاح التنظيف فعلًا.
+      adminLinkError = '⚠ توكن المشرف وصل في رابط بصيغة غير قياسية (?admin= أو #ADMIN=) فما اتفعّلش و' + (cleaned ? 'مسحناه من العنوان' : 'ما قدرناش نمسحه من العنوان — امسحه يدويًا وما تشاركش الرابط ده') + ' — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
     } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|&|;|$)/i.test(location.hash)) {
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
