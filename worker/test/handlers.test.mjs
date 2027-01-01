@@ -187,7 +187,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
         const casAliases = [...sql.matchAll(/IN \(([^)]*)\)/g)]
           .map((m) => [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]))
           .find((list) => list.includes('present') || list.includes('absent'));
-        if (sql.includes('NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ?')) {
+        if (sql.includes('NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')) {
           if (exists && (!casAliases || casAliases.includes(String(records[date][pid]).trim().toLowerCase()))) {
             return { success: true, meta: { changes: 0 } };
           }
@@ -671,7 +671,7 @@ test('حارس الخطة: فشل Telegram بـok:false وعدد الكل حاض
     'قيمة Max-Age اتغيرت من غير قرار مسجل (مهمة إلغاء الأصل في السجل)');
 });
 
-test('حارس الخطة: Bearer بلا مسافة مرفوض وخطأ webhook الداخلي يرد 200', async () => {
+test('حارس الخطة: Bearer بلا مسافة مرفوض وخطأ webhook العابر قبل الالتزام يرد 500', async () => {
   // \s+ لـ\s* في regex المصادقة كان بيعدي: Bearer<token> بلا مسافة
   // يبقى صيغة مقبولة بره العقد (طفرة 05:56)
   for (const authorization of ['Bearer admin-secret', 'Beareradmin-secret', 'Bearer']) {
@@ -683,15 +683,14 @@ test('حارس الخطة: Bearer بلا مسافة مرفوض وخطأ webhook 
     assert.equal(res.status, authorization === 'Bearer admin-secret' ? 200 : 401,
       `صيغة Authorization بره العقد عدّت أو الصحيحة اترفضت: ${authorization}`);
   }
-  // رد 500 على خطأ داخلي بعد تحقق سر webhook كان بيعدي: Telegram
-  // يعيد إرسال التحديث فتتكرر معالجة/رسائل البوت (طفرة 05:56)
+  // خطأ قبل أي أثر ملتزم بـ200 كان يضيع الأمر بلا إعادة تسليم
+  // (مراجعة 03:56): 500 للعابر غير الملتزم، والحجز يمنع التكرار.
   const hook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
     body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/start' } }),
   }), { ...env, DB: { prepare() { throw new Error('db down'); } } });
-  assert.equal(hook.status, 200, 'خطأ webhook الداخلي رجّع غير 200 فـTelegram هيعيد الإرسال');
-  assert.equal(await hook.text(), 'ok');
+  assert.equal(hook.status, 500, 'خطأ عابر غير ملتزم أُقرّ 200 فضاع الأمر');
 });
 
 test('حارس الخطة: ردود API نوع محتواها JSON بترميز utf-8', async () => {
@@ -6297,7 +6296,7 @@ test('حارس الخطة 19:56: محارف اتجاه في الحالة ونق�
   assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://example.github.io.' }), 'https://example.github.io');
   // دور فيه سر محجوب في الأسطح الثلاثة (مراجعة 19:56)
   const botSrc = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
-  assert.equal((botSrc.match(/safeName\(scrubSecrets\(env, (?:role|u\.role|targetRole)\)\)/g) ?? []).length, 3,
+  assert.equal((botSrc.match(/safeName\(scrubSecrets\(env, (?:dbText\(role\) \?\? role|u\.role|targetRole)\)\)/g) ?? []).length, 3,
     'سطح دور بلا حجب سر');
   // عدّ BLOB: معزولان ويتيمان مختلفان لا ينطويان (مراجعة 19:56)
   const blob = () => new ArrayBuffer(4);
@@ -7034,7 +7033,36 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "488"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "489"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 488,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 489,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+});
+
+test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
+  const blob = (s) => new TextEncoder().encode(s).buffer;
+  // دور BLOB admin يُقرأ كـSQL لا [object ArrayBuffer]
+  const uEnv = { OWNER_TELEGRAM_ID: '999', DB: { prepare: () => ({ bind() { return this; }, first: async () => ({ telegram_id: 555, display_name: 'س', role: blob('admin'), can_view: 1, can_edit: 1, active: 1 }) }) } };
+  assert.equal((await getBotUser(uEnv, 555)).role, 'admin', 'دور BLOB ضاع في JS');
+  // حالة/تاريخ/أساس BLOB + حقل فاسد يصل بعدّاد
+  const DB = { prepare: (sql) => ({ bind() { return this; }, async all() { return { success: true, results:
+    sql.includes('FROM participants') ? [{ id: 1, name: 'أحمد', base_streak: blob('17'), sort: blob('2'), active: 1 }, { id: 2, name: 'سليم', base_streak: 'abc', sort: 'x', active: 1 }]
+    : sql.includes('FROM records') ? [{ date: blob('2026-12-22'), participant_id: 1, status: blob('absent') }]
+    : [] }; } }) };
+  const board = await getBoardData({ DB });
+  assert.equal(board.records['2026-12-22'][1], 'absent', 'حالة BLOB عرضت ناقصًا وSQL غائب');
+  assert.equal(board.participants[0].baseStreak, 17, 'أساس BLOB صفّر');
+  assert.equal(board.invalidParticipantFieldCount, 2, 'حقل فاسد بلا عدّاد مالك');
+  // توائم small-caps/ɑ تتميز
+  const labels = displayLabels([{ id: 1, name: 'AHMED' }, { id: 2, name: 'ᴀʜᴍᴇᴅ' }, { id: 3, name: 'Salim' }, { id: 4, name: 'Sɑlim' }]);
+  assert.ok(labels.get('2').includes('(#2)'), 'توأم small-caps بلا مميز');
+  assert.ok(labels.get('4').includes('(#4)'), 'توأم ɑ بلا مميز');
+  // Ascii85/base58 لسر معروف يُحجبان
+  const sEnv = { ADMIN_TOKEN: 's3cr3t-token-abcdef123456' };
+  assert.equal(scrubSecrets(sEnv, 'F#.<H1NY3jDeip%/R`*uA7]@-1,CaE2?'), '«محجوب»', 'Ascii85 فلت');
+  assert.equal(scrubSecrets(sEnv, 'oMZ5pubpY7q4sysLt6t5eN5oNW7rt9rYxV'), '«محجوب»', 'base58 فلت');
+  // معرّف toString: فجوة مؤقتة لا مجهولة
+  const { computeStreaks, dayCompleteness } = await import('../../shared/streaks.js');
+  const out = computeStreaks([{ id: 'toString', baseStreak: 5 }], { '2026-12-22': {}, '2026-12-23': {} }, ['2026-12-22', '2026-12-23']);
+  assert.equal(out.toString.streak, 7, 'خاصية موروثة نقصت السلسلة');
+  assert.deepEqual(dayCompleteness([{ id: 'toString' }], {}).missingIds, ['toString']);
 });

@@ -1,4 +1,4 @@
-/* fajr-ui v122
+/* fajr-ui v123
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -126,7 +126,7 @@ const state = {
   isolatedDiagnostics: [],
   settingsConflictKeys: [], // تعارض صفوف إعدادات يصل المشرف لا حقل ميت (مراجعة 16:56)
   settingsTypeInvalidKeys: [], // قيم إعدادات غير نصية تصل المشرف بعلم صريح (مراجعة 17:56)
-  settingsNearMatchKeys: [], settingsBoolInvalidKeys: [], orphanParticipantCount: 0, orphanRecordCount: 0, invalidRecordCount: 0, // تشخيصات مشرف كانت تسقط في التطبيع (مراجعة 19:56)
+  settingsNearMatchKeys: [], settingsBoolInvalidKeys: [], orphanParticipantCount: 0, orphanRecordCount: 0, invalidRecordCount: 0, invalidParticipantFieldCount: 0, // تشخيصات مشرف كانت تسقط في التطبيع (مراجعة 19:56)
   recordsVersion: 0, // إبطال مذكرة knownStart/recordDates عند أي كتابة محلية
 };
 
@@ -390,6 +390,7 @@ function normalizeBoard(data, demo = false) {
     orphanRecordCount: Number.isSafeInteger(data.orphanRecordCount) && data.orphanRecordCount >= 0 ? data.orphanRecordCount : 0,
     invalidRecordCount: Number.isSafeInteger(data.invalidRecordCount) && data.invalidRecordCount >= 0 ? data.invalidRecordCount : 0,
     unknownStatusCount: Number.isSafeInteger(data.unknownStatusCount) && data.unknownStatusCount >= 0 ? data.unknownStatusCount : 0,
+    invalidParticipantFieldCount: Number.isSafeInteger(data.invalidParticipantFieldCount) && data.invalidParticipantFieldCount >= 0 ? data.invalidParticipantFieldCount : 0,
     adminTokenValid: data.adminTokenValid === true ? true : data.adminTokenValid === false ? false : null,
     viewTokenValid: data.viewTokenValid === true ? true : data.viewTokenValid === false ? false : null,
     // مرساة بذرة التجريبي كانت تسقط في التطبيع فمسح يوم البذرة يحرّك
@@ -468,6 +469,7 @@ function applyBoard(board, keepSelected) {
   state.orphanRecordCount = board.orphanRecordCount || 0;
   state.invalidRecordCount = board.invalidRecordCount || 0;
   state.unknownStatusCount = board.unknownStatusCount || 0;
+  state.invalidParticipantFieldCount = board.invalidParticipantFieldCount || 0;
   state.startDateOutOfRange = board.startDateOutOfRange || null;
   if (board.serverDate) {
     // رد لوحة قديم (وسيط/كاش) رجّع «النهاردة» يومًا لورا صامتًا فالتسجيل
@@ -882,7 +884,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.invalidParticipantFieldCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -907,7 +909,8 @@ function renderHeader() {
       + (state.settingsBoolInvalidKeys?.length ? ' ⚠ قيم إظهار غير معروفة (' + state.settingsBoolInvalidKeys.join('، ') + ') فالعنصر مخفي لحد ما تتصلح القيمة.' : '')
       + (state.orphanRecordCount ? ' ⚠ ' + state.orphanRecordCount + ' سجل يتيم بلا مشارك (' + state.orphanParticipantCount + ' معرّف شبح) مش محسوب.' : '')
       + (state.invalidRecordCount ? ' ⚠ ' + state.invalidRecordCount + ' سجل بتاريخ غير صالح مش محسوب.' : '')
-      + (state.unknownStatusCount ? ' ⚠ ' + state.unknownStatusCount + ' سجل بحالة غير معروفة مش محسوب.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
+      + (state.unknownStatusCount ? ' ⚠ ' + state.unknownStatusCount + ' سجل بحالة غير معروفة مش محسوب.' : '')
+      + (state.invalidParticipantFieldCount ? ' ⚠ ' + state.invalidParticipantFieldCount + ' حقل مشارك فاسد (سلسلة أساسية/ترتيب) اتصفّر أو اتأخر.' : '')); // «مخفية» لتعارض عنوان/بداية تشخيص مضلل (مراجعة 17:26)
   }
   }
 

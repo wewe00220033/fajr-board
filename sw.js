@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v122';
+const CACHE = 'fajr-board-v123';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=122',
-  'app.js?v=122',
+  'styles.css?v=123',
+  'app.js?v=123',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',

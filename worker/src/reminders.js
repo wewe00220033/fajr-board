@@ -245,7 +245,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     for (const value of new Set(poisonRows.map((r) => r?.value))) {
       // فشل حذف قيمة أوقف تنظيف الباقي (مراجعة 12:56): عزل لكل قيمة.
       try {
-        if (Number(value) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
+        if (Number(dbText(value) ?? NaN) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000) {
           await env.DB.prepare("DELETE FROM settings WHERE key = 'tg_retry_until' AND value = ?").bind(value).run();
         }
       } catch (err) { console.error('tg_retry_until poison delete failed:', err); }

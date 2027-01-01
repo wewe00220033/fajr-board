@@ -480,6 +480,11 @@ async function handleWebhook(request, env, url) {
     // بلا رجوع (تدريب 18:26 منفذ): الجارٍ كالبائت يرد 500 حتى يُختم
     // الأول done=1 فتأخذ إعادة التسليم duplicate-update بـ200.
     if (result?.reason === 'duplicate-in-progress' || result?.reason === 'duplicate-in-progress-stale') return new Response('claim in progress', { status: 500 });
+    // فشل عابر غير ملتزم بـ200 منع إعادة تسليم Telegram فضاع الأمر
+    // صامتًا رغم فك الحجز (مراجعة 03:56): 500 للعابر فقط، والتجاهل
+    // الدائم (غير مدعوم/بوت/غريب) يفضل 200.
+    if (['edited-reply-failed', 'edited-claim-error', 'claim-error'].includes(result?.reason)
+      || (result?.reason === 'error' && !result?.committed)) return new Response('transient failure', { status: 500 });
   } catch (err) {
     console.error('webhook error:', err);
   }

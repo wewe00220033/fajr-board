@@ -151,9 +151,14 @@ export function computeStreaks(participants, records, dates) {
     const baseStreak = participant.baseStreak ?? 0;
     // تصادم 1/'1' بعد التحويل لنص ابتلع مشاركًا صامتًا (تدريب 02:56)
     if (Object.hasOwn(result, String(pid))) throw new Error(`computeStreaks: duplicate id key ${String(pid)}`);
-    const statuses = orderedDates.map(
-      (date) => records?.[date]?.[pid] ?? records?.[date]?.[String(pid)],
-    );
+    // معرّف toString/constructor قرأ خاصية موروثة فالفجوة صارت مجهولة
+    // ونقصت السلسلة (تدريب 03:56): ملكية صريحة في كل مستهلك مفتاح.
+    const statuses = orderedDates.map((date) => {
+      const day = records?.[date];
+      if (!day || typeof day !== 'object') return undefined;
+      return Object.hasOwn(day, pid) ? day[pid]
+        : Object.hasOwn(day, String(pid)) ? day[String(pid)] : undefined;
+    });
     result[String(pid)] = {
       id: pid,
       name: pname,
@@ -177,8 +182,10 @@ export function dayCompleteness(participants, dayRecords) {
   if (dayRecords != null && (typeof dayRecords !== 'object' || Array.isArray(dayRecords) || dayRecords instanceof Map || dayRecords instanceof Set)) throw new TypeError('dayRecords لازم كائن عادي');
   const missingIds = [];
   for (const participant of participants ?? []) {
+    const pid = participant.id; // لقطة + ملكية صريحة كـcomputeStreaks (تدريب 03:56)
     const status = normalizeStatus(
-      dayRecords?.[participant.id] ?? dayRecords?.[String(participant.id)],
+      dayRecords && Object.hasOwn(dayRecords, pid) ? dayRecords[pid]
+        : dayRecords && Object.hasOwn(dayRecords, String(pid)) ? dayRecords[String(pid)] : undefined,
     );
     if (status !== STATUS.PRESENT && status !== STATUS.ABSENT) {
       missingIds.push(participant.id);

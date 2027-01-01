@@ -39,6 +39,7 @@ export const dbText = (v) => {
   }
   return null;
 };
+export const roleOf = (r) => (dbText(r) ?? '').trim().toLowerCase(); // دور BLOB اختلف JS عن SQL فأزرار التذكير ميتة و/adduser خفّض صامتًا (مراجعة 03:56)
 export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)'; // مجموعة String.trim كاملة: ناقصها كان يفرّق SQL عن JS في U+2003 وأخواتها (مراجعة 21:56)
 
 // صيغ القيم العامة المكافئة دلاليًا: سر يساوي أيًّا منها ليس سرًّا.
@@ -312,8 +313,11 @@ export const scrubSecrets = (env, text) => {
     const rot13 = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
     const atbash = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) - (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97))));
     const dblB64 = b64std ? b64Of(new TextEncoder().encode(b64std)) : '';
+    // Ascii85/base58 قياسيان قابلان للفك فلتا من عائلة الحجب (تدريب 03:56)
+    const a85 = (() => { let s = ''; for (let i = 0; i < bytes.length; i += 4) { const g = bytes.subarray(i, i + 4); let n = 0; for (let j = 0; j < 4; j += 1) n = n * 256 + (g[j] ?? 0); let enc = ''; for (let j = 0; j < 5; j += 1) { enc = String.fromCharCode(33 + (n % 85)) + enc; n = Math.floor(n / 85); } s += enc.slice(0, g.length + 1); } return s; })();
+    const b58 = (() => { const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'; let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % 58n)] + s; n /= 58n; } let z = 0; while (z < bytes.length && bytes[z] === 0) z += 1; return '1'.repeat(z) + s; })();
     const derivedForms = derived && v.length >= 4
-      ? [b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
+      ? [a85, b58, b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
          rot13, atbash, dblB64, dblB64.replace(/=+$/, '')].filter((x) => x.length >= 8)
       : [];
@@ -639,8 +643,8 @@ export async function getBoardData(env) {
   }
   // sort نصي رتّبه SQL معجميًا والويب أخّره كله فتباعد ترتيب البوت عن
   // الموقع لنفس الأشخاص (مراجعة 00:56): إعادة فرز بمفتاح حمولة الويب.
-  const sortNum = (v) => (typeof v === 'number' && Number.isFinite(v)) ? v
-    : (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(foldNd(v.trim().normalize('NFKC')))) ? Number(foldNd(v.trim().normalize('NFKC'))) : null;
+  const sortNum = (v0) => { const v = dbText(v0) ?? v0; return (typeof v === 'number' && Number.isFinite(v)) ? v
+    : (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(foldNd(v.trim().normalize('NFKC')))) ? Number(foldNd(v.trim().normalize('NFKC'))) : null; }; // sort BLOB رقمي كالنصي (مراجعة 03:56)
   const sortKey = (p) => sortNum(p.sort) ?? (p.sort === -Infinity ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER); // sort='٢' آخر القائمة بلا سبب (مراجعة 01:26)
   const validParticipants = [...byParticipantId.values()]
     .filter((p) => !conflictParticipantIds.has(p.id))
@@ -650,7 +654,7 @@ export async function getBoardData(env) {
   const conflictCells = new Set();
   // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
   // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
-  const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0; let unknownStatusCount = 0;
+  const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0; let unknownStatusCount = 0; let invalidParticipantFieldCount = 0;
   for (const row of recordsRes.results) {
     if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
       orphanRecordCount += 1;
@@ -670,37 +674,39 @@ export async function getBoardData(env) {
     // تاريخ مستحيل تقويميًا (2026-12-99) عدّى قيد الشكل واختفى من كل
     // الأسطح بلا إشارة (تدريب 17:56 منفذ): يُسقط من الرد ويُعلن في
     // اللوج بدل تمريره فيختفي عند كل مستهلك صامتًا.
-    if (!isValidDateString(row.date)) {
+    const rowDate = dbText(row.date) ?? rowDate; // تاريخ/حالة BLOB: العرض ناقص وSQL غائب (مراجعة 03:56)
+    const rowStatus = dbText(row.status) ?? rowStatus;
+    if (!isValidDateString(rowDate)) {
       // تاريخ بساعة من استيراد جدول بيانات سقط في اللوج بس فالمالك
       // شاف «؟» بلا سبب (تدريب 19:26): عدّاد يصل سطح المالك كاليتيم.
       invalidRecordCount += 1;
-      console.error('board record with invalid date dropped:', row.date, row.participant_id);
+      console.error('board record with invalid date dropped:', rowDate, row.participant_id);
       continue;
     }
     if (!Number.isSafeInteger(row.participant_id) || row.participant_id <= 0) continue;
     // سجلات مشارك معزول لتعارض هوية بقيت في الحمولة لكل مشاهد
     // (مراجعة 07:56): العزل يشمل سجلاته لا قائمته بس.
     if (!validIds.has(row.participant_id)) continue;
-    const norm = normalizeStatus(row.status);
+    const norm = normalizeStatus(rowStatus);
     if (norm === 'present' || norm === 'absent') {
       // صفّان مكرران بحالتين متعارضتين (قاعدة قديمة بلا PK): آخر واحد
       // كان يكسب صامتًا برهينة ترتيب القراءة (تدريب 06:56 منفذ). الخلية
       // المتعارضة ترجع ناقصًا معلنًا في اللوج، لا حقيقة مخترعة من الترتيب.
-      const cell = `${row.date}|${row.participant_id}`;
-      const prev = records[row.date]?.[row.participant_id];
+      const cell = `${rowDate}|${row.participant_id}`;
+      const prev = records[rowDate]?.[row.participant_id];
       if (conflictCells.has(cell)) continue;
       if (prev && prev !== norm) {
         conflictCells.add(cell);
-        delete records[row.date][row.participant_id];
-        console.error('board record duplicate conflict dropped:', row.date, row.participant_id);
+        delete records[rowDate][row.participant_id];
+        console.error('board record duplicate conflict dropped:', rowDate, row.participant_id);
         continue;
       }
-      (records[row.date] ??= {})[row.participant_id] = norm;
-    } else if (norm === null && row.status !== null && row.status !== undefined && String(row.status).trim() !== '') { // missing/future معروفتان دلاليًا فلا عدّاد مجهول يوجه لعلاج وهمي (مراجعة 21:26)
+      (records[rowDate] ??= {})[row.participant_id] = norm;
+    } else if (norm === null && rowStatus !== null && rowStatus !== undefined && String(rowStatus).trim() !== '') { // missing/future معروفتان دلاليًا فلا عدّاد مجهول يوجه لعلاج وهمي (مراجعة 21:26)
       // حالة مجهولة سقطت في الخادم قبل لوج الواجهة فاختفت بلا أثر
       // (مراجعة 12:56): إعلان بالتاريخ والمعرّف فقط، بلا قيمة خام.
       unknownStatusCount += 1; // لوج بس خفى قيمة فاسدة عن المالك (مراجعة 20:56)
-      console.error('board record unknown status dropped:', row.date, row.participant_id);
+      console.error('board record unknown status dropped:', rowDate, row.participant_id);
     }
   }
 
@@ -718,14 +724,15 @@ export async function getBoardData(env) {
       // السلسلة صامتًا (تدريب 04:00 منفذ): تطبيع أرقام عربية عند حد
       // القراءة، وغير الصالح صفر معلن في اللوج لا تمرير خام.
       baseStreak: (() => {
-        const raw = typeof p.base_streak === 'string'
-          ? foldNd(p.base_streak.trim().normalize('NFKC').replace(/\u066B/g, '.')) : p.base_streak; // Nd غير عربية صفّرت بصمت (مراجعة 01:26)
+        const baseRaw = dbText(p.base_streak) ?? p.base_streak; // BLOB '17' صفّر صامتًا (مراجعة 03:56)
+        const raw = typeof baseRaw === 'string'
+          ? foldNd(baseRaw.trim().normalize('NFKC').replace(/\u066B/g, '.')) : baseRaw; // Nd غير عربية صفّرت بصمت (مراجعة 01:26)
         // كسر نصي «17.5» كان يصفّر بينما الرقمي 17.5 يقصّ لـ17، وفارسي
         // «۱۷» يصفّر معلنًا (مراجعة 04:26): نفس القاعدة لكل صيغة.
         const n = typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
         if (Number.isSafeInteger(n) && n >= 0 && n <= 36600) return n;
         if (typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 36600) { console.error('board base_streak fractional truncated:', p.id); return Math.trunc(n); } // فوق سقف قرن فساد إدخال لا سلسلة (تدريب 02:26)
-        if (p.base_streak !== 0 && p.base_streak != null) console.error('board base_streak invalid, zeroed:', p.id);
+        if (p.base_streak !== 0 && p.base_streak != null) { invalidParticipantFieldCount += 1; console.error('board base_streak invalid, zeroed:', p.id); } // تشخيص يصل المالك لا لوج بس (مراجعة 03:56)
         return 0;
       })(),
       // sort نصي (سر ملصوق) كان يخرج خامًا في الرد (مراجعة 07:26):
@@ -738,7 +745,7 @@ export async function getBoardData(env) {
         if (p.sort === Infinity) return Number.MAX_SAFE_INTEGER;
         // صفر وضع غير الصالح أولًا في الويب وSQL أخّره في البوت
         // (مراجعة 10:56 منفذة): حارس أخير يطابق ترتيب SQL.
-        if (p.sort != null) console.error('board participant sort invalid, sent last:', p.id);
+        if (p.sort != null) { invalidParticipantFieldCount += 1; console.error('board participant sort invalid, sent last:', p.id); }
         return Number.MAX_SAFE_INTEGER;
       })(),
     })),
@@ -752,6 +759,7 @@ export async function getBoardData(env) {
     orphanRecordCount,
     invalidRecordCount,
     unknownStatusCount,
+    invalidParticipantFieldCount,
     settings: joinedSecret ? { ...publicSettings, title: '«محجوب»' } : publicSettings,
     startDate,
     startDateInvalid,
@@ -836,12 +844,12 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   const statusSql = statusNormSql;
   const expectedClause = expected === undefined ? ''
     : expected === null
-      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND ${statusSql('status')} IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
-      : ` AND EXISTS (SELECT 1 FROM records WHERE date = ? AND participant_id = ? AND ${statusSql('status')} IN (${expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES}))`;
+      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
+      : ` AND EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (${expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES}))`;
   const expectedBind = expected === undefined ? [] : [date, participantId];
   let result;
   if (status === null) {
-    result = await env.DB.prepare(`DELETE FROM records WHERE date = ? AND participant_id = ?
+    result = await env.DB.prepare(`DELETE FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?
         AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}${expectedClause}`)
       .bind(date, participantId, participantId, ...authBind, ...expectedBind)
       .run();
@@ -878,9 +886,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     if (!auth) return 'auth-revoked';
   }
   if (expected !== undefined && result?.meta && result.meta.changes === 0) {
-    const curRows = assertD1Read(await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
+    const curRows = assertD1Read(await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')
       .bind(date, participantId).all(), 'record-cell-after');
-    const curNorms = [...new Set(curRows.map((r) => normalizeStatus(r.status)).filter((n) => n === 'present' || n === 'absent'))];
+    const curNorms = [...new Set(curRows.map((r) => normalizeStatus(dbText(r.status) ?? r.status)).filter((n) => n === 'present' || n === 'absent'))];
     // صف مجهول أولًا أخفى معروفًا ثانيًا فأُعلن مسح كاذب (مراجعة 14:26):
     // الحقيقة من كل الصفوف لا أولها، وتعارض معروفين تعارض صريح.
     if (curNorms.length > 1) return 'conflict';
@@ -1248,7 +1256,7 @@ export async function getBotUser(env, telegramId) {
   if (!row || row.active !== 1 || typeof row.telegram_id !== 'number') return null; // معرّف نصي النوع هوية معزولة لا تُكرَه (مراجعة 21:26)
   // دور Admin بمسافة/حروف كبيرة أسقط الصلاحية وعرض undefined (مراجعة
   // 17:14 منفذة): تطبيع الدور عند حد القراءة لكل مستهلك.
-  const dbRole = String(row.role ?? '').trim().toLowerCase();
+  const dbRole = roleOf(row.role);
   // نقل الملكية في env لم يُسقط مالكًا قديمًا في القاعدة فبقيت له إدارة
   // المستخدمين وزر توكن المشرف (تدريب 19:56 منفذ): env هو مصدر السلطة،
   // وصف owner مختلف عنه يُعامل admin لحد ما يُراجع يدويًا.
@@ -1321,7 +1329,9 @@ export const safeName = (name) => {
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't' }; // صغيرة سيريلية/يونانية توائم بلا مميّز (مراجعة 02:26)
-const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC')) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
+const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D18':'p','\uA7AF':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z','\u0251':'a','\u0261':'g' }; // عائلة small-caps وɑ توائم بلا مميّز (تدريب 03:56)
+const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
+  .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c]) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
   .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه بلا مميّز (تدريب 17:26)
@@ -1577,7 +1587,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, unknownStatusCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [], settingsBoolInvalidKeys = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, unknownStatusCount = 0, invalidParticipantFieldCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [], settingsBoolInvalidKeys = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -1633,6 +1643,9 @@ async function boardText(env, user) {
   }
   if (invalidRecordCount && (isOwner(user) || canEdit(user))) {
     tail.push(`⚠️ ${invalidRecordCount} سجل بتاريخ غير صالح (زي تاريخ بساعة من استيراد) مش محسوب في اللوحة — صلّح صيغة التاريخ في القاعدة.`);
+  }
+  if (invalidParticipantFieldCount && (isOwner(user) || canEdit(user))) {
+    tail.push(`⚠️ ${invalidParticipantFieldCount} حقل مشارك فاسد (سلسلة أساسية/ترتيب) اتصفّر أو اتأخر — صلّحه في القاعدة.`);
   }
   if (unknownStatusCount && (isOwner(user) || canEdit(user))) {
     tail.push(`⚠️ ${unknownStatusCount} سجل بحالة غير معروفة مش محسوب في اللوحة — صلّح قيمة الحالة في القاعدة.`);
@@ -1751,9 +1764,10 @@ async function settingGen(env, key) {
   // الفاسد «غير معروف» يُرفض، لا صفر.
   // «007» غير قانونية كانت تقفل الأزرار للأبد برسالة «اتغيّر» المضللة
   // لأن CAS يقارن بـ«7» (مراجعة 20:26 منفذة): غير القانونية فاسدة.
-  return /^\d+$/.test(String(row.value)) && Number.isSafeInteger(Number(row.value))
-    && String(Number(row.value)) === String(row.value)
-    ? Number(row.value) : null;
+  const genValue = dbText(row.value); // جيل BLOB '7' قفل الإدارة للأبد (مراجعة 03:56)
+  return genValue !== null && /^\d+$/.test(genValue) && Number.isSafeInteger(Number(genValue))
+    && String(Number(genValue)) === genValue
+    ? Number(genValue) : null;
 }
 // حجز الجيل ذرّيًا قبل الكتابة (تدريب 19:26 منفذ بحاجز): فحص ثم كتابة
 // عبر await سمح لضغطتين بنفس الجيل أن تنفّذا معًا. CAS في SQL نفسه:
@@ -1775,7 +1789,7 @@ async function claimSettingGen(env, key, expected) {
       'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
     ).bind(key, '1').run()
     : await env.DB.prepare(
-      'UPDATE settings SET value = ? WHERE key = ? AND value = ? AND (SELECT COUNT(*) FROM settings WHERE key = ?) = 1',
+      'UPDATE settings SET value = ? WHERE key = ? AND CAST(value AS TEXT) = ? AND (SELECT COUNT(*) FROM settings WHERE key = ?) = 1',
     ).bind(String(expected + 1), key, String(expected), key).run();
   if (!saved || saved.success === false) return null; // فشل قاعدة لا قِدَم زر
   if (expected === 0 && saved.meta && saved.meta.changes === 0) {
@@ -1822,14 +1836,14 @@ async function usersScreen(env, page = 0, focusId = null) {
   // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
   const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: scrubSecrets(env, u.display_name || u.telegram_id) }))); // display_name خارج الحجب سلّم توكنًا لصاحبه (مراجعة 06:26)
-  const roleLabel = (role) => ROLE_AR[String(role ?? '').trim().toLowerCase()] ?? `${safeName(scrubSecrets(env, role))} ⚠️ دور غير معروف`; // دور ملصوق فيه سر خرج بلا حجب (مراجعة 19:56) // القائمة عرضته خامًا بلا علامة (مراجعة 03:26)
+  const roleLabel = (role) => ROLE_AR[roleOf(role)] ?? `${safeName(scrubSecrets(env, dbText(role) ?? role))} ⚠️ دور غير معروف`; // دور ملصوق فيه سر خرج بلا حجب (مراجعة 19:56) // القائمة عرضته خامًا بلا علامة (مراجعة 03:26)
   const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
       // مالك قاعدة قديم ظهر «مالك» بلا أي إشارة أنه يُعامل admin وبلا
       // مسار إلغاء (تدريب 22:26 منفذ): التسمية تسمّي حالته الفعلية.
-      `• ${userLabels.get(String(u.telegram_id))} — ${String(u.role ?? '').trim().toLowerCase() === 'owner' && Number(u.telegram_id) !== envOwnerId ? 'مالك قديم ⚠️ (يُعامل admin)' : roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${typeof u.telegram_id === 'number' && Number.isSafeInteger(u.telegram_id) ? u.telegram_id : 'غير رقمي'}`, // معرّف نصي خام بسطر زوّر سطر مالك وتجاوز الحجب (مراجعة 21:56)
+      `• ${userLabels.get(String(u.telegram_id))} — ${roleOf(u.role) === 'owner' && Number(u.telegram_id) !== envOwnerId ? 'مالك قديم ⚠️ (يُعامل admin)' : roleLabel(u.role)}${u.active === 1 ? '' : ' (معطّل)'} — ${typeof u.telegram_id === 'number' && Number.isSafeInteger(u.telegram_id) ? u.telegram_id : 'غير رقمي'}`, // معرّف نصي خام بسطر زوّر سطر مالك وتجاوز الحجب (مراجعة 21:56)
     );
     // معرّف نصي النوع: التذكير كان يوصله والبوت يرفضه والإدارة لا تجده
     // (مراجعة 21:26): معزول معلن بلا زر إدارة ميت.
@@ -1864,7 +1878,7 @@ async function userDetailScreen(env, telegramId) {
     .bind(telegramId)
     .first();
   if (!rawU || typeof rawU.telegram_id !== 'number' || !Number.isSafeInteger(rawU.telegram_id) || rawU.telegram_id <= 0) return { text: 'المستخدم ده مش موجود أو معرّفه غير رقمي النوع أو غير آمن فمعزول — صلّح نوعه في القاعدة.', replyMarkup: inline([[btn('⬅️ المستخدمين', 'users')]]) };
-  const u = { ...rawU, role: String(rawU.role ?? '').trim().toLowerCase(),
+  const u = { ...rawU, role: roleOf(rawU.role),
     can_view: rawU.can_view === 1 ? 1 : 0, can_edit: rawU.can_edit === 1 ? 1 : 0,
     active: rawU.active === 1 ? 1 : 0 }; // أعلام غير قانونية مقفولة (مراجعة 18:26)
   // جيل حالة المستخدم في أزرار الكتابة (تدريب 18:26): زر ترقية قديم
@@ -2197,7 +2211,7 @@ async function parseAddUser(env, text) {
   const existing = await env.DB.prepare(
     'SELECT role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
   ).bind(telegramId).first();
-  const existingRole = String(existing?.role ?? '').trim().toLowerCase(); // دور شاذ الصيغة (مراجعة 17:26)
+  const existingRole = roleOf(existing?.role); // دور شاذ الصيغة (مراجعة 17:26)
   if (existingRole === 'owner') return 'owner-exists';
   // إعادة /adduser بلا دور بعد فشل تأكيد كانت تخفض مشرفًا لمشاهد صامتًا
   // (مراجعة 02:26): غياب الدور يعني «ما تغيّرش دور قائم»، والتخفيض
@@ -2221,7 +2235,7 @@ async function parseAddUser(env, text) {
     .run();
   // success:false من D1 كان يُعلن «اتضاف ✅» والقائمة بعده فاضية
   // (مراجعة 08:26 بتنفيذ): نجاح الكتابة يُثبت لا يُفترض.
-  if (!upsert || upsert.success === false || !(upsert.meta?.changes >= 1)) return 'write-failed'; // غياب النتيجة/دليل التغيير ليس نجاحًا (مراجعة 14:56 و15:26)
+  if (!upsert || upsert.success === false || !Number.isSafeInteger(upsert.meta?.changes) || upsert.meta.changes < 1) return 'write-failed'; // changes '2'/true نجاح معلن (مراجعة 03:56) // غياب النتيجة/دليل التغيير ليس نجاحًا (مراجعة 14:56 و15:26)
   // إعادة إضافة مشرف مشاهدته مقفولة نجحت ظاهريًا بلا إعلان القيد
   // المحفوظ (تدريب 17:56 منفذ): كل قيد محفوظ يُسمّى في رسالة النجاح.
   const genBumped = await bumpUserGen(env, telegramId); // أزرار شاشات قبل الإضافة تبطل (تدريب 18:26) وفشلها يُعلن (18:56)
@@ -2870,7 +2884,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // صف variant ('showTable ' بقيمة معاكسة) بقي بعد كتابة القانوني
           // فصار تعارضًا دائمًا يقفل الإظهار (مراجعة 19:26): الكتابة
           // تنظّف صيغ مفتاحها في نفس العملية.
-          const visClean = visWrite && visWrite.success !== false
+          const visWriteOk = visWrite && visWrite.success !== false && Number.isSafeInteger(visWrite.meta?.changes) && visWrite.meta.changes >= 1; // تنظيف قبل إثبات كتابة غيّر الإظهار ورسالة «ما اتغيّرش» (مراجعة 03:56)
+          const visClean = visWriteOk
             ? await env.DB.prepare(
               // صيغ المفتاح كلها (مسافة/خفي/كامل عرض) تُنظَّف بنفس طيّ
               // الجلب فلا تعارض أبدي بعد إصلاح المالك (19:26/22:56/02:26).
@@ -2882,7 +2897,6 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // (مراجعة 08:56 بتنفيذ): الفشل يظهر بنفس وضوح النجاح.
           // فشل تنظيف الصيغ أُعلن «ما اتكتبش» رغم نجاح الكتابة (مراجعة
           // 20:26): رسالة الكتابة ورسالة التنظيف منفصلتان كالحقيقة.
-          const visWriteOk = visWrite && visWrite.success !== false && visWrite.meta?.changes >= 1;
           const visCleanOk = visClean && visClean.success !== false;
           await reply(env, ctx, !visWriteOk
             ? `⚠️ الإعداد ما اتكتبش في قاعدة البيانات فما اتغيّرش — جرّب تاني.\n\n${screen.text}`
@@ -2963,7 +2977,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             // زر urole قديم على دور مجهول حجز الجيل (أبطل أزرار أحدث)
             // ثم رد «اتغيّر» كاذبًا (مراجعة 03:26): الرفض قبل حجز الجيل
             // وبتشخيص الدور نفسه.
-            if (action === 'urole' && !['admin', 'viewer'].includes(String(targetExists.role ?? '').trim().toLowerCase())) {
+            if (action === 'urole' && !['admin', 'viewer'].includes(roleOf(targetExists.role))) {
               const screen0 = await userDetailScreen(env, targetId);
               await reply(env, ctx, `⚠️ دور المستخدم ده غير معروف فزر تغيير الدور ما ينفعش عليه — صلّحه بـ/adduser أو الحذف وإعادة الإضافة.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
               return { handled: true, reason: 'unknown-role' };
@@ -3025,7 +3039,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتحذفش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'no-such-user' };
             }
-            const targetRole = String(target.role ?? '').trim().toLowerCase();
+            const targetRole = roleOf(target.role);
             if (targetRole === 'owner') {
               await reply(env, ctx, '⚠️ ده مالك — ما بيتحذفش من هنا.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'owner-protected' };
@@ -3045,7 +3059,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             const target = await env.DB.prepare(
               'SELECT telegram_id, display_name, role, can_view, can_edit, active FROM telegram_users WHERE telegram_id = ?',
             ).bind(targetId).first();
-            const targetRole2 = String(target?.role ?? '').trim().toLowerCase();
+            const targetRole2 = roleOf(target?.role);
             const fingerprint = target
               ? [await nameTag(targetRole2), target.can_view === 1 ? '1' : '0', target.can_edit === 1 ? '1' : '0', target.active === 1 ? '1' : '0', await nameTag(target.display_name)]
               : null;
