@@ -396,3 +396,16 @@ test('حارس الخطة 15:56: ناقصًا المنونة ومعدِّلات 
   assert.equal(normalizeStatus('حاضر\u20E3'), STATUS.PRESENT, 'keycap بعد حاضر');
   assert.equal(normalizeStatus('غائب\u20E3'), STATUS.ABSENT, 'keycap بعد غائب لا يخفي الغياب');
 });
+
+test('حارس الخطة 16:56: دارجة المجيء وهاء التاء المربوطة لا تسقط مجهولة', () => {
+  assert.equal(normalizeStatus('جه'), STATUS.PRESENT, 'جه سقطت مجهولة');
+  assert.equal(normalizeStatus('جت'), STATUS.PRESENT, 'جت سقطت مجهولة');
+  assert.equal(normalizeStatus('لسه مجاش'), STATUS.ABSENT, 'لسه مجاش لم تصفّر السلسلة');
+  assert.equal(normalizeStatus('لسه مجاتش'), STATUS.ABSENT, 'لسه مجاتش سقطت مجهولة');
+  assert.equal(computeStreak(10, ['لسه مجاش']).streak, 0, 'غياب دارج لم يصفّر');
+  assert.equal(normalizeStatus('حاضره'), STATUS.PRESENT, 'حاضره بالهاء سقطت مجهولة');
+  assert.equal(normalizeStatus('غائبه'), STATUS.ABSENT, 'غائبه بالهاء بلا حماية غياب');
+  assert.equal(normalizeStatus('مش موجوده'), STATUS.ABSENT, 'مش موجوده بالهاء سقطت مجهولة');
+  assert.equal(normalizeStatus('ناقصه'), STATUS.MISSING, 'ناقصه بالهاء سقطت مجهولة');
+  assert.equal(normalizeStatus('لسه جايه'), STATUS.FUTURE, 'لسه جايه بالهاء سقطت مجهولة');
+});

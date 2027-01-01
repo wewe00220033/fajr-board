@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "563"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "567"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 563,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 567,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7990,4 +7990,9 @@ test('حارس الخطة 16:26: قدرة في النص محمية وعلم اس
   assert.ok(present.length > 0 && absent.length > 0, 'أزرار تسجيل غائبة من شاشة النهاردة');
   assert.ok(present.every((b) => b.text.includes('حاضر')), 'زر present نصه مش حاضر');
   assert.ok(absent.every((b) => b.text.includes('غائب')), 'زر absent نصه مش غائب');
+});
+
+test('حارس الخطة 16:56: سر مكتوب بلوحة مفاتيح عربية يُحجب', () => {
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'admin-secret-xyz' }, 'log: شيةهى-سثؤقثف-ءغئ'), '«محجوب»', 'سر بلوحة عربية عدّى الحجب قابلًا للعكس');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'admin-secret-xyz' }, 'سليم'), 'سليم', 'اسم سليم اتحجب كاذبًا');
 });

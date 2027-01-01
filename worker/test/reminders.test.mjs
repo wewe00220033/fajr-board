@@ -1707,3 +1707,12 @@ test('حارس الخطة 16:26: خانة تذكير بتنوين بعد الأ�
   assert.equal(normReminderSlot('مسائيّ'), 'evening', 'شدّة كررت المسائي');
   assert.equal(dueReminderSlot({ date: '2027-01-02', hour: 11, complete: false, sentSlots: ['صباحاً'] }), null, 'سجل بتنوين بعد الألف كرر التذكير');
 });
+
+test('حارس الخطة 16:56: خانة الصبح/بالليل وصباح/مساء لا تكرر التذكير', async () => {
+  const { normReminderSlot } = await import('../src/reminders.js');
+  assert.equal(normReminderSlot('الصبح'), 'morning', 'الصبح كررت الصباحي');
+  assert.equal(normReminderSlot('صباح'), 'morning', 'صباح كررت الصباحي');
+  assert.equal(normReminderSlot('بالليل'), 'evening', 'بالليل كررت المسائي');
+  assert.equal(normReminderSlot('مساءً'), 'evening', 'مساءً بعد تجريد التنوين كررت المسائي');
+  assert.equal(normReminderSlot('مساء'), 'evening', 'مساء كررت المسائي');
+});

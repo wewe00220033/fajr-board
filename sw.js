@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v148';
+const CACHE = 'fajr-board-v149';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=148',
-  'app.js?v=148',
+  'styles.css?v=149',
+  'app.js?v=149',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -108,7 +108,7 @@ const bundleVersionOk = (html, version) => {
   // meta refresh/CSP مانعة تقتل الحزمة أو تحوّلها والمراجع سليمة فتُخزَّن
   // هوية ميتة وتحذف السابق السليم (مراجعة 14:56): أي http-equiv refresh
   // أو CSP بـ'none' على script/default رفض.
-  for (const mm of bare.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const mm of bare.matchAll(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) { // > داخل قيمة مقتبسة قطع الوسم ففات refresh/CSP (مراجعة 16:56)
     // كيانات في الوسم (ref&#114;esh) فكّها المتصفح وتجاهلها المسح،
     // وCSP بلا 'self' قتلت app.js وعدّت لأن الفحص طلب 'none' بس
     // (مراجعة 15:26): فكّ كيانات رقمية قبل الفحص، وأي refresh/CSP

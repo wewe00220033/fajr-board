@@ -21,7 +21,7 @@ export const REMINDER_WINDOWS = Object.freeze({
 export const normReminderSlot = (v) => {
   // تنوين بعد الألف/شدّة أفلتا فتكرر التذكير (تدريب 16:26): تجريد \p{M} كله.
   const s = (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, '');
-  return ({ 'صباحي': 'morning', 'صباحا': 'morning', 'صباحًا': 'morning', am: 'morning', 'مسائي': 'evening', 'مساءا': 'evening', 'مساءً': 'evening', pm: 'evening' })[s] ?? s;
+  return ({ 'صباحي': 'morning', 'صباحا': 'morning', 'صباح': 'morning', 'الصبح': 'morning', am: 'morning', 'مسائي': 'evening', 'مساءا': 'evening', 'مساء': 'evening', 'بالليل': 'evening', 'الليل': 'evening', pm: 'evening' })[s] ?? s; // دارجة الصبح/بالليل ومساء بعد تجريد التنوين كررت التذكير (تدريب+مراجعة 16:56)
 };
 
 // هاش بسيط حتمي (FNV-1a) — نفس التاريخ يدي نفس النتيجة دايمًا،

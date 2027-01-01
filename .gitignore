@@ -31,3 +31,9 @@ Desktop.ini
 *.p12
 id_rsa*
 credentials*.json
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*backup*.sql
+*.log
