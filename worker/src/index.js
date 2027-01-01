@@ -21,6 +21,7 @@ import {
   cairoNowParts,
   getBoardData,
   allowedOrigin,
+  safeBoardUrl,
   handleUpdate,
   isPublicSecret,
   INITIATIVE_START,
@@ -534,7 +535,11 @@ export default {
           && secrets.every((s) => typeof s === 'string' && s)
           && new Set(secrets).size === secrets.length
           && /^\d+:[A-Za-z0-9_-]+$/.test(secrets[2])
-          && !secrets.some((s) => secretIsPublic(env, s)));
+          && !secrets.some((s) => secretIsPublic(env, s))
+          // روابط/أوامر موجهة مكسورة وreadiness خضراء (مراجعة 06:26):
+          // BOARD_URL/ALLOWED_ORIGIN صالحان معًا وBOT_USERNAME بصيغة بوت.
+          && Boolean(safeBoardUrl(env))
+          && /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '')));
         if (ready) {
           try {
             const r = await env.DB.prepare(

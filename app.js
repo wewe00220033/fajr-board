@@ -1,4 +1,4 @@
-/* fajr-ui v127
+/* fajr-ui v128
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -312,14 +312,15 @@ function normalizeBoard(data, demo = false) {
         // غائبًا (تدريب 14:56 منفذ): تطبيع واحد عند حد القراءة.
         // نفس مجموعة shared/streaks بالضبط: نسخة الواجهة نقصت
         // LRM/RLM/WJ/SHY/ALM فسقط غياب حقيقي ناقصًا (تدريب 20:26 منفذ)
-        const norm = typeof status === 'string'
-          ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').trim() : '';
+        const normRaw = typeof status === 'string'
+          ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').replace(/\s+/g, ' ').trim() : '';
+        const norm = normRaw.replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '') || normRaw; // ترقيم طرفي كـshared (تدريب 06:26)
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
         // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
         const alias = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', '✓': 'present', '✔': 'present', '✅': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent' })[norm]; // نفس قائمة shared/streaks (مراجعة 15:26)
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' })[norm]; // مركّب كـshared (تدريب 06:26) // نفس قائمة shared/streaks (مراجعة 15:26)
         if (alias) {
           // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
           // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية

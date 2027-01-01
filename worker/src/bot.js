@@ -70,6 +70,11 @@ export function publicSecretForms(env) {
       // فسر يساويها عام رغم غيابها من الصيغ الكاملة (مراجعة 01:26)
       for (const seg of u.pathname.split('/').filter(Boolean)) { try { add(decodeURIComponent(seg)); } catch { add(seg); } }
       for (const label of u.hostname.split('.')) if (label.length >= 4) add(label);
+      // رابط مستودع GitHub مشتق من رابط Pages المنشور سرٌّ عام لا يُحسب
+      // (مراجعة 06:26): user.github.io/repo يعني github.com/user/repo.
+      const gh = u.hostname.match(/^([a-z0-9-]+)\.github\.io$/i);
+      const repo = u.pathname.split('/').filter(Boolean)[0];
+      if (gh && repo) { for (const f of [`github.com/${gh[1]}/${repo}`, `https://github.com/${gh[1]}/${repo}`, `http://github.com/${gh[1]}/${repo}`, `${gh[1]}/${repo}`]) { add(f); add(f + '/'); } }
     } catch { /* ليست رابطًا */ }
     if (k === 'BOT_USERNAME') {
       const name = v.replace(/^@/, '');
@@ -189,7 +194,7 @@ export const statusNormSql = (col) => {
     0xFEFF, 0xFFF9, 0xFFFA, 0xFFFB];
   const stripMarks = [...new Set([1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 1565, 847, 65038, 65039, ...cf])]
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
-  return `lower(trim(${fullwidthFoldSql(stripMarks)}, ${SQL_WS}))`;
+  return `lower(trim(${fullwidthFoldSql(stripMarks)}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -419,6 +424,7 @@ const settingsKeyFoldCte = () => {
   // يُجلب ولا يُشخَّص فيُتجاهل قصد الإخفاء صامتًا (مراجعة 05:56)
   for (const cp of [0x00AD,0x034F,0x061C,0x115F,0x1160,0x17B4,0x17B5,0x180B,0x180C,0x180D,0x180E,0x180F,0x200B,0x200C,0x200D,0x200E,0x200F,0x202A,0x202B,0x202C,0x202D,0x202E,0x2060,0x2061,0x2062,0x2063,0x2064,0x2066,0x2067,0x2068,0x2069,0x206A,0x206B,0x206C,0x206D,0x206E,0x206F,0x3164,0xFE00,0xFE01,0xFE02,0xFE03,0xFE04,0xFE05,0xFE06,0xFE07,0xFE08,0xFE09,0xFE0A,0xFE0B,0xFE0C,0xFE0D,0xFE0E,0xFE0F,0xFEFF,0xFFA0,0xFFF0,0xFFF1,0xFFF2,0xFFF3,0xFFF4,0xFFF5,0xFFF6,0xFFF7,0xFFF8,0xFFF9,0xFFFA,0xFFFB,0x0600,0x0601,0x0602,0x0603,0x0604,0x0605,0x06DD,0x070F,0x0890,0x0891,0x08E2,0x2065,0x13430,0x13431,0x13432,0x13433,0x13434,0x13435,0x13436,0x13437,0x13438,0x1BCA0,0x1BCA1,0x1BCA2,0x1BCA3,0x1D173,0x1D174,0x1D175,0x1D176,0x1D177,0x1D178,0x1D179,0x1D17A,0xE0001]) reps.push([cp, '']);
   for (let cp = 0xE0020; cp <= 0xE007F; cp += 1) reps.push([cp, '']); // وسم U+E0061 في مفتاح إعدادات (مراجعة 05:56)
+  reps.push([0xE0000, '']); for (let cp = 0xE0100; cp <= 0xE01EF; cp += 1) reps.push([cp, '']); // محددات تنويع/وسم U+E0100 في مفتاح إخفاء لا يُجلب ولا يُشخَّص (مراجعة 06:26)
   let cte = 's0 AS (SELECT key, value, key AS k FROM settings)';
   let stage = 0;
   for (let i = 0; i < reps.length; i += 9) {
@@ -441,7 +447,7 @@ export async function getSettings(env) {
   ).all(), 'settings').map((r) => {
     const dk = dbText(r.key); // القيمة BLOB تبقى نوعًا فاسدًا معلنًا كسياسة 17:56، المفتاح وحده يُفك
     return { ...r,
-      key: dk == null ? r.key : (({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[dk.normalize('NFKC').trim().toLowerCase()] ?? dk) }; // مفتاح BLOB لقصد إخفاء ضاع (مراجعة 03:26)
+      key: dk == null ? r.key : (({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[dk.normalize('NFKC').replace(/[\u{E0000}\u{E0100}-\u{E01EF}]/gu, '').trim().toLowerCase()] ?? dk) }; // توأم JS لطي SQL لمحددات التنويع (مراجعة 06:26) // مفتاح BLOB لقصد إخفاء ضاع (مراجعة 03:26)
   });
   // صفوف settings مكررة (قاعدة بلا PK): آخر-يكسب رهينة ترتيب الصفوف
   // (مراجعة 10:56 منفذة): المتطابق يُطوى والمتعارض يسقط للافتراضي معلنًا.
@@ -877,8 +883,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // expected=present، والمقارنة الحرفية قفلت الخلية للأبد (مراجعة 01:26
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
-  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔', '✅', 'ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'"; // ✅/كاملة العرض كـnormalizeStatus (تدريب+مراجعة 00:26) // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
-  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'";
+  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔', '✅', 'ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', 'حاضر ✅', 'حاضرة ✅', 'present ✅'"; // مركّب كـnormalizeStatus (تدريب 06:26) // ✅/كاملة العرض كـnormalizeStatus (تدريب+مراجعة 00:26) // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
+  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌'";
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -903,7 +909,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -3391,7 +3397,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       await sendMessage(env, chatId, committedEffect
         ? '⚠️ حصل خطأ بعد ما العملية بدأت تتنفذ — ممكن تكون اتنفذت فعلًا. راجع الحالة من القائمة قبل ما تعيد الضغط.'
         : 'حصل خطأ، جرّب تاني.', undefined, fetchFn, threadId).catch(() => {});
-    } else if (callback) {
+    } else if (callback && !callbackAnswered && err?.errorCode !== 429) { // إجابة ثانية بعد 429/إجابة مرسلة تفاقم الحظر (مراجعة 06:26)
       await answerCallback('حصل خطأ، جرّب تاني.');
     } else {
       // خطأ أمر نصي كان يُبتلع بلا أي رد (تدريب 17:14): رسالة صريحة،

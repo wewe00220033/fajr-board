@@ -43,6 +43,8 @@ const STATUS_ALIASES = new Map([
   ['future', STATUS.FUTURE],
   ['upcoming', STATUS.FUTURE],
   ['لسه جاي', STATUS.FUTURE],
+  ['حاضر ✅', STATUS.PRESENT], ['حاضرة ✅', STATUS.PRESENT], ['present ✅', STATUS.PRESENT], // مركّب اسم+إيموجي من استيراد جدول سقط مجهولًا (تدريب 06:26)
+  ['غائب ❌', STATUS.ABSENT], ['غائبة ❌', STATUS.ABSENT], ['absent ❌', STATUS.ABSENT],
 ]);
 
 /**
@@ -54,8 +56,12 @@ export function normalizeStatus(value) {
   if (typeof value !== 'string') return null;
   // كاملة العرض ｐｒｅｓｅｎｔ سقطت مجهولة (مراجعة 00:26): NFKC أولًا
   const key = value.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').replace(/\s+/g, ' ').trim() // طي بياض داخلي: «لسه  جاي»/تاب سقطت مجهولة (تدريب 02:56) // قصّ بعد التجريد: علامة+مسافة+حالة اختلفت JS عن SQL (تدريب 14:26) // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
-  if (!key) return null;
-  return STATUS_ALIASES.get(key) ?? null;
+  // ترقيم طرفي ملصق من إدخال يدوي/استيراد («غائب.»/«حاضر!») قلب غيابًا
+  // حقيقيًا مجهولًا مضخّمًا (تدريب 06:26): يُجرَّد الطرفان كـSQL توأمه.
+  if (STATUS_ALIASES.has(key)) return STATUS_ALIASES.get(key); // ؟/? alias نفسه لا يُجرَّد
+  const bare = key.replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '');
+  if (!bare) return null;
+  return STATUS_ALIASES.get(bare) ?? null;
 }
 
 /**
@@ -146,6 +152,9 @@ export function computeStreaks(participants, records, dates) {
     if (!(span >= 0) || span > 36600) { overCap = span > 36600; return sparseDates; }
     return Array.from({ length: span + 1 }, (_, i) => new Date(start + i * 86400000).toISOString().slice(0, 10));
   })();
+  // يوم متداخل بشكل فاسد (نص/مصفوفة/Map) ابتلع الغياب فجوة مضخّمة
+  // (تدريب+مراجعة 06:26): عقد اليوم كعقد الحاوية، رفض صريح لا ابتلاع.
+  for (const date of orderedDates) { const day = records?.[date]; if (day != null && (typeof day !== 'object' || Array.isArray(day) || day instanceof Map || day instanceof Set)) throw new TypeError(`computeStreaks: يوم ${date} لازم كائن عادي`); }
   const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
     // هوية getter متغيرة قُرئت 5 مرات فتفكك الكيان صامتًا (تدريب
@@ -198,10 +207,13 @@ export function computeStreaks(participants, records, dates) {
 export function dayCompleteness(participants, dayRecords) {
   if (participants != null && !Array.isArray(participants)) throw new TypeError('participants لازم مصفوفة');
   if (dayRecords != null && (typeof dayRecords !== 'object' || Array.isArray(dayRecords) || dayRecords instanceof Map || dayRecords instanceof Set)) throw new TypeError('dayRecords لازم كائن عادي');
-  const missingIds = [];
+  const missingIds = []; const seenIds = new Set();
   for (const participant of participants ?? []) {
     const pid = participant?.id; // لقطة + ملكية صريحة كـcomputeStreaks (تدريب 03:56)
     if (pid === null || pid === undefined || pid === '') throw new TypeError('dayCompleteness: مشارك بلا معرّف'); // null رمى خامًا (مراجعة 04:56)
+    // هوية مكررة 1/'1' أعطت اكتمالًا كاذبًا يوقف التذكير بينما باقي
+    // الأسطح ترفضها (تدريب 06:26): عقد واحد خصوصًا لدالة قرار الإيقاف.
+    if (seenIds.has(String(pid))) throw new Error(`dayCompleteness: duplicate id key ${String(pid)}`); seenIds.add(String(pid));
     const status = normalizeStatus(
       dayRecords && Object.hasOwn(dayRecords, pid) ? dayRecords[pid]
         : dayRecords && Object.hasOwn(dayRecords, String(pid)) ? dayRecords[String(pid)] : undefined,
