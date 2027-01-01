@@ -271,16 +271,18 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       '8289', '8290', '8291', '8298', '8300', '6158', '8234', '8235', '8236', '8237', '8238', '1536']
       .reduce((e, c) => `replace(${e}, char(${c}), '')`, col));
   const sentRows = assertD1Read(await env.DB.prepare(
-    `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ? OR trim(${normDateSql('date')}, ${SQL_WS}) = ?`,
+    `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS} || char(40,41,91,93,123,125,60,62,34,39,46)) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${SQL_WS} || char(40,41,91,93,123,125,60,62,34,39,46)) = ?` // أقواس/شرطة مائلة في السجل منعت الجلب أصلًا (مراجعة 09:56),
   ).bind(date, date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
-  const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…]+|[.!؟?،,؛;:…]+$/gu, ''); // سجل BLOB كرر التذكير (مراجعة 03:26)؛ ترقيم طرفي morning. كرره (مراجعة 09:26)
+  const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, ''); // سجل BLOB كرر التذكير (مراجعة 03:26)؛ ترقيم طرفي morning. كرره (مراجعة 09:26)
   const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC')
     .replace(/[٠-٩۰-۹]/g, (d) => String(d.codePointAt(0) % 16)) // أرقام عربية/فارسية كـnormDateSql (تدريب 08:56)
     .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim()
+    .replace(/^[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+|[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+$/gu, '') // (2027-01-01) كرر التذكير (مراجعة 09:56)
+    .replace(/^(\d{4})\/(\d{2})\/(\d{2})/, '$1-$2-$3') // فاصل / كرره كمان (مراجعة 09:56)
     .replace(/^(\d{4}-\d{2}-\d{2})[ T].*$/, '$1'); // substr في SQL يجلب لاحقة وقت ثم الترشيح كان يرفضها فيتكرر التذكير (مراجعة 09:26)
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');

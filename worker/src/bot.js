@@ -200,7 +200,7 @@ export const statusNormSql = (col) => {
   const wsFold = [9,10,11,12,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279]
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), ' ')`, fullwidthFoldSql(stripMarks));
   let collapsed = wsFold;
-  for (let i = 0; i < 8; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`;
+  for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
   return `lower(trim(${collapsed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
 };
 
@@ -828,7 +828,7 @@ const aliasSql = (words, symbols, extra) => {
   for (const w of words) forms.add(w);
   for (const s of symbols) forms.add(s);
   for (const w of words) for (const s of symbols) {
-    forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`);
+    forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`); forms.add(`${s}${w}`); // رمز ملزوق قبل الكلمة (❌غائب) JS يقبله وSQL لا فانقلب حاضرًا (مراجعة 09:56)
   }
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
@@ -1435,7 +1435,7 @@ const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07
 const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
   .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c]) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
   .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
-  .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
+  .replace(/[\u06CC\u06D2]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ توائم بلا مميّز (تدريب 09:56)
   .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه بلا مميّز (تدريب 17:26)
   .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية في الاسم كاللاتينية (تدريب 17:26)
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
@@ -1585,7 +1585,8 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
     if (note.length > room) { note = room > 1 ? graphemeCut(note, room - 1) : ''; if (/[\uD800-\uDBFF]$/.test(note)) note = note.slice(0, -1); note = note ? `${note}…` : '…'; }
     lines.push(note);
   }
-  return [...lines, ...tailLines].join('\n');
+  return [...lines, ...tailLines].join('\n')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD'); // surrogate وحيد مرّ بلا قص فرفضه Telegram (تدريب 09:56)
 };
 
 // ── شاشات البوت ───────────────────────────────────────────────────────────

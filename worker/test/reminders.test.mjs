@@ -1563,3 +1563,47 @@ test('حارس الخطة 09:26: سجل تذكير بلاحقة وقت لا يع
   assert.equal(fetches, 0, 'إرسال فعلي رغم سجل الخانة بلاحقة وقت');
   db.close();
 });
+
+test('حارس الخطة 09:56: سجل تذكير بأقواس وشرطة مائلة لا يعيد الإرسال', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  for (const [date, slot] of [['(2026-12-29)', '(morning)'], ['2026/12/29', '"morning"'], ['2026-12-29.', 'morning.']]) {
+    const db = new DatabaseSync(':memory:');
+    db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+    db.exec('DROP TABLE reminder_log; CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT)'); // جدول قديم بلا CHECK
+    db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(date, slot);
+    const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+      async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+        return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+    let fetches = 0;
+    const out = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+      new Date('2026-12-29T09:00:00Z'), async () => { fetches += 1; throw new Error('no send'); });
+    assert.equal(out.sent, false, `تذكير مكرر فوق سجل ${date} ${slot}`);
+    assert.equal(fetches, 0, `إرسال فعلي رغم سجل ${date} ${slot}`);
+    db.close();
+  }
+});
+
+test('حارس الخطة 09:56: انتقالا التوقيت الصيفي المصري لا يكرران خانة ولا يسقطان يومًا', () => {
+  // تدريب 09:56 صمد: تثبيت الانتقالين (00 مختفية ربيعًا و23 مكررة خريفًا)
+  for (const start of ['2026-04-22T00:00:00Z', '2026-10-28T00:00:00Z']) {
+    const sentByDay = new Map();
+    const dates = [];
+    for (let h = 0; h < 24 * 5; h += 1) {
+      const now = new Date(Date.parse(start) + h * 3600e3);
+      const { date, hour } = cairoNowParts(now);
+      if (!dates.includes(date)) dates.push(date);
+      const sentSlots = [...(sentByDay.get(date) ?? [])];
+      const slot = dueReminderSlot({ date, hour, complete: false, sentSlots });
+      if (slot) {
+        assert.ok(!sentSlots.includes(slot), `خانة ${slot} مكررة في ${date}`);
+        sentByDay.set(date, [...sentSlots, slot]);
+      }
+    }
+    for (const date of dates.slice(1, -1)) {
+      assert.deepEqual([...(sentByDay.get(date) ?? [])].sort(), ['evening', 'morning'], `يوم ${date} بلا خانتيه حول الانتقال`);
+    }
+  }
+});

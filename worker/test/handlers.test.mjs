@@ -7470,3 +7470,51 @@ test('حارس الخطة 08:56: غياب ببياض مزدوج محفوظ وت�
   assert.ok(calls.includes('sendMessage'), 'تعديل بهوية فقط اتحسب نجاحًا بلا بديل');
   db.close();
 });
+
+test('حارس الخطة 09:56: رمز ملزوق قبل الكلمة وبياض طويل وتوائم وsurrogate', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO participants (id, name, active) VALUES (11, 'أحمد', 1), (12, 'سليم', 1)").run();
+  db.exec('DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id))'); // جدول قديم بلا CHECK حالة
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-29', 11, '❌غائب')").run();
+  db.prepare('INSERT INTO records (date, participant_id, status) VALUES (?, 12, ?)').run('2026-12-29', 'غير' + ' '.repeat(300) + 'حاضر');
+  const DB = { prepare: (sql) => ({ bind(...a) { this.a = a; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.a ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.a ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.a ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  // مراجعة 09:56: ❌غائب وبياض >256 كانا يفلتان من قوائم SQL فينقلبان حاضرًا
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-29', participantId: 11, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'رمز ملزوق قبل الكلمة انقلب حاضرًا');
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-29', participantId: 12, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'غياب ببياض طويل انقلب حاضرًا');
+  db.close();
+  // تدريب 09:56: توائم ڪ/ے/ۀ/ⲁ بلا مميّز
+  const labels = displayLabels([
+    { id: 1, name: 'كارما' }, { id: 2, name: '\u06AAارما' },
+    { id: 3, name: 'هدى' }, { id: 4, name: 'هد\u06D2' },
+    { id: 5, name: 'فاطمة' }, { id: 6, name: 'فاطم\u06C0' },
+    { id: 7, name: 'Karma' }, { id: 8, name: 'K\u2C81rma' },
+  ]);
+  for (const [id, label] of labels) assert.match(label, new RegExp(`\\(#${id}\\)$`), `توأم 09:56 بلا مميّز: ${label}`);
+  // تدريب 09:56: surrogate وحيد مرّ بلا قص فيرفضه Telegram
+  const out = fitTelegramText(['عنوان\uD800'], ['بند\uDC00'], ['ذيل']);
+  assert.doesNotMatch(out, /[\uD800-\uDFFF]/, 'surrogate وحيد في مخرج fitTelegramText');
+});
+
+test('حارس الخطة 09:56: افتراضيات readiness دلالية لا حرفية', async () => {
+  const tables = [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','claim_token','done']]];
+  const dflts = { 'participants.base_streak': '(0)', 'participants.sort': '+0', 'participants.active': "'1'", 'processed_updates.done': '((0))', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''" };
+  const mkDb = (extra) => ({ prepare: (sql) => ({ bind() { return this; },
+    all: async () => ({ success: true, results: sql.includes('pragma_table_info')
+      ? [...tables.flatMap(([t, cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: 0, dflt_value: dflts[t + '.' + name] ?? null }))), ...(extra ? [extra] : [])]
+      : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }]
+      : sql.includes('pragma_index_list') ? []
+      : tables.map(([name]) => ({ name })) }),
+    first: async () => null, run: async () => ({ success: true }) }) });
+  const base = { BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-0956', ADMIN_TOKEN: 'a-0956', BOT_TOKEN: '424242424:b0956', WEBHOOK_SECRET: 'w-0956' };
+  // (0)/+0/'1'/((0)) صيغ سليمة دلاليًا: أحمر كاذب قبل الإصلاح
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: mkDb(null) })).status, 200, 'readiness حمراء فوق افتراضيات سليمة الصيغة');
+  // عمود زائد NOT NULL DEFAULT NULL يكسر أول إدراج: أخضر كاذب قبل الإصلاح
+  const blocking = { t: 'records', name: 'extra_col', type: 'TEXT', pk: 0, notnull: 1, dflt_value: 'NULL' };
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: mkDb(blocking) })).status, 503, 'readiness خضراء فوق عمود زائد DEFAULT NULL مانع');
+});

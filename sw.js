@@ -9,14 +9,16 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v134';
+const CACHE = 'fajr-board-v135';
+// علامة v135 طابقت v1350 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
+const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=134',
-  'app.js?v=134',
+  'styles.css?v=135',
+  'app.js?v=135',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -124,7 +126,7 @@ const precacheOne = async (cache, asset, generation) => {
   if (/^(?:app\.js|styles\.css)\?v=\d+$/.test(asset)) {
     const version = CACHE.match(/v(\d+)$/)?.[1];
     const text = await response.clone().text();
-    if (!version || !text.slice(0, 64).includes(`fajr-ui v${version}`) /* علامة بذيل ملف قديم عدّت: العلامة في الرأس فقط (مراجعة 01:26) */) {
+    if (!version || !hasUiMark(text, version) /* علامة بذيل ملف قديم عدّت: العلامة في الرأس فقط (مراجعة 01:26) */) {
       throw new Error('precache asset version marker mismatch: ' + asset);
     }
   }
@@ -151,7 +153,7 @@ const runtimeVersionOk = async (request, response, isNavigate) => {
     return bundleVersionOk(html, version);
   }
   if (/\/(?:app\.js|styles\.css)$/.test(pathname)) {
-    return (await response.clone().text()).slice(0, 64).includes(`fajr-ui v${version}`);
+    return hasUiMark(await response.clone().text(), version);
   }
   return true;
 };
@@ -243,7 +245,7 @@ self.addEventListener('activate', (event) => {
           try {
             const text = await withTimeout(hit.clone().text(), 1500, '');
             if (ASSETS[i] === './' || ASSETS[i] === 'index.html') return bundleVersionOk(text, version);
-            return text.slice(0, 64).includes(`fajr-ui v${version}`) /* علامة بذيل ملف قديم عدّت: العلامة في الرأس فقط (مراجعة 01:26) */;
+            return hasUiMark(text, version) /* علامة بذيل ملف قديم عدّت: العلامة في الرأس فقط (مراجعة 01:26) */;
           } catch { return false; }
         }));
         const complete = matched.length === ASSETS.length && identity.every(Boolean);

@@ -573,12 +573,19 @@ export default {
               // عمود زائد NOT NULL بلا افتراضي (ترحيل/استعادة جزئية) يكسر كل
               // إدراج وreadiness خضراء (مراجعة 02:56)؛ زائد بافتراضي/قابل
               // للفراغ ترحيل مشروع يعدّي.
+              const normDflt = (v) => { // افتراضي دلالي لا حرفي: (0)/+0/'0' سليمة وDEFAULT NULL مانع (مراجعة 09:56)
+                if (v === null || v === undefined) return v;
+                let s = String(v).trim();
+                while (/^\(.*\)$/.test(s)) s = s.slice(1, -1).trim();
+                if (/^'[0-9]+'$/.test(s)) s = s.slice(1, -1);
+                return s.replace(/^\+(?=[0-9])/, '').toUpperCase() === 'NULL' ? 'NULL' : s.replace(/^\+(?=[0-9])/, '');
+              };
               const extraBlocking = (cols?.results ?? []).some((x) => !need.includes(`${x.t}.${x.name}`)
-                && Number(x.notnull) === 1 && (x.dflt_value === null || x.dflt_value === undefined));
+                && Number(x.notnull) === 1 && (normDflt(x.dflt_value) == null || normDflt(x.dflt_value) === 'NULL'));
               // افتراضي عمود حالة بقيمة نهائية (done DEFAULT 1 من استعادة)
               // يولّد كل حجز متممًا وreadiness خضراء (تدريب 09:26): دلالة
               // الافتراضيات جزء من جرد البنية لا وجود الأعمدة فقط.
-              const dfltOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, x.dflt_value === undefined ? undefined : x.dflt_value === null ? null : String(x.dflt_value).trim()])); // undefined غياب الحقل من موك، وnull الحقيقي من pragma بلا افتراضي
+              const dfltOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, x.dflt_value === undefined ? undefined : x.dflt_value === null ? null : normDflt(x.dflt_value)])); // undefined غياب الحقل من موك، وnull الحقيقي من pragma بلا افتراضي
               const wantDflt = { 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0' };
               const defaultsOk = Object.entries(wantDflt).every(([c, v]) => dfltOf.get(c) === undefined || dfltOf.get(c) === v);
               ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking && defaultsOk
