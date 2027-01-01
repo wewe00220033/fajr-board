@@ -1,4 +1,4 @@
-/* fajr-ui v129
+/* fajr-ui v130
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -319,8 +319,15 @@ function normalizeBoard(data, demo = false) {
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
         // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
-        const alias = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', '✓': 'present', '✔': 'present', '✅': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' })[norm]; // مركّب كـshared (تدريب 06:26) // نفس قائمة shared/streaks (مراجعة 15:26)
+        const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', '✓': 'present', '✔': 'present', '✅': 'present',
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
+        const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
+          for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['❌','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent']]) {
+            const word = norm.startsWith(sym) ? norm.slice(sym.length).trim() : norm.endsWith(sym) ? norm.slice(0, -sym.length).trim() : null;
+            if (word) return aliasTable[word] === cls ? cls : undefined;
+          }
+          return undefined;
+        })();
         if (alias) {
           // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
           // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية
@@ -402,7 +409,7 @@ function normalizeBoard(data, demo = false) {
     seedDay: isValidKey(data.seedDay) ? data.seedDay : null,
     // مقارنة نوع ميتة: p.id نصي بعد canonId والمقارنة ضد رقم فالمرئي
     // لم يُستبعد أبدًا، ومعزول نصي سقط كليًا (مراجعة 13:56): canon للكل.
-    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)).map(Number))] : [],
+    isolatedParticipantIds: Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participantIds.has(id)).map(Number))] : [], // Set جاهزة: some لكل معرّف جعل التطبيع تربيعيًا (تدريب 07:26)
     // تشخيص المعزول وصل API للمشرف وسقط في التطبيع فالويب بلا معرّف
     // ولا سبب (مراجعة 23:26): يمر منظفًا بحد معلن كالبوت.
     // قصّ التشخيصات عند 10 بلا إعلان الباقي أخفى معزولين عن المشرف
@@ -411,7 +418,7 @@ function normalizeBoard(data, demo = false) {
       ? data.isolatedDiagnostics.filter((d) => d && (Number.isSafeInteger(d.id) || d.id === 'non-numeric-id' || d.id === 'blob-id') && typeof d.reason === 'string').slice(0, 10).map((d) => ({ id: d.id, reason: d.reason.slice(0, 80) })) : [],
     isolatedDiagnosticsTotal: Array.isArray(data.isolatedDiagnostics)
       ? data.isolatedDiagnostics.filter((d) => d && (Number.isSafeInteger(d.id) || d.id === 'non-numeric-id' || d.id === 'blob-id') && typeof d.reason === 'string').length : 0,
-    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participants.some((p) => p.id === id)))].length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد من طول القائمة الخام اخترع معزولًا شبحًا من مرئي/مكررات (تدريب 22:56)؛ المنظفة بس
+    isolatedCount: (() => { const ids = Array.isArray(data.isolatedParticipantIds) ? [...new Set(data.isolatedParticipantIds.map((id) => canonId(id)).filter((id) => id && !participantIds.has(id)))].length : 0; const n = data.isolatedCount; return Number.isSafeInteger(n) && n >= 0 ? Math.max(n, ids) : ids; })(), // عدّاد من طول القائمة الخام اخترع معزولًا شبحًا من مرئي/مكررات (تدريب 22:56)؛ المنظفة بس
   };
 }
 
@@ -682,7 +689,7 @@ async function fetchBoardData() {
     // بديل توكن المشرف كان يعمل عند 401/403 بس: خطأ شبكة أو 200 بجسم
     // فاسد/HTML من وسيط كان ينزّل المشرف للتجريبي رغم مسار Bearer نظيف
     // بلا ?view= قد ينجح (مراجعة 04:26). أي فشل أساسي يجرب البديل.
-    if (!apiAdminToken()) throw primaryError;
+    if (!apiAdminToken() || !state.viewToken) throw primaryError; // بلا viewToken الأساسي Bearer وحده فالبديل نسخة مطابقة: طلب ومهلة مضاعفان (مراجعة 07:26)
     // مهلة مستقلة للبديل تشمل قراءة الجسم: مسح المؤقت عند الترويسات
     // كان يعلّق الصفحة لو الجسم وقف بعدها (تدريب/مراجعة 21:26)،
     // وسبب الوضع قيمة مرجعة لا أثر جانبي يفلت من حارس تسلسل التحديث.

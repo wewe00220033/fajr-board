@@ -888,8 +888,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // expected=present، والمقارنة الحرفية قفلت الخلية للأبد (مراجعة 01:26
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
-  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔', '✅', 'ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', 'حاضر ✅', 'حاضرة ✅', 'present ✅'"; // مركّب كـnormalizeStatus (تدريب 06:26) // ✅/كاملة العرض كـnormalizeStatus (تدريب+مراجعة 00:26) // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
-  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌'";
+  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔', '✅', 'ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', 'حاضر ✅', 'حاضرة ✅', 'present ✅', 'حضور ✅', 'حاضر ✓', 'حاضر ✔', 'حاضرة ✓', 'حضور ✓', 'present ✓', '✅ حاضر', '✅ حاضرة', '✅ حضور', '✅ present', 'حاضر✅', 'حاضرة✅', 'حضور✅', 'present✅'"; // مركّب كـnormalizeStatus (تدريب 06:26) // ✅/كاملة العرض كـnormalizeStatus (تدريب+مراجعة 00:26) // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
+  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌', 'غايب ❌', 'غايبة ❌', 'غياب ❌', 'غائب ✗', 'غايب ✗', 'غياب ✗', '❌ غائب', '❌ غايب', '❌ غياب', '❌ absent', 'غائب❌', 'غايب❌', 'غياب❌', 'absent❌'";
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -914,7 +914,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌', 'غايب ❌', 'غايبة ❌', 'غياب ❌', 'غائب ✗', 'غايب ✗', 'غياب ✗', '❌ غائب', '❌ غايب', '❌ غياب', '❌ absent', 'غائب❌', 'غايب❌', 'غياب❌', 'absent❌')` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -1253,6 +1253,12 @@ export function allowedOrigin(env) {
     // مطابقة Origin المتصفح صامتًا وزر اللوحة يخفي الكسر (مراجعة 13:26).
     if (url.hostname.endsWith('.')) url.hostname = url.hostname.slice(0, -1);
     if (url.hostname.endsWith('.')) return null; // نقطتان أخيرتان: البوت قبله والأصل كسر CORS (مراجعة 19:56)
+    // منفذ 0 ومضيف بنقطة بادئة/شرطة سفلية/بلا نقطة عدّوا صامتًا فالصحة
+    // خضراء فوق رابط ميت (تدريب 07:26): new URL يثبت التحليل لا القانونية.
+    if (url.port === '0') return null;
+    const host = url.hostname;
+    if (!local && !/^\[[0-9a-f:]+\]$/.test(host)
+      && (!host.includes('.') || host.split('.').some((label) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label)))) return null;
     return url.origin;
   } catch { return null; }
 }
@@ -2668,7 +2674,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // قطع زائدة في أفعال قرائية/إفصاحية كانت تُبتلع وتنفّذ (menu:extra
       // يعرض رابط المشرف) عكس set/vis الصارمة (مراجعة 06:56 منفذة).
       const arity = { menu: 0, board: 0, user: 1, udel: 1, udel2: 6 }; // rec/users: صفحة اختيارية تُفحص عند الاستعمال
-      if (action in arity && args.length !== arity[action]) {
+      // in موروثة: constructor دخل فرع arity ونجا بصدفة نوع (تدريب 07:26)
+      if (Object.hasOwn(arity, action) && args.length !== arity[action]) {
         await answerCallback('طلب غير صالح.');
         return { handled: true, reason: 'bad-request' };
       }
@@ -2839,7 +2846,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
+              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌', 'غايب ❌', 'غايبة ❌', 'غياب ❌', 'غائب ✗', 'غايب ✗', 'غياب ✗', '❌ غائب', '❌ غايب', '❌ غياب', '❌ absent', 'غائب❌', 'غايب❌', 'غياب❌', 'absent❌') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد

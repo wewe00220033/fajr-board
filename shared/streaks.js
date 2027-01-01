@@ -61,7 +61,18 @@ export function normalizeStatus(value) {
   if (STATUS_ALIASES.has(key)) return STATUS_ALIASES.get(key); // ؟/? alias نفسه لا يُجرَّد
   const bare = key.replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '');
   if (!bare) return null;
-  return STATUS_ALIASES.get(bare) ?? null;
+  const direct = STATUS_ALIASES.get(bare);
+  if (direct) return direct;
+  // مركّب كلمة+رمز بكل الإملاءات («غايب ❌»/«حضور ✅»/«حاضر✓»/«✅ حاضر»)
+  // سقط مجهولًا فانقلب غياب مصري حاضرًا بلا تسمية (مراجعة 07:26): رمز
+  // طرفي واحد يُفكّ ويُشترط تطابق معناه مع الكلمة، والمتعارض مجهول.
+  for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT],
+    ['❌', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT]]) {
+    const word = bare.startsWith(sym) ? bare.slice(sym.length).trim()
+      : bare.endsWith(sym) ? bare.slice(0, -sym.length).trim() : null;
+    if (word) return STATUS_ALIASES.get(word) === cls ? cls : null;
+  }
+  return null;
 }
 
 /**

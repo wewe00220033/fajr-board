@@ -7037,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "504"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "506"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 504,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 506,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7337,4 +7337,36 @@ test('حارس الخطة 06:56: رد Telegram مشوّه غامض وصف D1 ف�
   db2.close();
   assert.equal(readyBad.status, 503, 'فشل شاهد البذرة أبقى readiness خضراء');
   db.close();
+});
+
+test('حارس الخطة 07:26: أصل قانوني ومركّب حالة وcallback بروتوتايب', async () => {
+  const { allowedOrigin } = await import('../src/bot.js');
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  // تدريب 07:26: منفذ 0/نقطة بادئة/شرطة سفلية/مضيف بلا نقطة عدّوا صامتًا
+  for (const bad of ['https://example.com:0', 'https://.example.com', 'https://exa_mple.com', 'https://intranet']) {
+    assert.equal(allowedOrigin({ ALLOWED_ORIGIN: bad }), null, `أصل ميت مقبول: ${bad}`);
+  }
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://wewe00220033.github.io' }), 'https://wewe00220033.github.io');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://localhost:8787' }), 'http://localhost:8787');
+  // مراجعة 07:26: مركّب كلمة+رمز بكل الإملاءات، والمتعارض مجهول لا قلب صامت
+  assert.equal(normalizeStatus('غايب ❌'), 'absent');
+  assert.equal(normalizeStatus('حضور ✅'), 'present');
+  assert.equal(normalizeStatus('حاضر✅'), 'present');
+  assert.equal(normalizeStatus('✅ حاضر'), 'present');
+  assert.equal(normalizeStatus('حاضر ❌'), null);
+  assert.equal(normalizeStatus('غائب ✅'), null);
+  const botSrc = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
+  for (const item of ["'غايب ❌'", "'حضور ✅'", "'حاضر✅'"]) {
+    assert.ok(botSrc.includes(item), `قائمة SQL ناقصة مركّب: ${item}`);
+  }
+  // تدريب 07:26: أسماء Object.prototype تصنيفها زر غير معروف لا طلب فاسد
+  const fake = fakeDb();
+  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+    { headers: { 'content-type': 'application/json' } });
+  for (const data of ['constructor:x', 'toString', '__proto__:x', 'hasOwnProperty']) {
+    const res = await handleUpdate(
+      { callback_query: { id: 'cb-proto', from: { id: 999 }, data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
+    assert.equal(res.reason, 'unknown-callback', `تصنيف بروتوتايب غلط: ${data}`);
+  }
 });
