@@ -289,3 +289,12 @@ test('حارس الخطة 04:26: قيمة حد سقف القرن نفسها مق
   assert.equal(computeStreak(36600, []).streak, 36600, 'حد 36600 نفسه صُفّر');
   assert.equal(computeStreak(36601, []).streak, 0);
 });
+
+test('حارس الخطة 04:56: مدى فوق سقف القرن فجوة معلنة وعنصر شاذ مؤقت', () => {
+  const out = computeStreaks([{ id: 1 }], { '1900-01-01': { 1: 'present' }, '2026-01-01': { 1: 'present' } });
+  assert.equal(out['1'].provisional, true, 'فجوة قرن اختفت عند تجاوز السقف');
+  assert.ok(out['1'].provisionalDays > 36600);
+  assert.deepEqual(computeStreak(0, [Object.create(null)]), { streak: 0, provisional: true, provisionalDays: 1 });
+  assert.throws(() => computeStreaks([null], {}), TypeError);
+  assert.throws(() => dayCompleteness([null], {}), TypeError);
+});

@@ -349,6 +349,11 @@ export const scrubSecrets = (env, text) => {
         // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
         // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
         || (hex.length >= 8 && punctForms.some((f) => f.toLowerCase().includes(hex)))
+        // مشتقة مفصولة بفاصل غير ترقيمي (★/🌙) فلتت لأن الجوهر للخام بس
+        // (مراجعة 04:56 منفذة): جوهر المشتقات يقارن بجوهر الحقل.
+        || [...b64Forms, hex, hexReversed, hexOfReversed, b64OfReversed, ...b64Reversed, ...derivedForms]
+          .some((b) => coreSquash(b).length >= 8 && (coreForms.some((f) => f.includes(coreSquash(b)))
+            || (!/\p{Script=Arabic}/u.test(v) && coreNoArabic.some((f) => f.includes(coreSquash(b))))))
         || (reversed && punctForms.some((f) => f.includes(punctSquash(reversed))))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
@@ -447,7 +452,7 @@ export async function getSettings(env) {
       console.error('settings value non-text type:', r.key);
     }
     if (conflictKeys.has(r.key)) continue;
-    if (r.key in raw && String(raw[r.key]) !== String(r.value)) {
+    if (r.key in raw && (typeof raw[r.key] !== typeof r.value || String(raw[r.key]) !== String(r.value))) { // 123 و'123' رهينة ترتيب بلا تعارض (مراجعة 04:56)
       conflictKeys.add(r.key); delete raw[r.key];
       console.error('settings duplicate conflict dropped:', r.key);
       continue;
@@ -649,8 +654,11 @@ export async function getBoardData(env) {
   }
   // sort نصي رتّبه SQL معجميًا والويب أخّره كله فتباعد ترتيب البوت عن
   // الموقع لنفس الأشخاص (مراجعة 00:56): إعادة فرز بمفتاح حمولة الويب.
-  const sortNum = (v0) => { const v = dbText(v0) ?? v0; return (typeof v === 'number' && Number.isFinite(v)) ? v
-    : (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(foldNd(v.trim().normalize('NFKC')))) ? Number(foldNd(v.trim().normalize('NFKC'))) : null; }; // sort BLOB رقمي كالنصي (مراجعة 03:56)
+  // sort نصي ضخم صار Infinity فخرج null في JSON وتباعد ترتيب البوت عن
+  // الويب بلا عدّاد (مراجعة 04:56 منفذة): سقف آمن للفرعين وغيره فاسد معلن.
+  const sortNum = (v0) => { const v = dbText(v0) ?? v0; const n = typeof v === 'number' ? v
+    : (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(foldNd(v.trim().normalize('NFKC')))) ? Number(foldNd(v.trim().normalize('NFKC'))) : null;
+    return n !== null && Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER ? n : null; }; // sort BLOB رقمي كالنصي (مراجعة 03:56)
   const sortKey = (p) => sortNum(p.sort) ?? (p.sort === -Infinity ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER); // sort='٢' آخر القائمة بلا سبب (مراجعة 01:26)
   const validParticipants = [...byParticipantId.values()]
     .filter((p) => !conflictParticipantIds.has(p.id))
@@ -661,7 +669,16 @@ export async function getBoardData(env) {
   // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
   // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
   const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0; let unknownStatusCount = 0; let invalidParticipantFieldCount = 0;
+  const seenRecordRows = new Set();
   for (const row of recordsRes.results) {
+    // صف مشارك مكرر متطابق ضاعف كل سجل في JOIN فتضاعفت العدّادات
+    // (مراجعة 04:56 منفذة): صفوف سجل متطابقة تمامًا تُطوى مرة واحدة.
+    const rowKey = [row.date, row.participant_id, row.raw_participant_id, row.status]
+      .map((v) => (v instanceof ArrayBuffer || ArrayBuffer.isView(v))
+        ? `blob:${[...new Uint8Array(v instanceof ArrayBuffer ? v : v.buffer, v.byteOffset ?? 0, v.byteLength)].join(',')}`
+        : `${typeof v}:${String(v)}`).join('|');
+    if (Number.isSafeInteger(row.participant_id) && seenRecordRows.has(rowKey)) continue; // يتيم BLOB متماثل يبقى مميزًا (19:56)
+    seenRecordRows.add(rowKey);
     if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
       orphanRecordCount += 1;
       const rawId = row.raw_participant_id;
@@ -997,7 +1014,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   for (const x of lateAll) {
     const st = await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')
       .bind(date, x.id).first().catch(() => null);
-    if (normalizeStatus(st?.status) !== 'present') late.push(x);
+    if (normalizeStatus(dbText(st?.status) ?? st?.status) !== 'present') late.push(x); // BLOB حاضر أُعلن ناقصًا كاذبًا (تدريب 04:56)
   }
   // معزول ظهر أثناء الحلقة اختفى من isolated وlate معًا فأُعلن نجاح
   // كلي ثم حذّرت الشاشة التالية (مراجعة 13:26): إعادة حساب من after.
@@ -2803,7 +2820,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               // 17:14 منفذة): قصّ معلن بعدد الباقي والبصمة تحمل الكل.
               // اسم مزوّر «أحمد (#1)» بره نظام التمييز ضلّل التأكيد
               // (مراجعة 18:56): تسميات على كل النشطين لا الغائبين بس.
-              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id').all(), 'participants'); const labels = displayLabels(all.map((p) => ({ ...p, name: scrubSecrets(env, p.name) }))); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(scrubSecrets(env, r.name))); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
+              `⚠️ يوم ${date} فيه غياب مسجل (${absentRows.length}): ${await (async () => { const all = assertD1Read(await env.DB.prepare('SELECT id, name, base_streak, sort FROM participants WHERE active = 1 ORDER BY sort IS NULL, sort, id').all(), 'participants'); const labels = displayLabels(dedupeParticipants(all).map((p) => ({ ...p, name: scrubSecrets(env, p.name) }))); return (() => { const names = absentRows.map((r) => labels.get(String(r.id)) ?? safeName(scrubSecrets(env, r.name))); const out = []; let used = 0; for (const n of names.slice(0, 20)) { if (used + n.length > 2500) break; out.push(n); used += n.length + 2; } return out.join('، ') + (out.length < names.length ? ` … و${names.length - out.length} تانيين` : ''); })(); })()}.\n«الكل حاضر» هيقلبهم حاضر. متأكد؟`,
               inline([
                 [btn('✅ أيوه، الكل حاضر', `all:${date}:force:${await snapshotTag(currentIds)}`)],
                 [btn('⬅️ القائمة الرئيسية', 'menu')],

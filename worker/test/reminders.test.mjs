@@ -1487,3 +1487,9 @@ test('حارس الخطة 01:26: نطاق تاريخ التذكير مسقوف �
   assert.ok(reminderTimesForDate('2100-12-31').morning.hour >= 9);
   assert.ok(reminderTimesForDate('2025-01-01').evening.hour >= 21);
 });
+
+test('حارس الخطة 04:56: complete=1 أو نصية لا تكتم التذكير (طفرة == تسربت)', () => {
+  const base = { date: '2026-12-28', hour: 11, sentSlots: [] };
+  assert.equal(dueReminderSlot({ ...base, complete: 1 }), 'morning');
+  assert.equal(dueReminderSlot({ ...base, complete: '1' }), 'morning');
+});

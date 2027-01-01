@@ -85,7 +85,7 @@ export function computeStreak(baseStreak, statuses) {
       provisionalDays = 0;
     } else if (status === STATUS.PRESENT) {
       streak += 1;
-    } else if (raw !== null && raw !== undefined && String(raw).replace(/[\p{Cf}\u061D\u034F\uFE0E\uFE0F]/gu, '').trim() !== '' && status === null) { // خفي-فقط فجوة كالمسافة لا مجهول (مراجعة 02:26)
+    } else if (raw !== null && raw !== undefined && status === null && (typeof raw !== 'string' || raw.replace(/[\p{Cf}\u061D\u034F\uFE0E\uFE0F]/gu, '').trim() !== '')) { // خفي-فقط فجوة كالمسافة لا مجهول (مراجعة 02:26)؛ عنصر بلا toString رمى خامًا (مراجعة 04:56)
       // قيمة غير معروفة غير فارغة (غلطة/فساد مصدر) مش فجوة: ما تضخّمش
       // السلسلة كحاضر مؤقت، وتتعلم مؤقتة لحد ما تتصلح (مراجعة 13:26).
       provisionalDays += 1;
@@ -135,19 +135,23 @@ export function computeStreaks(participants, records, dates) {
   // (تدريب 20:26 منفذ: حاضر 22 وحاضر 31 بلا بينهما = سلسلة مؤكدة):
   // الافتراضي يملأ كل يوم بين أول وآخر مفتاح فيُحسب الناقص مؤقتًا،
   // والقائمة الصريحة تبقى عقد المستدعي كما هي (اختبار الكبيسة).
+  // مدى فوق سقف القرن رجع متناثرًا صامتًا فسلسلة قرن صارت مؤكدة من
+  // يومين (تدريب 04:56 منفذ): الفجوة تُحسب حسابيًا بلا ملء ولا تغيير دلالة.
+  let overCap = false;
   const orderedDates = (() => {
     if (dates || sparseDates.length < 2) return sparseDates;
     const start = Date.parse(sparseDates[0] + 'T00:00:00Z');
     const end = Date.parse(sparseDates[sparseDates.length - 1] + 'T00:00:00Z');
     const span = Math.round((end - start) / 86400000);
-    if (!(span >= 0) || span > 36600) return sparseDates; // سقف قرن ضد مفتاح شاذ
+    if (!(span >= 0) || span > 36600) { overCap = span > 36600; return sparseDates; }
     return Array.from({ length: span + 1 }, (_, i) => new Date(start + i * 86400000).toISOString().slice(0, 10));
   })();
   const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
     // هوية getter متغيرة قُرئت 5 مرات فتفكك الكيان صامتًا (تدريب
     // 03:26): لقطة واحدة عند الحد وكل الاستعمالات منها.
-    const pid = participant.id; const pname = participant.name;
+    const pid = participant?.id; const pname = participant?.name;
+    if (pid === null || pid === undefined || pid === '') throw new TypeError('computeStreaks: مشارك بلا معرّف'); // null رمى خامًا (مراجعة 04:56)
     const baseStreak = participant.baseStreak ?? 0;
     // تصادم 1/'1' بعد التحويل لنص ابتلع مشاركًا صامتًا (تدريب 02:56)
     if (Object.hasOwn(result, String(pid))) throw new Error(`computeStreaks: duplicate id key ${String(pid)}`);
@@ -159,12 +163,26 @@ export function computeStreaks(participants, records, dates) {
       return Object.hasOwn(day, pid) ? day[pid]
         : Object.hasOwn(day, String(pid)) ? day[String(pid)] : undefined;
     });
-    result[String(pid)] = {
-      id: pid,
-      name: pname,
-      baseStreak,
-      ...computeStreak(baseStreak, statuses),
-    };
+    const computed = overCap ? (() => {
+      let streak = Number.isFinite(baseStreak) ? Math.trunc(baseStreak) : 0;
+      if (streak < 0 || streak > 36600) streak = 0;
+      let provisionalDays = 0; let prev = null;
+      orderedDates.forEach((date, i) => {
+        const t = Date.parse(date + 'T00:00:00Z');
+        if (prev !== null) { const gap = Math.round((t - prev) / 86400000) - 1; if (gap > 0) { streak += gap; provisionalDays += gap; } }
+        prev = t;
+        const status = normalizeStatus(statuses[i]);
+        if (status === STATUS.ABSENT) { streak = 0; provisionalDays = 0; }
+        else if (status === STATUS.PRESENT) streak += 1;
+        else if (status !== STATUS.FUTURE) {
+          if (statuses[i] !== null && statuses[i] !== undefined && status === null
+            && (typeof statuses[i] !== 'string' || statuses[i].trim() !== '')) provisionalDays += 1;
+          else { streak += 1; provisionalDays += 1; }
+        }
+      });
+      return { streak, provisional: provisionalDays > 0, provisionalDays };
+    })() : computeStreak(baseStreak, statuses);
+    result[String(pid)] = { id: pid, name: pname, baseStreak, ...computed };
   }
   return result;
 }
@@ -182,7 +200,8 @@ export function dayCompleteness(participants, dayRecords) {
   if (dayRecords != null && (typeof dayRecords !== 'object' || Array.isArray(dayRecords) || dayRecords instanceof Map || dayRecords instanceof Set)) throw new TypeError('dayRecords لازم كائن عادي');
   const missingIds = [];
   for (const participant of participants ?? []) {
-    const pid = participant.id; // لقطة + ملكية صريحة كـcomputeStreaks (تدريب 03:56)
+    const pid = participant?.id; // لقطة + ملكية صريحة كـcomputeStreaks (تدريب 03:56)
+    if (pid === null || pid === undefined || pid === '') throw new TypeError('dayCompleteness: مشارك بلا معرّف'); // null رمى خامًا (مراجعة 04:56)
     const status = normalizeStatus(
       dayRecords && Object.hasOwn(dayRecords, pid) ? dayRecords[pid]
         : dayRecords && Object.hasOwn(dayRecords, String(pid)) ? dayRecords[String(pid)] : undefined,

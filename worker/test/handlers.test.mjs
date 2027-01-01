@@ -7037,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "492"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "495"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 492,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 495,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7115,4 +7115,50 @@ test('حارس الخطة 04:26: صف فاسد لا يقتل اللوحة وتو
   let reads = 0;
   const shapeShifter = { get id() { reads += 1; return reads === 1 ? 1 : 2; } };
   assert.deepEqual(dayCompleteness([shapeShifter, { id: 3 }], {}).missingIds, [1, 3], 'إعادة قراءة هوية زوّرت ناقصًا');
+});
+
+test('حارس الخطة 04:56: sort ضخم ومكرر متطابق وإعدادات نوعية وحجب مشتقة ومتأخر BLOB', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const mkDb = (db) => ({ prepare: (sql) => ({ bind(...a) { this.a = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...(this.a ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.a ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.a ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) });
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE participants(id,name,base_streak,sort,active);CREATE TABLE records(date,participant_id,status,updated_by,updated_at);CREATE TABLE settings(key,value);CREATE TABLE telegram_users(telegram_id,display_name,role,can_view,can_edit,active);");
+  const huge = '9'.repeat(400);
+  db.exec(`INSERT INTO participants VALUES(1,'أحمد',0,'-${huge}',1),(1,'أحمد',0,'-${huge}',1),(2,'سليم',0,1e308,1)`);
+  db.exec("INSERT INTO records VALUES('2026-13-01',1,'present',null,null),('2026-12-22',1,'حالة-غريبة',null,null)");
+  const board = await getBoardData({ DB: mkDb(db) });
+  assert.equal(board.invalidRecordCount, 1, 'مكرر متطابق ضاعف عدّاد التاريخ الفاسد');
+  assert.equal(board.unknownStatusCount, 1, 'مكرر متطابق ضاعف عدّاد الحالة المجهولة');
+  assert.ok(board.participants.every((p) => Number.isFinite(p.sort) && Math.abs(p.sort) <= Number.MAX_SAFE_INTEGER), 'sort ضخم خرج Infinity/null');
+  assert.ok(board.invalidParticipantFieldCount >= 2, 'sort الضخم بلا عدّاد فاسد');
+  db.exec("INSERT INTO settings VALUES('title',123),('title','123')");
+  const settings = await getSettings({ DB: mkDb(db) });
+  assert.ok(settings.settingsConflictKeys.includes('title'), 'تعارض نوع الإعدادات بلا إعلان');
+  // حجب: percent أربع طبقات (طفرة حد الفك) ومشتقة مفصولة بفاصل غير ترقيمي
+  const secret = 'SECRETTOKEN123456';
+  let enc = secret;
+  for (let i = 0; i < 4; i += 1) enc = [...enc].map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, enc), '«محجوب»', 'سر percent أربع طبقات مرّ');
+  let ent = 'Ab3dEf7h';
+  for (let i = 0; i < 4; i += 1) ent = [...ent].map((c) => `&#${c.charCodeAt(0)};`).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'Ab3dEf7h' }, ent), '«محجوب»', 'سر كيانات أربع طبقات مرّ (حد فك i<4)');
+  const b64 = Buffer.from(secret).toString('base64');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, [...b64].join('★')), '«محجوب»', 'base64 مفصولة بنجمة مرّت');
+  const hex = Buffer.from(secret).toString('hex');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, [...hex].join('🌙')), '«محجوب»', 'hex مفصولة بقمر مرّت');
+  // متأخر BLOB حاضر أثناء الكل حاضر لا يُعلن ناقصًا
+  const db2 = new DatabaseSync(':memory:');
+  db2.exec("CREATE TABLE participants(id INTEGER,name TEXT,base_streak INTEGER,sort INTEGER,active INTEGER);CREATE TABLE records(date TEXT,participant_id INTEGER,status TEXT,updated_by TEXT,updated_at TEXT,PRIMARY KEY(date,participant_id));CREATE TABLE settings(key TEXT,value TEXT);CREATE TABLE telegram_users(telegram_id INTEGER,display_name TEXT,role TEXT,can_view INTEGER,can_edit INTEGER,active INTEGER);");
+  db2.exec("INSERT INTO participants VALUES(1,'أحمد',0,1,1)");
+  db2.exec("CREATE TRIGGER late_blob AFTER INSERT ON records BEGIN INSERT INTO participants VALUES(2,'سليم',0,2,1); INSERT INTO records VALUES(NEW.date,2,CAST('present' AS BLOB),null,null); END;");
+  const all = await recordAllPresent({ DB: mkDb(db2) }, '2026-12-28', 'web');
+  assert.deepEqual(all.late, [], 'متأخر BLOB حاضر أُعلن ناقصًا كاذبًا');
+  // شاشة تأكيد الكل حاضر تطوي المكرر، وسقف sort في الواجهة
+  const botSrc = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.ok(botSrc.includes('displayLabels(dedupeParticipants(all)'), 'تسميات التأكيد بلا طي مكرر');
+  const appSrc = readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('Math.abs(p.sort) <= Number.MAX_SAFE_INTEGER'), 'سقف sort غائب من الواجهة');
 });
