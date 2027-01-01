@@ -91,8 +91,13 @@ function nearMissPath(pathname) {
 function json(request, env, body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', Vary: 'Authorization', ...corsHeaders(request, env) }, // رد المشرف يختلف لنفس الرابط (مراجعة 18:56)
+    // nosniff على كل رد لا الرئيسي بس: نوع معلن بلا تثبيت يخمنه متصفح (مراجعة 20:56)
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', Vary: 'Authorization', ...corsHeaders(request, env) }, // رد المشرف يختلف لنفس الرابط (مراجعة 18:56)
   });
+}
+
+function textResponse(body, status) {
+  return new Response(body, { status, headers: { 'x-content-type-options': 'nosniff' } });
 }
 
 // مفاتيح JSON مكررة غموض عقد: المحلّل يبقي الأخير صامتًا فطلب يبدأ
@@ -438,7 +443,7 @@ async function handleWebhook(request, env, url) {
     ? secret : duplicated ? secretParts[0] : secret;
   if (duplicated && !safeEqual(presented, webhookSecret)) console.error('webhook secret header duplicated');
   if (!webhookSecret || secretShared || !safeEqual(presented, webhookSecret)) {
-    return new Response('forbidden', { status: 403 });
+    return textResponse('forbidden', 403);
   }
   // عقد ويبهوك مغلق كمسار التسجيل: text/plain وquery عدّيا ونُفّذا
   // (مراجعة 01:26). الإسقاط بـ200 كالجسم السام حتى لا تعيد Telegram
@@ -446,25 +451,25 @@ async function handleWebhook(request, env, url) {
   const webhookCt = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   if (webhookCt !== 'application/json' || url?.search) {
     console.error('webhook bad content-type/query dropped');
-    return new Response('ok', { status: 200 });
+    return textResponse('ok', 200);
   }
   let update;
   try {
     const parsed = await readJsonBody(request, WEBHOOK_BODY_MAX_BYTES);
     // جسم أكبر من الحد تحديث سام دائم: 413 أعاد تسليمه للأبد (مراجعة 06:56)؛ إسقاط بـ200 كالجسم الفاسد.
-    if (parsed.tooLarge) { console.error('webhook body too large dropped'); return new Response('ok', { status: 200 }); }
+    if (parsed.tooLarge) { console.error('webhook body too large dropped'); return textResponse('ok', 200); }
     // جسم فاسد/مكرر بعد مصادقة صحيحة: 400 يدعو Telegram لإعادة تسليم
     // تحديث سام للأبد (مراجعة 04:56)؛ يُسقَط بـ200 ولوج، لا تنفيذ.
-    if (parsed.duplicate) { console.error('webhook duplicate keys dropped'); return new Response('ok', { status: 200 }); }
+    if (parsed.duplicate) { console.error('webhook duplicate keys dropped'); return textResponse('ok', 200); }
     // مهلة/ترميز فاسد عطل نقل لا تحديث سام: 500 يدعو Telegram لإعادة
     // تسليم نظيفة بدل ختم فساد أو ضياع أمر (تدريب 18:26 منفذ).
-    if (parsed.timeout) { console.error('webhook body timeout'); return new Response('body timeout', { status: 500 }); }
-    if (parsed.badEncoding) { console.error('webhook bad utf-8'); return new Response('bad encoding', { status: 500 }); }
-    if (parsed.readError) { console.error('webhook body read error'); return new Response('body read error', { status: 500 }); }
+    if (parsed.timeout) { console.error('webhook body timeout'); return textResponse('body timeout', 500); }
+    if (parsed.badEncoding) { console.error('webhook bad utf-8'); return textResponse('bad encoding', 500); }
+    if (parsed.readError) { console.error('webhook body read error'); return textResponse('body read error', 500); }
     update = parsed.value;
   } catch {
     console.error('webhook bad json dropped');
-    return new Response('ok', { status: 200 });
+    return textResponse('ok', 200);
   }
   // نرد 200 دايمًا بعد التحقق عشان Telegram ما يعيدش الإرسال وينتج تسجيل مكرر؛
   // الأخطاء الداخلية بتتسجل في لوج الـ Worker.
@@ -472,29 +477,29 @@ async function handleWebhook(request, env, url) {
   // مفتاح = إعادة منح صلاحية عند إعادة التسليم (تدريب 18:56 منفذ).
   if (!Number.isSafeInteger(update?.update_id) || update.update_id <= 0) { // سالب/ضخم يُحجز ويبتلع غيره (مراجعة 01:26)
     console.error('webhook bad update_id dropped');
-    return new Response('ok', { status: 200 });
+    return textResponse('ok', 200);
   }
   try {
     const result = await handleUpdate(update, env);
     // فشل ختم إتمام الحجز مع 200 كان يترك إعادة تسليم متأخرة تعيد منح
     // admin فوق تخفيض أحدث (مراجعة 02:56 منفذة): 500 يدعو Telegram
     // لإعادة تسليم سريعة والحجز لسه جارٍ فيُختم كتكرار لا إعادة تنفيذ.
-    if (result?.stampFailed) return new Response('stamp failed', { status: 500 });
+    if (result?.stampFailed) return textResponse('stamp failed', 500);
     // حجز جارٍ بائت بإقرار 200 ضاع نهائيًا (تدريب 17:26): 500 يبقي
     // إعادة تسليم Telegram حية لحد استرداد الحجز بعد 21 دقيقة.
     // إعادة تسليم أثناء تنفيذ طازج أُقرّت 200 فلو مات الأول ضاع الأمر
     // بلا رجوع (تدريب 18:26 منفذ): الجارٍ كالبائت يرد 500 حتى يُختم
     // الأول done=1 فتأخذ إعادة التسليم duplicate-update بـ200.
-    if (result?.reason === 'duplicate-in-progress' || result?.reason === 'duplicate-in-progress-stale') return new Response('claim in progress', { status: 500 });
+    if (result?.reason === 'duplicate-in-progress' || result?.reason === 'duplicate-in-progress-stale') return textResponse('claim in progress', 500);
     // فشل عابر غير ملتزم بـ200 منع إعادة تسليم Telegram فضاع الأمر
     // صامتًا رغم فك الحجز (مراجعة 03:56): 500 للعابر فقط، والتجاهل
     // الدائم (غير مدعوم/بوت/غريب) يفضل 200.
     if (['edited-reply-failed', 'edited-claim-error', 'claim-error', 'claim-failed'].includes(result?.reason) // claim-failed عابر كرمي الحجز: 200 ضيّع الأمر (مراجعة 06:56)
-      || (result?.reason === 'error' && !result?.committed)) return new Response('transient failure', { status: 500 });
+      || (result?.reason === 'error' && !result?.committed)) return textResponse('transient failure', 500);
   } catch (err) {
     console.error('webhook error:', err);
   }
-  return new Response('ok', { status: 200 });
+  return textResponse('ok', 200);
 }
 
 export default {

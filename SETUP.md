@@ -120,15 +120,23 @@
 
    احفظ رابط الـ Worker اللي هيظهر — هتحتاجه في `config.js` والـ webhook.
 
-3. اربط webhook البوت برابط الـ Worker (استبدل القيم بقيمك، ونفّذ الأمر
-   بنفسك لأن فيه توكن البوت):
+3. اربط webhook البوت برابط الـ Worker. الأسرار لا تدخل سطر الأمر نفسه
+   (تظهر في سجل الشل وقائمة العمليات — مراجعة 20:56): اقرأها صامتًا
+   ومرّر جسم الطلب من stdin، ونفّذ بنفسك:
 
    ```bash
-   curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
-     -d "url=<WORKER_URL>/telegram/webhook" \
-     -d 'allowed_updates=["message","edited_message","callback_query"]' \
-     -d "secret_token=<WEBHOOK_SECRET>"
+   read -rsp 'BOT_TOKEN: ' BOT_TOKEN; echo
+   read -rsp 'WEBHOOK_SECRET: ' WEBHOOK_SECRET; echo
+   { printf 'url = "https://api.telegram.org/bot%s/setWebhook"\n' "$BOT_TOKEN"
+     printf 'data = "url=<WORKER_URL>/telegram/webhook"\n'
+     printf 'data = "allowed_updates=[\"message\",\"edited_message\",\"callback_query\"]"\n'
+     printf 'data = "secret_token=%s"\n' "$WEBHOOK_SECRET"
+   } | curl -s -K -
+   unset BOT_TOKEN WEBHOOK_SECRET
    ```
+
+   لو نفّذت الصيغة القديمة اللي فيها السر في سطر الأمر، امسح سجل الشل
+   وعامل السر كمسرب ودوّره.
 
    لو مسار الـ webhook في كود الـ Worker مختلف عن `/webhook`، استخدم
    المسار المكتوب في الكود. تأكد أن الرد فيه `"ok":true`.

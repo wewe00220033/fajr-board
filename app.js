@@ -1,4 +1,4 @@
-/* fajr-ui v156
+/* fajr-ui v157
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1151,8 +1151,11 @@ function renderTable() {
   // سقف 2000 صف كان يقصّ صامتًا فبعد ~5.5 سنة صف النهاردة نفسه يختفي
   // وسطر المدى يدّعي العكس (تدريب 04:26 منفذ): القصّ يُعلن في نفس السطح.
   const totalDays = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+  // القصّ من الأول كان يخفي النهاردة نفسه بعد ~5.5 سنة (مراجعة 20:56):
+  // النافذة تنتهي عند آخر يوم معروض فالأحدث دايمًا ظاهر، والقصّ يُعلن.
+  const displayStart = totalDays > 2000 ? addDays(end, -1999) : start;
   const truncated = totalDays > 2000
-    ? ' ⚠ الجدول مقصوص عند أول 2000 صف — آخر ' + (totalDays - 2000) + ' يوم مش معروضين هنا.' : '';
+    ? ' ⚠ الجدول يعرض آخر 2000 صف بس — أول ' + (totalDays - 2000) + ' يوم مش معروضين هنا.' : '';
   $('rangeLine').textContent =
     'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
     (state.showAll
@@ -1173,9 +1176,9 @@ function renderTable() {
 
   const body = $('boardBody');
   body.textContent = '';
-  const streakCells = buildStreakCells(start, addDays(start, 1999) < end ? addDays(start, 1999) : end); // المعروض بس، لا لآخر سجل مستقبلي // مرور واحد بدل مشي لورا لكل خلية (تدريب 07:56)
+  const streakCells = buildStreakCells(displayStart, end); // المعروض بس، والحساب يمشي من البداية المعروفة فالأرقام صح // مرور واحد بدل مشي لورا لكل خلية (تدريب 07:56)
   let rows = 0;
-  for (let date = start; date <= end && rows < 2000; date = addDays(date, 1), rows += 1) {
+  for (let date = displayStart; date <= end && rows < 2000; date = addDays(date, 1), rows += 1) {
     const tr = el('tr');
     if (date === state.today) tr.className = 'row-today';
     if (date === state.selected) tr.className = (tr.className + ' row-selected').trim();

@@ -7046,9 +7046,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "594"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "596"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 594,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 596,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8112,4 +8112,28 @@ test('حارس الخطة 20:26: توائم مركّبة ومميّز حرفي �
     assert.equal(await recordStatus({ DB }, { date: '2026-12-29', participantId: pid, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'غياب SQL انقلب حاضرًا للمشارك ' + pid);
   }
   db.close();
+});
+
+test('حارس الخطة 20:56: update_id صفر يُسقَط بلا حجز وnosniff على كل الردود', async () => {
+  // طفرة 20:56 تسرّبت: <= 0 إلى < 0 في بوابة الويبهوك عدّت خضراء.
+  const zero = await handleUpdate(
+    { update_id: 0, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/start' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x' },
+    async () => { throw new Error('لا يجب أن يُرسَل شيء'); });
+  assert.equal(zero.reason, 'bad-update-id', 'update_id صفر اتنفذ واتحجز');
+  const hookEnv = { WEBHOOK_SECRET: 'hook-secret-2056' };
+  const hookZero = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret-2056' },
+    body: JSON.stringify({ update_id: 0 }),
+  }), hookEnv);
+  assert.equal(hookZero.status, 200, 'ويبهوك update_id صفر لم يُسقَط بـ200');
+  assert.equal(hookZero.headers.get('x-content-type-options'), 'nosniff', 'رد ويبهوك بلا nosniff');
+  const hookForbidden = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  }), hookEnv);
+  assert.equal(hookForbidden.status, 403);
+  assert.equal(hookForbidden.headers.get('x-content-type-options'), 'nosniff', '403 ويبهوك بلا nosniff');
+  const board = await worker.fetch(new Request('https://x.test/api/board'), hookEnv);
+  assert.equal(board.headers.get('x-content-type-options'), 'nosniff', 'رد API بلا nosniff');
 });
