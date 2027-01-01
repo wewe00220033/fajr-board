@@ -721,7 +721,7 @@ export default {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
               // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).
               const seedRes = await env.DB.prepare(
-                "SELECT (SELECT COUNT(*) FROM participants) AS p, (SELECT COUNT(*) FROM participants WHERE active = 1) AS a, (SELECT COUNT(*) FROM settings WHERE key = 'participants_seeded') AS s",
+                "SELECT (SELECT COUNT(*) FROM participants) AS p, (SELECT COUNT(*) FROM participants WHERE active = 1 AND typeof(name) = 'text' AND trim(name) <> '') AS a, (SELECT COUNT(*) FROM settings WHERE key = 'participants_seeded') AS s",
               ).all();
               const seed = seedRes?.results?.[0];
               // فشل استعلام الشاهد نفسه أبقى readiness خضراء (مراجعة 06:56)

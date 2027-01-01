@@ -491,3 +491,14 @@ test('حارس الخطة 19:56: مثنى متواجد وغياب جمع مؤن�
     assert.equal(normalizeStatus(s), STATUS.MISSING, s + ' سقطت مجهولة');
   }
 });
+
+test('حارس الخطة 20:26: تكرار رباعي ومفردات صلاة/جداول لا تسقط مجهولة', () => {
+  for (const s of ['غائب غائب غائب غائب', 'غير حاضر غير حاضر غير حاضر غير حاضر', 'ما صلاش', 'مصلتش', '☒', 'a', 'missed', 'overslept']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فلا تصفير');
+  }
+  for (const s of ['حاضر حاضر حاضر حاضر', 'صلى', 'صلت الفجر', 'p', 'attended', 'prayed']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  assert.equal(normalizeStatus('☐'), STATUS.MISSING, '☐ سقطت مجهولة');
+  assert.equal(normalizeStatus('حاضر غائب حاضر غائب'), null, 'تكرار متعارض قُبل');
+});

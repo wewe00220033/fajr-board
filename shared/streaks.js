@@ -79,6 +79,7 @@ const STATUS_ALIASES = new Map([
   ['متواجدتان', STATUS.PRESENT], ['متواجدتين', STATUS.PRESENT], ['متواجدا', STATUS.PRESENT], ['حضرن الفجر', STATUS.PRESENT], ['حاضرات الفجر', STATUS.PRESENT], ['لم تغب', STATUS.PRESENT], ['ما غابت', STATUS.PRESENT], ['مش غائبات', STATUS.PRESENT], ['متواجد الفجر', STATUS.PRESENT], // مثنى متواجد ومركّب فجر جمع مؤنث ونفي غياب مؤنث سقطت مجهولة (مراجعة 19:56)
   ['مش متواجدون', STATUS.ABSENT], ['غير متواجدات', STATUS.ABSENT], ['غائبون الفجر', STATUS.ABSENT], ['غائبات الفجر', STATUS.ABSENT], ['فاتهن الفجر', STATUS.ABSENT], ['نامن عن الفجر', STATUS.ABSENT], ['راحت عليهن', STATUS.ABSENT], ['مش حاضر الفجر', STATUS.ABSENT], ['غير حاضر الفجر', STATUS.ABSENT], // غياب سببي جمع مؤنث ونفي متواجد جمع سقط مجهولًا فلا تصفير (مراجعة 19:56)
   ['غير مسجلة', STATUS.MISSING], ['لم تسجل', STATUS.MISSING], // مؤنث غير مسجل سقط مجهولًا (مراجعة 19:56)
+  ['صلى', STATUS.PRESENT], ['صلت', STATUS.PRESENT], ['صلوا', STATUS.PRESENT], ['صلى الفجر', STATUS.PRESENT], ['صلت الفجر', STATUS.PRESENT], ['ما صلاش', STATUS.ABSENT], ['مصلاش', STATUS.ABSENT], ['ما صلتش', STATUS.ABSENT], ['مصلتش', STATUS.ABSENT], ['☒', STATUS.ABSENT], ['☐', STATUS.MISSING], ['p', STATUS.PRESENT], ['a', STATUS.ABSENT], ['attended', STATUS.PRESENT], ['prayed', STATUS.PRESENT], ['missed', STATUS.ABSENT], ['overslept', STATUS.ABSENT], // مفردات صلاة/جداول حضور طبيعية سقطت مجهولة فانقلب «ما صلاش» حاضرًا بلا تأكيد (مراجعة 20:26)
 ]);
 
 /**
@@ -107,16 +108,12 @@ export function normalizeStatus(value) {
   // فبقي مجهولًا هنا وغائبًا في SQL فخلية عالقة لا تُصحَّح (مراجعة
   // 15:26): نقطة المنتصف لا أول مسافة، والنصفان متطابقان تمامًا.
   // تكرار ثلاثي مطابق («حاضر حاضر حاضر») سقط مجهولًا والمزدوج يُطوى (مراجعة 19:26)
-  const third = (bare.length - 2) / 3;
-  if (Number.isInteger(third) && third > 0 && bare[third] === ' ' && bare[2 * third + 1] === ' '
-    && bare.slice(0, third) === bare.slice(third + 1, 2 * third + 1) && bare.slice(0, third) === bare.slice(2 * third + 2)) {
-    const rep3 = STATUS_ALIASES.get(bare.slice(0, third));
-    if (rep3) return rep3;
-  }
-  const mid = (bare.length - 1) / 2;
-  if (Number.isInteger(mid) && bare[mid] === ' ' && bare.slice(0, mid) === bare.slice(mid + 1)) {
-    const rep = STATUS_ALIASES.get(bare.slice(0, mid));
-    if (rep) return rep;
+  for (let n = 2; n <= 8; n += 1) { // أي تكرار مطابق حتى 8 كـSQL، لا سقف 3 (تدريب 20:26)
+    const unit = (bare.length - (n - 1)) / n;
+    if (Number.isInteger(unit) && unit > 0 && Array.from({length:n},(_,i)=>bare.slice(i*(unit+1),i*(unit+1)+unit)).every((x)=>x===bare.slice(0,unit)) && Array.from({length:n-1},(_,i)=>bare[(i+1)*unit+i]===' ').every(Boolean)) {
+      const rep = STATUS_ALIASES.get(bare.slice(0, unit));
+      if (rep) return rep;
+    }
   }
   for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT], ['☑', STATUS.PRESENT], ['🟢', STATUS.PRESENT], ['🟩', STATUS.PRESENT], ['👍', STATUS.PRESENT], ['🟡', STATUS.MISSING], ['🟨', STATUS.MISSING],
     ['❌', STATUS.ABSENT], ['❎', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT], ['🔴', STATUS.ABSENT], ['🟥', STATUS.ABSENT], ['👎', STATUS.ABSENT]]) {

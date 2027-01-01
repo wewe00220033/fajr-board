@@ -7046,9 +7046,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "592"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "594"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 592,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 594,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8085,4 +8085,31 @@ test('حارس الخطة 19:56: base45/base62 ومعكوس base32 محجوبة 
   assert.equal(isPublicSecret(envS, 'https://codeload.github.com/wewe00220033/fajr-board/zip/refs/heads/main'), true, 'codeload أفلت');
   assert.equal(isPublicSecret(envS, 'tg://resolve?domain=fajr_test_bot'), true, 'tg resolve أفلت');
   assert.equal(scrubSecrets(envS, 'سليم'), 'سليم', 'اسم سليم اتحجب كاذبًا');
+});
+
+test('حارس الخطة 20:26: توائم مركّبة ومميّز حرفي وZ85/base91 وروابط عامة وSQL مركّب مكرر', async () => {
+  const twins = [...displayLabels([{ id: 1, name: 'Salimvv' }, { id: 2, name: 'Salimw' }, { id: 3, name: 'clina' }, { id: 4, name: 'dina' }, { id: 5, name: '5alim' }, { id: 6, name: 'Salim' }]).values()];
+  assert.ok(twins.every((x) => /\(#\d+\)$/.test(x)), 'توأم مركّب بلا مميّز: ' + twins.join('|'));
+  const forged = [...displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد (#l)' }, { id: 3, name: 'سارة (#Ⅰ)' }]).values()];
+  assert.ok(forged[1].endsWith('(#2)') && forged[2].endsWith('(#3)'), 'مميّز حرفي مزوّر فلت: ' + forged.join('|'));
+  const envS = { ADMIN_TOKEN: 'secret-token-123456', OWNER_TELEGRAM_ID: '123456789', BOT_USERNAME: 'fajr_test_bot', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  assert.equal(scrubSecrets(envS, 'B7F<4wPPICz!&{4eIP1pg=me'), '«محجوب»', 'Z85 اتبث');
+  assert.equal(scrubSecrets(envS, 'eP)1f,#;n%I9},}PQztEmlRB'), '«محجوب»', 'base91 اتبث');
+  assert.equal(isPublicSecret(envS, 'tg://user?id=123456789'), true, 'tg user أفلت');
+  assert.equal(isPublicSecret(envS, 'https://t.me/fajr_test_bot/123'), true, 't.me فرعي أفلت');
+  assert.equal(isPublicSecret(envS, 'https://wewe00220033.github.io/fajr-board/app.js'), true, 'Pages فرعي أفلت');
+  assert.equal(scrubSecrets(envS, 'سليم'), 'سليم', 'اسم سليم اتحجب كاذبًا');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind(...a) { this.a = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...(this.a ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.a ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.a ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  db.exec("DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id)); INSERT INTO records VALUES ('2026-12-29', 1, 'غائب ❌ غائب ❌', 'x', 'now'), ('2026-12-29', 2, 'ما صلاش', 'x', 'now'), ('2026-12-29', 3, '𝐚𝐛𝐬𝐞𝐧𝐭', 'x', 'now');");
+  for (const pid of [1, 2, 3]) {
+    assert.equal(await recordStatus({ DB }, { date: '2026-12-29', participantId: pid, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'غياب SQL انقلب حاضرًا للمشارك ' + pid);
+  }
+  db.close();
 });
