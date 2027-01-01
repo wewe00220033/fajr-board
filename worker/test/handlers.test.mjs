@@ -6943,3 +6943,25 @@ test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأس�
   assert.equal((await worker.fetch(new Request('https://x.test/'), envR)).status, 503, 'readiness خضراء فوق أنواع أعمدة معكوسة');
   db.close();
 });
+
+test('حارس الخطة 01:56: حجب Nd كامل وسر مقسوم بتبديل ثلاثي بلا تربيع', async () => {
+  const { foldNd, scrubSecrets, containsJoinedSecret, displayLabels } = await import('../src/bot.js');
+  // كل محرف Nd في بيئة التشغيل يُطوى لرقم ASCII (قائمة 37 فاتها 400/770)
+  let ndCount = 0;
+  for (let cp = 0; cp <= 0x10FFFF; cp += 1) {
+    const c = String.fromCodePoint(cp);
+    if (/^\p{Nd}$/u.test(c)) { ndCount += 1; assert.match(foldNd(c), /^[0-9]$/, `Nd غير مطوي U+${cp.toString(16)}`); }
+  }
+  assert.ok(ndCount >= 700, 'مسح Nd نفسه ناقص');
+  const env = { ADMIN_TOKEN: 'abcd1234efgh5678' };
+  assert.equal(scrubSecrets(env, 'abcd१२३४efgh५६७८'), '«محجوب»', 'سر بأرقام ديوناكري اتبث');
+  assert.equal(scrubSecrets(env, 'abcd১২৩৪efgh৫৬৭৮'), '«محجوب»', 'سر بأرقام بنغالية اتبث');
+  // تبديل ثلاثي B+A+C وكل مقطع تحت عتبة الحقل الواحد
+  const secret = 'abcdefghijklmnopqrstuvwx'; // 24 = 8+8+8
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret },
+    ['ijklmnopqrst', 'abcdefgh', 'qrstuvwx'].map((s) => s.slice(0, 8))), true, 'تبديل ثلاثي مرّ');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['عنوان', 'أحمد', 'سليم']), false, 'أسماء سليمة حُجبت');
+  // توأم اسم برقم Nd غير عربي يأخذ مميّزًا
+  const labels = displayLabels([{ id: 1, name: 'أحمد१' }, { id: 2, name: 'أحمد1' }]);
+  assert.notEqual(labels.get('1'), labels.get('2'), 'توأم Nd بلا مميّز');
+});

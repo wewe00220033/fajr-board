@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v118';
+const CACHE = 'fajr-board-v119';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=118',
-  'app.js?v=118',
+  'styles.css?v=119',
+  'app.js?v=119',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -59,7 +59,7 @@ const typeMatches = (request, response) => {
     if (final.pathname !== req.pathname && final.pathname !== req.pathname + 'index.html'
       && !(req.pathname.endsWith('/') && final.pathname === req.pathname + 'index.html')) return false;
   }
-  if (!type) return !/\.(?:js|css)$/.test(pathname);
+  if (!type) return false; // غياب النوع قبول للأصول الاختيارية سمّم manifest/أيقونة بصفحة صيانة (مراجعة 01:56)
   return expectedTypes(pathname).includes(type.split(';')[0].trim().toLowerCase());
 };
 // التخزين المسبق بـaddAll/add كان بلا فحص نوع أصلًا فصفحة صيانة وقت
@@ -240,7 +240,9 @@ self.addEventListener('activate', (event) => {
             if (await withTimeout(cache.match(asset, { ignoreVary: true }), 1500, undefined).catch(() => undefined)) continue;
             for (const k of olderKeys) {
               const hit = await withTimeout(caches.open(k).then((c) => c.match(asset, { ignoreVary: true })).catch(() => undefined), 1500, undefined);
-              if (hit) { await withTimeout(cache.put(asset, hit.clone()), 1500, undefined).catch(() => {}); break; }
+              // نسخ بلا فحص نوع نقل مسموم الأحدث فوق صالح الأقدم ثم مسح
+              // الصالح (مراجعة 01:56): النوع شرط والرفض يكمل للأقدم.
+              if (hit && typeMatches({ url: new URL(asset, self.registration.scope).href }, hit)) { await withTimeout(cache.put(asset, hit.clone()), 1500, undefined).catch(() => {}); break; }
             }
           } catch { /* نسخ اختياري أفضل جهد */ }
         }

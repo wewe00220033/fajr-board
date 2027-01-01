@@ -1,4 +1,4 @@
-/* fajr-ui v118
+/* fajr-ui v119
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -248,7 +248,7 @@ function normalizeBoard(data, demo = false) {
     .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
     .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه (تدريب 17:26)
-    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية كاللاتينية (تدريب 17:26)
+    .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); }) // كل Nd لا العربية فقط: توأم १/1 (تدريب 01:56)
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
     .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4]/g, (c) => homoglyphs[c])
@@ -256,7 +256,7 @@ function normalizeBoard(data, demo = false) {
   // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
   // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
   // التسميات النهائية لحد التفرّد.
-  const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
+  const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10,0x104A0,0x10D30,0x10D40,0x11066,0x110F0,0x11136,0x111D0,0x112F0,0x11450,0x114D0,0x11650,0x116C0,0x116D0,0x116DA,0x11730,0x118E0,0x11950,0x11BF0,0x11C50,0x11D50,0x11DA0,0x11DE0,0x11F50,0x16130,0x16A60,0x16AC0,0x16B50,0x16D70,0x1CCF0,0x1D7CE,0x1D7D8,0x1D7E2,0x1D7EC,0x1D7F6,0x1E140,0x1E2F0,0x1E4F0,0x1E5F1,0x1E950,0x1FBF0]; // كل كتل Nd (مراجعة 01:56)
   const foldForged = (s) => String(s).normalize('NFKC')
     .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D]/gu, '')
     .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); })
@@ -1652,14 +1652,24 @@ function wireEvents() {
     $('adminDialogError').hidden = true;
     $('adminDialogNote').textContent = adminDialogNote();
     $('adminTokenInput').value = '';
+    resetTokenVisibility();
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
     $('adminTokenInput').focus();
   });
+  // إظهار اختياري للتوكن الطويل الملصوق (بحث 01:56، GOV.UK/NIST):
+  // يبدّل النوع فقط ويعود مخفيًا عند الفتح والإغلاق والإرسال.
+  const resetTokenVisibility = () => { $('adminTokenInput').type = 'password'; $('adminTokenToggle').textContent = 'إظهار التوكن'; };
+  $('adminTokenToggle').addEventListener('click', () => {
+    const input = $('adminTokenInput');
+    input.type = input.type === 'password' ? 'text' : 'password';
+    $('adminTokenToggle').textContent = input.type === 'password' ? 'إظهار التوكن' : 'إخفاء التوكن';
+    input.focus();
+  });
   $('adminCancelBtn').addEventListener('click', () => dialog.close());
   // قيمة حقل التوكن بقيت في DOM بعد الإلغاء/Esc (مراجعة 11:56):
   // الإفراغ عند الإغلاق يغطي نجاح/إلغاء/Esc معًا.
-  dialog.addEventListener('close', () => { $('adminTokenInput').value = ''; });
+  dialog.addEventListener('close', () => { $('adminTokenInput').value = ''; resetTokenVisibility(); });
   $('adminForm').addEventListener('submit', (e) => {
     e.preventDefault();
     // الوضع اتغير والحوار مفتوح (تجريبي بقى API): الوعد اللي اتقرا عند
@@ -1673,6 +1683,7 @@ function wireEvents() {
       $('adminDialogError').hidden = false;
       return;
     }
+    resetTokenVisibility();
     const token = $('adminTokenInput').value.trim();
     // توكن ملفوف بسطر/مسافة داخلية كان يتحفظ ويفشل بصورة مضللة (مراجعة 15:56)
     // هيدر Authorization لازم ASCII: توكن عربي/إيموجي يتخزن ثم كل تسجيل

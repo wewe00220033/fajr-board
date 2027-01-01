@@ -37,7 +37,7 @@ export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8
 // مشترك لكل الأسطح (مصادقة ويب، توزيع مشرف، ويبهوك، readiness).
 // طيّ كل أرقام Nd (لا العربية فقط) مساعد واحد: رقم مالك بالديوناكري/
 // البنغالية أفلت حارس السر العام وbase_streak/bool (مراجعة 01:26).
-const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10];
+const ND_ZERO = [0x30,0x660,0x6F0,0x7C0,0x966,0x9E6,0xA66,0xAE6,0xB66,0xBE6,0xC66,0xCE6,0xD66,0xDE6,0xE50,0xED0,0xF20,0x1040,0x1090,0x17E0,0x1810,0x1946,0x19D0,0x1A80,0x1A90,0x1B50,0x1BB0,0x1C40,0x1C50,0xA620,0xA8D0,0xA900,0xA9D0,0xA9F0,0xAA50,0xABF0,0xFF10,0x104A0,0x10D30,0x10D40,0x11066,0x110F0,0x11136,0x111D0,0x112F0,0x11450,0x114D0,0x11650,0x116C0,0x116D0,0x116DA,0x11730,0x118E0,0x11950,0x11BF0,0x11C50,0x11D50,0x11DA0,0x11DE0,0x11F50,0x16130,0x16A60,0x16AC0,0x16B50,0x16D70,0x1CCF0,0x1D7CE,0x1D7D8,0x1D7E2,0x1D7EC,0x1D7F6,0x1E140,0x1E2F0,0x1E4F0,0x1E5F1,0x1E950,0x1FBF0]; // كل كتل Nd السبع والسبعين مولّدة من بيانات يونيكود: قائمة 37 فاتها 400/770 محرف (مراجعة 01:56)
 export const foldNd = (s) => String(s).replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); });
 
 export function publicSecretForms(env) {
@@ -252,9 +252,9 @@ export const scrubSecrets = (env, text) => {
   const forms = [out, squash(out), decoded, squash(decoded), entityDecoded, squash(entityDecoded), tagDecoded, squash(tagDecoded)];
   // تبديل حالة الأحرف وأرقام عربية مشرقية تحويل قابل للعكس فلت من الحجب
   // (تدريب 16:56): مقارنة بالمكافئ القانوني المطوي قبل عائلة الترميزات.
-  const foldSecret = (s) => String(s).normalize('NFKC').toLowerCase()
-    .replace(/[\u0660-\u0669]/g, (c) => String(c.codePointAt(0) - 0x660))
-    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - 0x6F0));
+  // طي نظامين فقط فاتته الديوناكرية/البنغالية/التايلاندية فاتبث سر
+  // قابل للفك (تدريب+مراجعة 01:56): foldNd الواحد لكل الأسطح.
+  const foldSecret = (s) => foldNd(String(s).normalize('NFKC').toLowerCase());
   const foldedForms = forms.map(foldSecret);
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
@@ -347,18 +347,31 @@ export const scrubSecrets = (env, text) => {
 // الواحد واتبث قابلًا للتركيب (تدريب 00:56): الفحص على الحمولة
 // المجمّعة أيضًا، لا كل حقل وحده.
 export const containsJoinedSecret = (env, fields) => {
-  const core = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  // ترتيب الحقول المعروض وحده فاته مقسوم 11+11 بترتيب معكوس بين
-  // العنوان والاسم (مراجعة 01:26): التجميع والعكس وكل زوج مرتب.
-  const cores = fields.map(core);
-  const joinedForms = [cores.join(''), [...cores].reverse().join(''),
-    ...cores.flatMap((a, i) => cores.map((b, j) => (i === j ? '' : a + b)))];
-  if (!joinedForms[0]) return false;
+  const core = (s) => foldNd(String(s ?? '').normalize('NFKC').toLowerCase()).replace(/[^\p{L}\p{N}]/gu, '');
+  const cores = fields.map(core).filter(Boolean);
+  if (!cores.length) return false;
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint') ? String(raw).trim() : '';
     const cv = core(v);
-    if (cv.length >= 12 && joinedForms.some((j) => j.includes(cv))) {
+    if (cv.length < 12) continue;
+    // بناء كل الأزواج تربيعي (2000 اسم = ثوانٍ في كل جلب) وفاته تبديل
+    // ثلاثي B+A+C (تدريب+مراجعة 01:56): تقطيع DP على مواضع السر،
+    // القطعة مقطع من حقل بحد أدنى 4 (حرف-بحرف من أسماء سليمة لا يحجب)،
+    // وإعادة استعمال الحقل مسموحة لأن المشاهد ينسخ المقطع مرتين.
+    const reach = new Array(cv.length + 1).fill(false);
+    reach[0] = true;
+    for (let pos = 0; pos < cv.length; pos += 1) {
+      if (!reach[pos]) continue;
+      for (let end = pos + 4; end <= cv.length; end += 1) {
+        if (end < cv.length && end - pos < 4) continue;
+        const piece = cv.slice(pos, end);
+        if (cores.some((c) => c.includes(piece))) reach[end] = true;
+      }
+      // قطعة أخيرة قصيرة بعد مقاطع طويلة: الباقي كله مقطع من حقل
+      if (cv.length - pos < 4 && cores.some((c) => c.includes(cv.slice(pos)))) reach[cv.length] = true;
+    }
+    if (reach[cv.length]) {
       console.error('display fields joined contained env secret, redacted:', k);
       return true;
     }
@@ -1033,7 +1046,7 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
 
 // معرّف البوت من بادئة التوكن لفحص مرسل نتيجة Telegram (تدريب 22:56)
 function botIdFromToken(env) {
-  const m = /^(\d+):/.exec(String(env?.BOT_TOKEN ?? ''));
+  const m = /^(\d+):/.exec(String(env?.BOT_TOKEN ?? '').trim()); // بياض طرفي عطّل فحص المرسل وحده والإرسال شغال (مراجعة 01:56)
   return m ? Number(m[1]) : null;
 }
 
@@ -1274,7 +1287,7 @@ export const safeName = (name) => {
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
 const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي توائم بلا مميّز (تدريب 12:56)
-const normalizeNameKey = (s) => String(s).normalize('NFKC')
+const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC')) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
   .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
   .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه بلا مميّز (تدريب 17:26)
