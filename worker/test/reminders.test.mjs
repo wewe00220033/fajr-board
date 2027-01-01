@@ -1818,3 +1818,13 @@ test('حارس الخطة 00:56: خانة بترتيب مصري ورقم كلم�
   }
   assert.notEqual(normReminderSlot('مرة تانية'), 'evening', 'مرة تانية الملتبسة حُسمت مسائية');
 });
+
+test('حارس الخطة 01:26: المرة التانية المعرفة لا تكرر المسائي والملتبسة تبقى', () => {
+  for (const s of ['المرة التانية', 'المرة الثانية', 'التانية']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' كررت المسائي');
+  }
+  for (const s of ['المرة الأولى', 'المرة الاولى']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' كررت الصباحي');
+  }
+  assert.notEqual(normReminderSlot('مرة تانية'), 'evening', 'مرة تانية الملتبسة حُسمت');
+});

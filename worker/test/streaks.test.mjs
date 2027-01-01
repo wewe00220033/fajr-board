@@ -582,3 +582,14 @@ test('حارس الخطة 00:56: ضمير متكلم وكان وموقّع مغ�
   assert.equal(normalizeStatus('(+1)'), STATUS.PRESENT, '(+1) سقطت');
   assert.equal(normalizeStatus('أنا حاضر غائب'), null, 'متعارض بضمير قُبل يقينًا');
 });
+
+test('حارس الخطة 01:26: كنت/أكيد/طبعًا وعن صلاة الفجر وعمق تركيب لا يسقطون', () => {
+  for (const s of ['كنت غائب', 'كنا غائبين', 'كنتم غائبين', 'أنا كنت غائب', 'أكيد غائب', 'غائب أكيد', 'غائب عن صلاة الفجر', 'تأخر عن صلاة الفجر', 'غبنا']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فانقلبت حاضرًا');
+  }
+  for (const s of ['كنت حاضر', 'طبعا حاضر', 'حاضر طبعا', 'حضرنا', 'حضرن', 'صلينا الفجر']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  assert.equal(normalizeStatus('أنا كان هو غائب اليوم في المسجد'), STATUS.ABSENT, 'تركيب عميق اختلف عن SQL');
+  assert.equal(normalizeStatus('حاضر غائب أكيد'), null, 'متعارض بأكيد قُبل يقينًا');
+});

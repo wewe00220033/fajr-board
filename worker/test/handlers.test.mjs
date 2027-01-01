@@ -6506,7 +6506,7 @@ test('حارس الخطة 21:26: مميّز مزوّر خفي وإظهار عر�
   const settings = await getSettings({ DB: settingsDb });
   assert.equal(settings.showStreaks, true, 'قيمة إظهار برقم عربي أخفت العنصر');
   assert.equal(settings.showTable, false, 'قيمة إظهار مجهولة فتحت العنصر');
-  assert.deepEqual([...settings.settingsBoolInvalidKeys].sort(), ['showRecordCard', 'showTable'],
+  assert.deepEqual([...settings.settingsBoolInvalidKeys].sort(), ['showTable'],
     'قيمة إظهار مجهولة بلا علم تشخيص');
   // تدريب+مراجعة 21:26: سر يساوي رابط اللوحة بصيغة مكافئة أو مضيف
   // الـworker أو database_id لا يفتح اللوحة كمشرف.
@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "622"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "625"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 622,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 625,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {

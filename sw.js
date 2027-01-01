@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v164';
+const CACHE = 'fajr-board-v165';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=164',
-  'app.js?v=164',
+  'styles.css?v=165',
+  'app.js?v=165',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -114,8 +114,8 @@ const bundleVersionOk = (html, version) => {
     // (مراجعة 15:26): فكّ كيانات رقمية قبل الفحص، وأي refresh/CSP
     // رفض كامل لحد ما مهمة 60 تعرّف CSP شرعية للوحة.
     const tag = mm[0].toLowerCase()
-      .replace(/&#x([0-9a-f]+);?/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-      .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d)))
+      .replace(/&#x([0-9a-f]+);?/g, (_, h) => { const n = parseInt(h, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : '\uFFFD'; }) // كيان خارج النطاق رمى فجمّد تحديث SW صامتًا (تدريب 01:26)
+      .replace(/&#(\d+);?/g, (_, d) => { const n = Number(d); return n <= 0x10ffff ? String.fromCodePoint(n) : '\uFFFD'; })
       .replace(/&(tab|newline|colon|sol|equals|quot|apos|amp|lt|gt);/g,
         (_, n) => ({ tab: '\t', newline: '\n', colon: ':', sol: '/', equals: '=', quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' })[n]);
     if (/http-equiv\s*=\s*["']?\s*(?:refresh|content-security-policy)\b/.test(tag)) return false;

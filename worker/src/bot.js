@@ -239,8 +239,8 @@ export const statusNormSql = (col) => {
   // متداخلة كحلقة JS لا تعداد تركيبات في JSON المربوط (مراجعة 00:56).
   const trimSet = `${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226)`;
   let expr = `(SELECT CASE WHEN s LIKE '%..%' OR s LIKE '%…%' OR rtrim(s, ${trimSet}) GLOB '-[0-9]' OR rtrim(s, ${trimSet}) GLOB '-[٠-٩]' OR rtrim(s, ${trimSet}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(s, ${trimSet})) END FROM (SELECT ${unbracketed} AS s))`;
-  const fillers = ['النهارده ', 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا '];
-  const suffixes = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم'];
+  const fillers = ['النهارده ', 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا ', 'كنت ', 'كنا ', 'كنتم ', 'كنتن ', 'أكيد ', 'اكيد ', 'طبعا ', 'طبعًا '] /* كنت/أكيد/طبعًا حشو طبيعي سقط مجهولًا فانقلب الغياب حاضرًا (مراجعة 01:26) */;
+  const suffixes = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا'];
   for (let layer = 0; layer < 3; layer += 1) {
     const fillerCase = fillers.map((f) => `WHEN s LIKE '${f}%' THEN substr(s, ${[...f].length + 1})`).join(' ');
     expr = `(SELECT CASE ${fillerCase} ELSE s END FROM (SELECT ${expr} AS s))`;
@@ -679,8 +679,8 @@ export async function getSettings(env) {
     if (conflictKeys.has(key)) return false;
     if (raw[key] === undefined) return SETTING_DEFAULTS[key];
     const v = foldNd(String(raw[key]).trim().normalize('NFKC').toLowerCase()); // Nd غير عربية وｔｒｕｅ أخفيا بتشخيص ناقص (مراجعة 01:26)
-    if (['1', 'true'].includes(v)) return true;
-    if (['0', 'false', ''].includes(v)) return false;
+    if (['1', 'true', 'yes', 'on', 'نعم', 'صح', 'شغال', 'ظاهر', 'مفعل', 'مفعّل'].includes(v)) return true; // قيم إظهار طبيعية أخفت بتشخيص (مراجعة 01:26)
+    if (['0', 'false', '', 'no', 'off', 'لا', 'مخفي'].includes(v)) return false;
     boolInvalidKeys.add(key);
     console.error('settings bool value unknown, hidden:', key);
     return false;

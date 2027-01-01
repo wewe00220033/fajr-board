@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-02 00:56",
+  "updated": "2027-01-02 01:26",
   "states": [
     "مفتوح",
     "شغال",
@@ -5026,6 +5026,12 @@
       "title": "قوائم أوامر بوت بنطاق محادثة ولغة عربية — بحث 23:56",
       "state": "مفتوح",
       "why": "توسيع مهمة 203: BotCommandScopeChat + language_code ar رسميًا (chat ثم all_private_chats ثم default، بلا دمج) فقائمة إدارة للمالك/المشرف فقط ظاهريًا لا صلاحية؛ مزامنة عند ترقية/تخفيض/حذف بـdeleteMyCommands وقراءة راجعة getMyCommands بنفس النطاق واللغة"
+    },
+    {
+      "id": 835,
+      "title": "RETURNING في كتابات D1 المشروطة CAS بدل meta.changes وحده — بحث 01:26",
+      "state": "مفتوح",
+      "why": "Cloudflare توصي رسميًا بـUPDATE...WHERE...RETURNING للانتقالات المشروطة (developers.cloudflare.com/d1/sql-api/sql-statements) وSQLite تدعمها من 3.35؛ الكود يعتمد meta.changes في ~14 موضعًا فالعدد لا يثبت أي صف وبأي قيم. تجربة ضيقة على حجز واحد (تذكير أو processed_updates) باختبارات طفرة: صف غلط راجع، null مع changes=1 مزوّر، قيم منحرفة = فشل مغلق؛ وتجنّب batch() وtriggers/FK حتى يثبت شكل النتيجة، ثم تعميم."
     }
   ]
 }
