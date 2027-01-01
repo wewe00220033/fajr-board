@@ -136,6 +136,10 @@ const canonPublic = (v) => {
     if (host === 'github.com') path = '/' + path.replace(/^\/repos(?=\/)/, '').split('/').filter(Boolean).slice(0, 2).join('/').replace(/\.git$/, ''); // مسار فرعي tree/blob/raw لا يغيّر المستودع العام (مراجعة 19:26) و/repos/ و.git مكافئان (14:56)
     if (host === 't.me') path = '/' + path.replace(/^\/s(?=\/)/, '').replace(/^\/@/, '/').split('/').filter(Boolean).slice(0, 1).join('/'); // t.me/name/123 نفس القناة العامة (مراجعة 20:26) // t.me/s/name معاينة (19:26)
     if (host.endsWith('.github.io')) path = '/' + path.split('/').filter(Boolean).slice(0, 1).join('/'); // Pages/repo/app.js نفس اللوحة العامة (مراجعة 20:26)
+    // سر يساوي مضيف الـworker المنشور + مسار معروف (/api/board) عدّى
+    // حارس السر العام وصادق كمشرف (تدريب 22:56): تجريد نقاط النهاية
+    // المعروفة من أي مضيف قبل المقارنة بالمضيف العاري.
+    path = path.replace(/\/(?:api\/(?:board|record|today|readiness|health)|telegram\/webhook)$/, '');
     return host + port + path;
   } catch { return s.replace(/\/+$/, ''); }
 };
@@ -484,6 +488,23 @@ export const scrubSecrets = (env, text) => {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
+    // سر مُداخل بحرف حشو بين كل حرفين عدّى الحجب وفكّه حرف-واترك-حرف
+    // (تدريب 22:56): متتاليات خطوة 2 و3 من جوهر الحقل ضد جوهر السر.
+    const coreV = coreSquash(v);
+    if (coreV.length >= 8) {
+      for (const f of coreForms) {
+        for (const step of [2, 3]) {
+          for (let off = 0; off < step; off += 1) {
+            let subSeq = '';
+            for (let i = off; i < f.length; i += step) subSeq += f[i];
+            if (subSeq.includes(coreV)) {
+              console.error('display field contained interleaved env secret, redacted:', k);
+              return '«محجوب»';
+            }
+          }
+        }
+      }
+    }
   }
   return out;
 };
@@ -494,6 +515,21 @@ export const scrubSecrets = (env, text) => {
 export const containsJoinedSecret = (env, fields) => {
   const core = (s) => foldSmallCaps(foldHomoglyphs(foldNd(String(s ?? '').normalize('NFKC').toLowerCase()))).replace(/[^\p{L}\p{N}]/gu, ''); // small-caps مجمّع كالمفرد (مراجعة 18:26) // توأم بصري مجمّع كالمفرد (تدريب 17:56)
   const cores = fields.map(core).filter(Boolean);
+  // مقسوم زوجي/فردي عدّى الفحص المجمّع (تدريب 22:56): فك تداخل
+  // خطوة 2/3 لكل حقل يدخل الجوهر المجمّع كمان.
+  for (const c of [...cores]) {
+    for (const step of [2, 3]) for (let off = 0; off < step; off += 1) {
+      let s = ''; for (let i = off; i < c.length; i += step) s += c[i];
+      if (s.length >= 4) cores.push(s);
+    }
+  }
+  // زوجي في حقل وفردي في آخر: إعادة تداخل كل زوج حقول بالترتيبين
+  const baseCores = fields.map(core).filter(Boolean);
+  for (const a of baseCores) for (const b of baseCores) {
+    let s = '';
+    for (let i = 0; i < Math.max(a.length, b.length); i += 1) s += (a[i] ?? '') + (b[i] ?? '');
+    if (s.length >= 8) cores.push(s);
+  }
   // لا خروج مبكر عند فراغ الجوهر: برايل جوهره فارغ وحقوله تحمل السر (تدريب 18:26)
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];

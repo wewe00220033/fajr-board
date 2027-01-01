@@ -141,6 +141,19 @@ export function normalizeStatus(value) {
     if (stripped && word && STATUS_ALIASES.get(word) === cls
       && stripped + [...word].filter((c) => '✅✓✔☑🟢🟩👍🟡🟨☐☒❌❎✗✕✖✘#🔴🟥👎'.includes(c)).length <= 2) return cls;
   }
+  // حالة مركّبة بمكوّنين معروفين («غائب عن الفجر»/«صلى الفجر في
+  // المسجد»/«لم يغب عن الفجر») سقطت مجهولة فانقلب الغياب حاضرًا بلا
+  // تأكيد (تدريب 22:56): تجريد لاحقات معروفة تكراريًا ثم إعادة بحث،
+  // والمتعارض («حاضر غائب عن الفجر») يبقى مجهولًا.
+  let stripped = bare;
+  for (let i = 0; i < 3; i += 1) {
+    const suffix = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر']
+      .find((s) => stripped.endsWith(s) && stripped.length > s.length);
+    if (!suffix) break;
+    stripped = stripped.slice(0, -suffix.length).trim();
+    const hit = STATUS_ALIASES.get(stripped);
+    if (hit) return hit;
+  }
   return null;
 }
 

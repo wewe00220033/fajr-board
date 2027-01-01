@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "606"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "609"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 606,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 609,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8244,4 +8244,29 @@ test('حارس الخطة 22:26: جملة SQL التسجيل تحت حد D1 وم
   // safeEqual سلوكيًا: توكن بلاحقة NUL ليس السر (طفرة 22:26)
   const nul = await worker.fetch(new Request('https://x.test/api/board?view=v-test%00'), { VIEW_TOKEN: 'v-test', DB: fakeDb().DB });
   assert.equal(nul.status, 401, 'توكن بلاحقة NUL قُبل كالسر');
+});
+
+test('حارس الخطة 22:56: عقد رد التسجيل وسر عام بمسار وسر مُداخل', async () => {
+  // طفرة M5: participantId إلى participant_id تسرّبت خضراء والواجهة
+  // ترفض تأكيد الحفظ — جسم الرد كاملًا بمفاتيحه بالضبط.
+  const fake = fakeDb();
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer a-test' },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), { VIEW_TOKEN: 'v-test', ADMIN_TOKEN: 'a-test', DB: fake.DB });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, date: '2026-12-28', participantId: 1, status: 'present' });
+  // تدريب 22:56: مضيف منشور + /api/board سر عام لا يصادق
+  const pubEnv = { API_BASE: 'https://fajr-board.example.workers.dev' };
+  assert.equal(isPublicSecret(pubEnv, 'https://fajr-board.example.workers.dev/api/board'), true, 'مضيف+مسار معروف عدّى حارس السر العام');
+  assert.equal(isPublicSecret(pubEnv, 'https://other.example.workers.dev/api/board'), false, 'مضيف غير منشور حُجب خطأ');
+  // تدريب 22:56: سر مُداخل بحرف حشو ومقسوم زوجي/فردي
+  const secret = 'AbC123xYz9QwErTy78';
+  const interleaved = [...secret].join('x');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, interleaved), '«محجوب»', 'سر مُداخل اتبث قابلًا للفك');
+  const even = [...secret].filter((_, i) => i % 2 === 0).join('');
+  const odd = [...secret].filter((_, i) => i % 2 === 1).join('');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, [even, odd]), true, 'مقسوم زوجي/فردي عدّى الفحص المجمّع');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'سليم أحمد كارما'), 'سليم أحمد كارما', 'اسم سليم حُجب خطأ');
 });

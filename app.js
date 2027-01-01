@@ -1,4 +1,4 @@
-/* fajr-ui v160
+/* fajr-ui v161
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1224,10 +1224,14 @@ function buildStreakCells(start, end) {
   // بالفترة القصوى و0.66 ثانية بالافتراضية (تدريب 07:56 منفذ).
   const ks = knownStart();
   const out = new Map();
+  // سجل 9999-12-31 جمّد اللوحة: اليوم التالي 10000-01-01 أصغر معجميًا
+  // فحلقة d<=end لا تقف (مراجعة 22:56): الخلايا لحد النهاردة بس،
+  // والمستقبل «لسه جاي» بلا رقم، وسقف تكرار صريح ضد بداية عبثية.
+  const effEnd = end > state.today ? state.today : end;
   for (const p of state.participants) {
     const cells = new Map();
-    let run = 0; let runStart = null;
-    for (let d = ks && ks < start ? ks : start; d <= end; d = addDays(d, 1)) {
+    let run = 0; let runStart = null; let guard = 0;
+    for (let d = ks && ks < start ? ks : start; d <= effEnd && guard < 40000; d = addDays(d, 1), guard += 1) {
       if (statusOn(d, p.id) === 'present' && (!ks || d >= ks)) {
         if (run === 0) runStart = d;
         run += 1;

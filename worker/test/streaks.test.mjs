@@ -531,3 +531,11 @@ test('حارس الخطة 22:26: علامة شك ملزوقة مجهولة وم�
   assert.equal(normalizeStatus('ناقص ☐'), STATUS.MISSING, 'ناقص ☐ سقطت مجهولة');
   assert.equal(normalizeStatus('☐☐'), STATUS.MISSING, '☐☐ سقطت مجهولة');
 });
+
+test('حارس الخطة 22:56: حالة مركّبة بمكوّنين معروفين لا تسقط مجهولة', () => {
+  assert.equal(normalizeStatus('غائب عن الفجر'), STATUS.ABSENT, 'غائب عن الفجر انقلب حاضرًا');
+  assert.equal(normalizeStatus('صلى الفجر في المسجد'), STATUS.PRESENT, 'صلى الفجر في المسجد سقطت مجهولة');
+  assert.equal(normalizeStatus('لم يغب عن الفجر'), STATUS.PRESENT, 'لم يغب عن الفجر سقطت مجهولة');
+  assert.equal(normalizeStatus('مش حاضر في المسجد'), STATUS.ABSENT, 'مش حاضر في المسجد انقلب حاضرًا');
+  assert.equal(normalizeStatus('حاضر غائب عن الفجر'), null, 'متعارض مركّب قُبل يقينًا');
+});
