@@ -123,8 +123,9 @@ const canonPublic = (v) => {
     let path = u.pathname.split('/').map((seg) => { try { return decodeURIComponent(seg); } catch { return seg; } }).join('/');
     path = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
     path = path.replace(/\/index\.html?$/, ''); // index.html على Pages نفس اللوحة (مراجعة 14:56)
-    if (host === 'github.com') path = path.replace(/^\/repos(?=\/)/, '').replace(/\.git$/, ''); // .git و/index.html و/repos/ صيغ مكافئة أفلتت (مراجعة 14:56)
-    if (host === 't.me') path = path.replace(/^\/@/, '/'); // t.me/@name قابل للتخمين كـt.me/name (تدريب 13:26)
+    if (host === 'raw.githubusercontent.com') host = 'github.com'; // خام المستودع المنشور نفسه (مراجعة 19:26)
+    if (host === 'github.com') path = '/' + path.replace(/^\/repos(?=\/)/, '').split('/').filter(Boolean).slice(0, 2).join('/').replace(/\.git$/, ''); // مسار فرعي tree/blob/raw لا يغيّر المستودع العام (مراجعة 19:26) و/repos/ و.git مكافئان (14:56)
+    if (host === 't.me') path = path.replace(/^\/s(?=\/)/, '').replace(/^\/@/, '/'); // t.me/s/name معاينة القناة العامة نفسها (مراجعة 19:26) و/@name كـ/name (13:26)
     return host + port + path;
   } catch { return s.replace(/\/+$/, ''); }
 };
@@ -211,8 +212,9 @@ export const statusNormSql = (col) => {
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), ' ')`, fullwidthFoldSql(stripMarks));
   let collapsed = wsFold;
   for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
-  const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39].reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed); // أقواس/اقتباس تُحذف كليًا كJS: (حاضر) ✅ (تدريب 10:26)
-  return `lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
+  const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39,42,95,126,96] // *_~` تغليف Markdown كـJS (مراجعة 19:26)
+    .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed); // أقواس/اقتباس تُحذف كليًا كJS: (حاضر) ✅ (تدريب 10:26)
+  return `lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230,45,8226)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -310,11 +312,17 @@ const derivedSecretForms = (k, v) => {
     const uuOf = (A) => { let s = ''; for (let i = 0; i < bytes.length; i += 3) { const g = bytes.subarray(i, i + 3); const n = ((g[0] ?? 0) << 16) | ((g[1] ?? 0) << 8) | (g[2] ?? 0); s += A[(n >> 18) & 63] + A[(n >> 12) & 63] + A[(n >> 6) & 63] + A[n & 63]; } return s; };
     const uu = uuOf(' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_');
     const xx = uuOf('+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz');
+    // crypt-base64 وDNA ثنائي البت وثنائي غير مبطّن وحروف مضعّفة قياسية
+    // قابلة للفك فلتت من الحجب (مراجعة 19:26)
+    const cryptB64 = (() => { const A = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'; let s = ''; for (let i = 0; i < bytes.length; i += 3) { const g = bytes.subarray(i, i + 3); let n = (g[0] ?? 0) | ((g[1] ?? 0) << 8) | ((g[2] ?? 0) << 16); const chars = g.length === 1 ? 2 : g.length === 2 ? 3 : 4; for (let j = 0; j < chars; j += 1) { s += A[n & 63]; n >>= 6; } } return s; })();
+    const dna = [...bytes].map((b) => 'ACGT'[(b >> 6) & 3] + 'ACGT'[(b >> 4) & 3] + 'ACGT'[(b >> 2) & 3] + 'ACGT'[b & 3]).join('');
+    const binUnpadded = [...bytes].map((b) => b.toString(2)).join(' ');
+    const doubled = [...v].map((c) => c + c).join('');
     const octUnpadded = [...bytes].map((b) => '\\' + b.toString(8)).join(''); // أوكتال غير مبطّن فلت وإغلاق 14:56 غطى المبطّن فقط (تدريب 18:56)
     const derivedForms = derived && v.length >= 4
       ? [a85, b58, b32, b32.toLowerCase(), b32hex, b32hex.toLowerCase(), rot47, qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
-         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
+         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, cryptB64, dna, dna.toLowerCase(), binUnpadded, doubled, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
       : [];
     const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms, morse, braille };
     if (derivedFormsCache.size >= 8) derivedFormsCache.clear();
@@ -905,7 +913,7 @@ export async function getBoardData(env) {
 // لها أبدًا (مراجعة 08:26). كل مستهلك يستعمل المولّدة نفسها.
 const aliasSql = (words, symbols, extra, compounds = []) => {
   const forms = new Set();
-  for (const w of words) { forms.add(w); forms.add(`${w} ${w}`); } // كلمة مكررة كـJS (تدريب 12:26)
+  for (const w of words) { forms.add(w); forms.add(`${w} ${w}`); forms.add(`${w} ${w} ${w}`); } // كلمة مكررة ومثلثة كـJS (تدريب 12:26، مراجعة 19:26)
   for (const s of symbols) forms.add(s);
   for (const w of words) for (const s of symbols) {
     forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`); forms.add(`${s}${w}`); // رمز ملزوق قبل الكلمة (❌غائب) JS يقبله وSQL لا فانقلب حاضرًا (مراجعة 09:56)
@@ -930,8 +938,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه'], ['❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر', 'متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه', 'غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم'], ['❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -2983,8 +2991,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         const currentNorm = existing ? normalizeStatus(dbText(existing.status) ?? existing.status) : null;
         const currentCode = currentNorm === 'present' ? 'p' : currentNorm === 'absent' ? 'a' : 'n';
         // زر قديم فوق قيمة أحدث: لا كتابة، وإعادة عرض بالحالة الحالية
-        // مسمّاة (تدريب 21:26). الأزرار القديمة بلا متوقعة لسه مقبولة.
-        if (!(cellNorms.length > 1 && status === null) && expectedArg !== undefined && expectedArg !== currentCode
+        // مسمّاة (تدريب 21:26). وصيغة بلا متوقعة أصلًا (قبل إضافتها)
+        // دهست تصحيحًا أحدث صامتًا لأنها «شرعية يومًا» (تدريب 19:26):
+        // بلا دليل حداثة تُقبل فقط بلا دهس (فارغة/نفس القيمة).
+        if (!(cellNorms.length > 1 && status === null)
+          && ((expectedArg !== undefined && expectedArg !== currentCode)
+            || (expectedArg === undefined && currentNorm !== null))
           && status !== currentNorm) {
           if (!(await answerCallback(`اتغيّرت من وقت ما فتحت الشاشة — دلوقتي ${currentNorm === 'present' ? 'حاضر ✓' : currentNorm === 'absent' ? 'غائب #' : 'ناقص ؟'}، راجع واضغط من جديد.`))) return { handled: true, reason: 'rate-limited' }; // 429 لا إرسال ثانٍ (21:56)
           const screenC = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);

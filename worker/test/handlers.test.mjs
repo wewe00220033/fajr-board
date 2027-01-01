@@ -279,7 +279,9 @@ test('حارس الخطة: زرار حاضر في البوت يكتب حاضر �
   // قلب present/absent في المعالج كان بيعدّي لأن النصوص ثابتة (طفرة M3)
   assert.equal((await press('set:2026-12-28:1:present')).handled, true);
   assert.equal(fake.records['2026-12-28'][1], 'present');
-  await press('set:2026-12-28:1:absent');
+  assert.equal((await press('set:2026-12-28:1:absent')).reason, 'stale-set-button', 'زر قديم بلا متوقعة دهس قيمة قائمة');
+  assert.equal(fake.records['2026-12-28'][1], 'present', 'زر قديم كتب فوق تصحيح أحدث');
+  await press('set:2026-12-28:1:absent:0:p');
   assert.equal(fake.records['2026-12-28'][1], 'absent');
   // missing/future حالات عرض مش تسجيل، وpid غير رقمي مرفوض: بلا أي كتابة
   const writesBefore = fake.writes.length;
@@ -463,7 +465,7 @@ test('حارس الخطة: مسح ؟ في البوت يمسح التسجيل م�
     );
   await press('set:2026-12-28:1:present');
   assert.equal(fake.records['2026-12-28'][1], 'present');
-  await press('set:2026-12-28:1:none');
+  await press('set:2026-12-28:1:none:0:p');
   assert.equal(fake.records['2026-12-28'][1], undefined,
     'مسح البوت ساب قيمة بدل ما يرجّع اليوم ؟');
   assert.ok(fake.writes.some((w) => w.sql.startsWith('DELETE FROM records')),
@@ -1237,7 +1239,7 @@ test('حارس الخطة: تغيير يوم مسجل يكتب القيمة ال
     { callback_query: { id: 'cb2', from: { id: 999 }, data,
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   await press('set:2026-12-28:1:present');
-  await press('set:2026-12-28:1:absent');
+  await press('set:2026-12-28:1:absent:0:p');
   const insertSql = fake.writes.filter((w) => w.sql.startsWith('INSERT INTO records')).at(-1).sql;
   assert.match(insertSql, /status\s*=\s*excluded\.status/,
     'تغيير يوم مسجل ما بيكتبش القيمة الجديدة في SQL');
@@ -7044,9 +7046,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "584"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "588"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 584,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 588,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8050,4 +8052,23 @@ test('حارس الخطة 18:56: سر عام باستعلام عارٍ وuu/xxen
   const env = { ADMIN_TOKEN: 'AbC123xYz9QwErTy' };
   assert.equal(scrubSecrets(env, '06)#,3(S>%EZ.5%W17)4>0'), '«محجوب»', 'uuencode اتبث');
   assert.equal(scrubSecrets(env, 'EK71AH6nS3ZuCJ3rFL7ISE++'), '«محجوب»', 'xxencode اتبث');
+});
+
+test('حارس الخطة 19:26: crypt-base64 وDNA وثنائي غير مبطّن ومضعّف محجوبة وروابط عامة فرعية', async () => {
+  const envS = { ADMIN_TOKEN: 'Kx9Qm2Zp7Lw4Rt8Y', BOT_USERNAME: 'fajr_board_bot', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  assert.equal(scrubSecrets(envS, 'اسم 9VLCFpaAO/rBAR5BGF5CN/'), '«محجوب»', 'crypt-base64 اتبث');
+  const bytes = new TextEncoder().encode(envS.ADMIN_TOKEN);
+  const dna = [...bytes].map((b) => 'ACGT'[(b >> 6) & 3] + 'ACGT'[(b >> 4) & 3] + 'ACGT'[(b >> 2) & 3] + 'ACGT'[b & 3]).join('');
+  assert.equal(scrubSecrets(envS, dna), '«محجوب»', 'DNA اتبث');
+  assert.equal(scrubSecrets(envS, [...bytes].map((b) => b.toString(2)).join(' ')), '«محجوب»', 'ثنائي غير مبطّن اتبث');
+  assert.equal(scrubSecrets(envS, 'KKxx99QQmm22ZZpp77LLww44RRtt88YY'), '«محجوب»', 'حروف مضعّفة اتبثت');
+  assert.equal(scrubSecrets(envS, 'سليم'), 'سليم', 'اسم سليم اتحجب كاذبًا');
+  assert.equal(isPublicSecret(envS, 'https://github.com/wewe00220033/fajr-board/tree/main'), true, 'رابط GitHub فرعي أفلت');
+  assert.equal(isPublicSecret(envS, 'https://raw.githubusercontent.com/wewe00220033/fajr-board/main/app.js'), true, 'رابط خام أفلت');
+  assert.equal(isPublicSecret(envS, 'https://t.me/s/fajr_board_bot'), true, 't.me/s أفلت');
+  // طفرة 19:26 تسربت: قص أسماء الناقصين 20->2 أخضر — الحد مثبّت بباقيه
+  const { readFileSync } = await import('node:fs');
+  const bot = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.match(bot, /missingNames\.slice\(0, 20\)/, 'قص أسماء الناقصين تغير بلا قرار');
+  assert.match(bot, /missingNames\.length - 20/, 'باقي أسماء الناقصين لا يُعلن');
 });

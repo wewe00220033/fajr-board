@@ -73,6 +73,8 @@ const STATUS_ALIASES = new Map([
   ['ما حضرش الفجر', STATUS.ABSENT], ['ليس حاضرا', STATUS.ABSENT], ['مو حاضر', STATUS.ABSENT], ['n', STATUS.ABSENT], ['off', STATUS.ABSENT], // غياب مجهول ينقلب حاضرًا مؤقتًا ويضخّم السلسلة (مراجعة 18:26)
   ['غير غايب', STATUS.PRESENT], ['غير غايبة', STATUS.PRESENT], ['مش متغيب', STATUS.PRESENT], ['مش متغيبة', STATUS.PRESENT], ['ما غابتش', STATUS.PRESENT], ['متواجدون', STATUS.PRESENT], ['حاضر الفجر', STATUS.PRESENT], // عائلة نفي الغياب ناقصة الإملاء المصري والمؤنث والجمع (مراجعة 18:56)
   ['مش متواجد', STATUS.ABSENT], ['غير متواجدة', STATUS.ABSENT], ['غائب الفجر', STATUS.ABSENT], ['فاته الفجر', STATUS.ABSENT], ['نام عن الفجر', STATUS.ABSENT], ['راحت عليه', STATUS.ABSENT], // غياب دارج سببي لا يصفّر السلسلة (تدريب 18:56)
+  ['متواجده', STATUS.PRESENT], ['متواجدات', STATUS.PRESENT], ['متواجدين', STATUS.PRESENT], ['متواجدان', STATUS.PRESENT], ['حضرت الفجر', STATUS.PRESENT], ['حاضرة الفجر', STATUS.PRESENT], ['حضروا الفجر', STATUS.PRESENT], ['ليس غائب', STATUS.PRESENT], ['ليست غائبة', STATUS.PRESENT], ['مش غايبين', STATUS.PRESENT], ['غير غائبين', STATUS.PRESENT], ['ما غابوش', STATUS.PRESENT], ['لم يغب', STATUS.PRESENT], ['لم يغيبوا', STATUS.PRESENT], ['ما غاب', STATUS.PRESENT], // متواجد مؤنث/جمع ومركّب فجر مؤنث ونفي غياب فصيح سقطت مجهولة (مراجعة 19:26)
+  ['غير متواجد', STATUS.ABSENT], ['مش متواجدة', STATUS.ABSENT], ['مش متواجده', STATUS.ABSENT], ['فاتها الفجر', STATUS.ABSENT], ['نامت عن الفجر', STATUS.ABSENT], ['راحت عليها', STATUS.ABSENT], ['غائبة الفجر', STATUS.ABSENT], ['غايبة الفجر', STATUS.ABSENT], ['ما حضرتش الفجر', STATUS.ABSENT], ['مش حاضرة الفجر', STATUS.ABSENT], ['غير حاضرة الفجر', STATUS.ABSENT], ['فاتهم الفجر', STATUS.ABSENT], ['ناموا عن الفجر', STATUS.ABSENT], ['راحت عليهم', STATUS.ABSENT], // غياب سببي مؤنث/جمع لكارما سقط مجهولًا فلا تصفير (مراجعة 19:26)
   ['غير مسجل', STATUS.MISSING], ['لم يسجل', STATUS.MISSING], ['⏳', STATUS.MISSING], ['جاي', STATUS.FUTURE], ['جاية', STATUS.FUTURE], ['جايه', STATUS.FUTURE], // ناقص/لسه جاي بصيغ مختصرة سقطا مجهولين (مراجعة 18:26)
 ]);
 
@@ -88,7 +90,7 @@ export function normalizeStatus(value) {
   // ترقيم طرفي ملصق من إدخال يدوي/استيراد («غائب.»/«حاضر!») قلب غيابًا
   // حقيقيًا مجهولًا مضخّمًا (تدريب 06:26): يُجرَّد الطرفان كـSQL توأمه.
   if (STATUS_ALIASES.has(key)) return STATUS_ALIASES.get(key); // ؟/? alias نفسه لا يُجرَّد
-  const bare = key.replace(/[()[\]{}<>«»\x22\x27]/g, '').replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, ''); // حالة مقوّسة/مقتبسة (غائب)/«حاضر»/(حاضر) ✅ مجهولة (تدريب 10:26): الأقواس تُحذف كليًا كSQL
+  const bare = key.replace(/[()[\]{}<>«»\x22\x27*_~`]/g, '').replace(/^[\s.!؟?،,؛;:…\-•]+|[\s.!؟?،,؛;:…\-•]+$/gu, ''); // تغليف Markdown/قائمة (**حاضر**/- غائب) سقط مجهولًا (مراجعة 19:26) // حالة مقوّسة/مقتبسة (غائب)/«حاضر»/(حاضر) ✅ مجهولة (تدريب 10:26): الأقواس تُحذف كليًا كSQL
   if (!bare) return null;
   const direct = STATUS_ALIASES.get(bare);
   if (direct) return direct;
@@ -101,6 +103,13 @@ export function normalizeStatus(value) {
   // نفي متعدد الكلمات مكرر («غير حاضر غير حاضر») قطع عند أول مسافة
   // فبقي مجهولًا هنا وغائبًا في SQL فخلية عالقة لا تُصحَّح (مراجعة
   // 15:26): نقطة المنتصف لا أول مسافة، والنصفان متطابقان تمامًا.
+  // تكرار ثلاثي مطابق («حاضر حاضر حاضر») سقط مجهولًا والمزدوج يُطوى (مراجعة 19:26)
+  const third = (bare.length - 2) / 3;
+  if (Number.isInteger(third) && third > 0 && bare[third] === ' ' && bare[2 * third + 1] === ' '
+    && bare.slice(0, third) === bare.slice(third + 1, 2 * third + 1) && bare.slice(0, third) === bare.slice(2 * third + 2)) {
+    const rep3 = STATUS_ALIASES.get(bare.slice(0, third));
+    if (rep3) return rep3;
+  }
   const mid = (bare.length - 1) / 2;
   if (Number.isInteger(mid) && bare[mid] === ' ' && bare.slice(0, mid) === bare.slice(mid + 1)) {
     const rep = STATUS_ALIASES.get(bare.slice(0, mid));

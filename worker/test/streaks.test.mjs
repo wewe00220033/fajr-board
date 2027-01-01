@@ -459,3 +459,23 @@ test('حارس الخطة 18:56: نفي غياب مصري وغياب سببي د
   }
   assert.equal(computeStreak(5, ['حاضر', 'فاته الفجر', 'حاضر']).streak, 1, 'فاته الفجر لم تصفّر السلسلة');
 });
+
+test('حارس الخطة 19:26: متواجد مؤنث/جمع وغياب سببي مؤنث وتغليف Markdown وتكرار ثلاثي', () => {
+  for (const s of ['متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  for (const s of ['غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فلا تصفير');
+  }
+  assert.equal(normalizeStatus('**حاضر**'), STATUS.PRESENT, 'تغليف Markdown سقط مجهولًا');
+  assert.equal(normalizeStatus('*غائب*'), STATUS.ABSENT, 'تغليف Markdown سقط مجهولًا');
+  assert.equal(normalizeStatus('__حاضر__'), STATUS.PRESENT, 'تغليف Markdown سقط مجهولًا');
+  assert.equal(normalizeStatus('~~غائب~~'), STATUS.ABSENT, 'تغليف Markdown سقط مجهولًا');
+  assert.equal(normalizeStatus('`حاضر`'), STATUS.PRESENT, 'تغليف كود سقط مجهولًا');
+  assert.equal(normalizeStatus('- حاضر'), STATUS.PRESENT, 'بادئة قائمة سقطت مجهولة');
+  assert.equal(normalizeStatus('• غائب'), STATUS.ABSENT, 'بادئة قائمة سقطت مجهولة');
+  assert.equal(normalizeStatus('حاضر -'), STATUS.PRESENT, 'لاحقة قائمة سقطت مجهولة');
+  assert.equal(normalizeStatus('حاضر حاضر حاضر'), STATUS.PRESENT, 'تكرار ثلاثي سقط مجهولًا');
+  assert.equal(normalizeStatus('غائب غائب غائب'), STATUS.ABSENT, 'تكرار ثلاثي سقط مجهولًا');
+  assert.equal(normalizeStatus('حاضر غائب حاضر'), null, 'تكرار متعارض قُبل');
+});

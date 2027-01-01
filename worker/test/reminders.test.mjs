@@ -1751,3 +1751,12 @@ test('حارس الخطة 18:56: خانة ال+هاء والقانوني الإ�
   assert.equal(normReminderSlot('morning 🌅'), 'morning', 'morning بإيموجي كررت الصباحي');
   assert.equal(normReminderSlot('evening 🌙'), 'evening', 'evening بإيموجي كررت المسائي');
 });
+
+test('حارس الخطة 19:26: خانة ليلية بالتاء وبالصبح لا تكرر التذكير', () => {
+  for (const s of ['ليليه', 'ليلية', 'الليلية', 'المساءا', 'بالمساء']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' لا تُقرأ مسائية فتتكرر');
+  }
+  for (const s of ['الصباحا', 'صبحا', 'بالصبح', 'بالصباح']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' لا تُقرأ صباحية فتتكرر');
+  }
+});
