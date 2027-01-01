@@ -579,6 +579,17 @@ export default {
                 && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }
             if (ready) {
+              // فهرس UNIQUE زائد/trigger من استعادة معدّلة: readiness
+              // خضراء وأول كتابة بنفس الحالة تنجح والثانية 503 (تدريب
+              // 07:56 منفذ) — قيود الكتابة جزء من جرد البنية لا الأعمدة
+              // بس. الفهارس الفريدة المقبولة أصلها pk فقط.
+              const idx = await env.DB.prepare(
+                "SELECT 'index' AS kind, name, [unique] AS uq, origin FROM pragma_index_list('participants') UNION ALL SELECT 'index', name, [unique], origin FROM pragma_index_list('records') UNION ALL SELECT 'index', name, [unique], origin FROM pragma_index_list('telegram_users') UNION ALL SELECT 'index', name, [unique], origin FROM pragma_index_list('settings') UNION ALL SELECT 'index', name, [unique], origin FROM pragma_index_list('reminder_log') UNION ALL SELECT 'index', name, [unique], origin FROM pragma_index_list('processed_updates') UNION ALL SELECT 'trigger', name, 0, '' FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('participants','records','telegram_users','settings','reminder_log','processed_updates')",
+              ).all();
+              if (idx?.success === false || !Array.isArray(idx?.results)
+                || idx.results.some((x) => x.kind === 'trigger' || (Number(x.uq) === 1 && x.origin !== 'pk'))) ready = false;
+            }
+            if (ready) {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
               // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).
               const seedRes = await env.DB.prepare(

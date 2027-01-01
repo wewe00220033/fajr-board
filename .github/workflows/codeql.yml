@@ -1,0 +1,45 @@
+# تحليل ثابت مستقل (بحث 07:56): CodeQL taint-tracking عبر الدوال والملفات،
+# طبقة كشف وبلاغ في تبويب Security لا بوابة نشر (الحظر مربوط بقرار حماية
+# main مهمة 9). الريبو عام فالمجانية مؤكدة بخطوة صفر 07:56.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+    paths: ['**.js', '.github/workflows/**', '.github/codeql/**']
+  pull_request:
+    branches: [main]
+    paths: ['**.js', '.github/workflows/**', '.github/codeql/**']
+  schedule:
+    - cron: '30 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@v4

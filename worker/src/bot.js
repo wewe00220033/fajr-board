@@ -888,8 +888,22 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // expected=present، والمقارنة الحرفية قفلت الخلية للأبد (مراجعة 01:26
   // منفذة). قوائم الأسماء المستعارة نفسها في normalizeStatus، وexpected
   // null يعني «لا حاضر/غائب» فيشمل صف missing/غير معروف المعروض ناقصًا.
-  const PRESENT_ALIASES = "'present', 'حاضر', 'حاضرة', 'حضور', '✓', '✔', '✅', 'ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', 'حاضر ✅', 'حاضرة ✅', 'present ✅', 'حضور ✅', 'حاضر ✓', 'حاضر ✔', 'حاضرة ✓', 'حضور ✓', 'present ✓', '✅ حاضر', '✅ حاضرة', '✅ حضور', '✅ present', 'حاضر✅', 'حاضرة✅', 'حضور✅', 'present✅'"; // مركّب كـnormalizeStatus (تدريب 06:26) // ✅/كاملة العرض كـnormalizeStatus (تدريب+مراجعة 00:26) // مؤنث/مصدر كـnormalizeStatus (تدريب 14:56)
-  const ABSENT_ALIASES = "'absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌', 'غايب ❌', 'غايبة ❌', 'غياب ❌', 'غائب ✗', 'غايب ✗', 'غياب ✗', '❌ غائب', '❌ غايب', '❌ غياب', '❌ absent', 'غائب❌', 'غايب❌', 'غياب❌', 'absent❌'";
+  // قوائم SQL مولّدة من نفس كلمات/رموز normalizeStatus لا مكتوبة يدويًا:
+  // «غائبة ✗» يعرضها normalizeStatus غائبًا وغابت عن القائمة اليدوية
+  // فقلبها سباق الكل حاضر حاضرًا صامتًا (تدريب 07:56). كل مركّب
+  // كلمة×رمز بكل موضع يولّد هنا، وpreserveAbsent يستعمل القائمة نفسها.
+  const aliasSql = (words, symbols, extra) => {
+    const forms = new Set();
+    for (const w of words) forms.add(w);
+    for (const s of symbols) forms.add(s);
+    for (const w of words) for (const s of symbols) {
+      forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`);
+    }
+    for (const f of extra) forms.add(f);
+    return [...forms].map((f) => `'${f}'`).join(', ');
+  };
+  const PRESENT_ALIASES = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور'], ['✅', '✓', '✔'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ']);
+  const ABSENT_ALIASES = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب'], ['❌', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -914,7 +928,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌', 'غايب ❌', 'غايبة ❌', 'غياب ❌', 'غائب ✗', 'غايب ✗', 'غياب ✗', '❌ غائب', '❌ غايب', '❌ غياب', '❌ absent', 'غائب❌', 'غايب❌', 'غياب❌', 'absent❌')` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN (${ABSENT_ALIASES})` : ''}`,
     )
       .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
       .run();
@@ -1179,7 +1193,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       || (Number.isInteger(expectedThread) && result.message_thread_id !== expectedThread)
       || !Number.isSafeInteger(result.message_id) || result.message_id <= 0
       // نص/أزرار مختلفة عن المرسل اتحسبت توصيلًا (مراجعة 14:56)
-      || (typeof result.text === 'string' && result.text !== text)
+      || result.text !== text // غياب النص نفسه (caption فقط) عدّى توصيلًا مؤكدًا واستهلك حجز التذكير (تدريب 07:56): الحضور والمطابقة شرط لا غياب الاختلاف
       // احتواء جزئي قبل زرًا إداريًا إضافيًا لم يُرسل (تدريب 23:26 منفذ):
       // عقد الأزرار مساواة كاملة عددًا وترتيبًا لا «المتوقع موجود».
       || buttonsMismatch(replyMarkup, result.reply_markup)

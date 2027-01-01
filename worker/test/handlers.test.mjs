@@ -259,7 +259,7 @@ test('حارس الخطة: زرار حاضر في البوت يكتب حاضر �
   const fake = fakeDb();
   const env3 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   const press = (data) =>
@@ -303,7 +303,7 @@ test('حارس الخطة: الكل حاضر في البوت يكتب حاضر �
   const fake = fakeDb();
   const envAll = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   // قلب present لـabsent في recordAllPresent كان بيعدّي: ضغطة «الكل حاضر»
@@ -379,7 +379,7 @@ test('حارس الخطة: حمولة sendMessage فيها chat_id وtext وrepl
   let seen = null;
   const fetchFn = async (url, init) => {
     seen = { url, body: JSON.parse(init.body) };
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -420,7 +420,7 @@ test('حارس الخطة: مشاهد can_edit ما يسجلش في البوت',
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   const pressed = await handleUpdate(
@@ -445,7 +445,7 @@ test('حارس الخطة: مسح ؟ في البوت يمسح التسجيل م�
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   const press = (data) =>
@@ -491,7 +491,7 @@ test('حارس الخطة: إدارة مستخدمين البوت للمالك �
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   const press = (data) =>
@@ -550,7 +550,7 @@ test('حارس الخطة: مستخدم بوت can_view=0 ما يشوفش الل
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -606,7 +606,7 @@ test('حارس الخطة: حذف مستخدم البوت يربط المسته�
   const calls = [];
   const fetchFn = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -632,7 +632,7 @@ test('حارس الخطة: قائمة فارغة تشرح السبب ورابط 
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -720,7 +720,7 @@ test('حارس الخطة: مستخدم بوت معطّل مرفوض و/adduser 
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -753,7 +753,7 @@ test('حارس الخطة: تبديل إظهار المالك يكتب عكس ا
   // صامتًا، والاختبار القديم كان بيبعت vis: من admin غير مالك بس (طفرة 07:26)
   const { handleUpdate } = await import('../src/bot.js');
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   for (const [stored, expected] of [['1', '0'], ['0', '1']]) {
@@ -795,7 +795,7 @@ test('حارس الخطة: فشل تعديل رسالة البوت غير «not 
       return new Response(JSON.stringify({ ok: false, description: 'Bad Request: message to edit not found' }),
         { headers: { 'content-type': 'application/json' } });
     }
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate(
@@ -810,7 +810,7 @@ test('حارس الخطة: /adduser يرفض رقم تيليجرام قصيرً�
   // طفرة 07:56: تخفيف \d{5,} إلى \d{1,} عدّى وقبل أرقامًا غير صالحة.
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   await handleUpdate(
     { message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/adduser 123 أحمد' } },
@@ -837,7 +837,7 @@ test('حارس الخطة: سلاسل مخفية ما تظهرش لغير الم
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -860,7 +860,7 @@ test('حارس الخطة: أزرار تبديل صلاحيات مستخدم ا�
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const envT = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   for (const [action, column] of [['uedit', 'can_edit'], ['uview', 'can_view'], ['uactive', 'active']]) {
     await handleUpdate({
@@ -939,7 +939,7 @@ test('حارس الخطة: رابط المشرف في قائمة البوت لل
     const sent = [];
     const fetchFn = async (url, init) => {
       sent.push(init.body);
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
         headers: { 'content-type': 'application/json' },
       });
     };
@@ -965,7 +965,7 @@ test('حارس الخطة: البوت صامت في المحادثات الجم�
   let sends = 0;
   const fetchFn = async (url, init) => {
     sends += 1;
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -983,7 +983,7 @@ test('حارس الخطة: اسم adduser أطول من حد العرض مرفو
   // فكل /users بعدها بايظة؛ الحد عند المنبع قبل الكتابة.
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
     headers: { 'content-type': 'application/json' },
   });
   await handleUpdate(
@@ -999,7 +999,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
   // قابلًا للتخفيض لـviewer بضغطة زر.
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
     headers: { 'content-type': 'application/json' },
   });
   await handleUpdate(
@@ -1017,7 +1017,7 @@ test('حارس الخطة: vis بمفتاح خارج عناصر الإظهار �
   // طفرة 11:26: تعطيل فحص VISIBILITY_ITEMS عدّى، فالمالك (أو زر مزور
   // باسمه) يكتب أي مفتاح إعدادات مثل start_date عبر vis:.
   const { handleUpdate } = await import('../src/bot.js');
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
     headers: { 'content-type': 'application/json' },
   });
   for (const key of ['start_date', 'title']) {
@@ -1037,7 +1037,7 @@ test('حارس الخطة: /adduser لا يصنع مالكًا', async () => {
   // مالك قاعدة بيانات بكل الصلاحيات.
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
     headers: { 'content-type': 'application/json' },
   });
   await handleUpdate(
@@ -1058,7 +1058,7 @@ test('حارس الخطة: إعادة إضافة مستخدم لا تغيّر ت
   const calls = [];
   const fetchFn = async (url, opts) => {
     calls.push({ url: String(url), body: JSON.parse(opts.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1089,7 +1089,7 @@ test('حارس الخطة: أوامر البوت ترفض وسائط زائدة 
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1108,7 +1108,7 @@ test('حارس الخطة: بداية النهاردة وحد اسم 64 ومسا
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1206,7 +1206,7 @@ test('حارس الخطة: غياب chat.type رفض وشاشة تسجيل ال�
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1229,7 +1229,7 @@ test('حارس الخطة: تغيير يوم مسجل يكتب القيمة ال
   // excluded فعليًا: من غير excluded.status في SQL القيمة القديمة تفضل.
   const fake = fakeDb();
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
     headers: { 'content-type': 'application/json' },
   });
   const { handleUpdate } = await import('../src/bot.js');
@@ -1307,7 +1307,7 @@ test('حارس الخطة: /adduser يرفض رقم البوت نفسه بلا �
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1328,7 +1328,7 @@ test('حارس الخطة: الكل حاضر قبل بداية المبادرة 
   const calls = [];
   const fetchFn = async (url, options) => {
     calls.push({ url: String(url), body: JSON.parse(options.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(options?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(options?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1378,7 +1378,7 @@ test('حارس الخطة: فشل cron يرفض waitUntil وتسميات vis م�
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push({ method: String(url).split('/').pop(), body: JSON.parse(opts.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate(
@@ -1437,7 +1437,7 @@ test('حارس الخطة: /adduser يرفض رقم تيليجرام 16 خانة
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate(
@@ -1466,7 +1466,7 @@ test('حارس الخطة: رقم البوت مالكًا مرفوض وأمر ب
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate(
@@ -1501,7 +1501,7 @@ test('حارس الخطة: upsert التسجيل والمستخدم يحدّث �
         { ok: false, description: 'Bad Request: message is not modified' }),
         { headers: { 'content-type': 'application/json' } });
     }
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -1531,7 +1531,7 @@ test('حارس الخطة: هوية ضاغط الزر من callback.from وtg ت
   const calls = [];
   const fetchFn = async (url, init) => {
     calls.push({ url: String(url), init, body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1593,7 +1593,7 @@ test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تع
   db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (555, 'مشاهد', 'viewer', 1, 0, 1)").run();
   const { handleUpdate } = await import('../src/bot.js');
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:secret', DB };
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   let pressData = 'urole:555:admin:0';
   const press = (id) => handleUpdate(
@@ -1621,7 +1621,7 @@ test('حارس الخطة: /board بوسائط مرفوض ومسح الناقص 
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push({ url, body: JSON.parse(opts.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1652,7 +1652,7 @@ test('حارس الخطة: /adduser يرفض رقم موبايل ويقبل ال
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1685,7 +1685,7 @@ test('حارس الخطة: adduser يرفض موبايل دولي ومجموعا
     const fake = fakeDb(); const sent = [];
     const fetchFn = async (url, opts) => {
       sent.push(JSON.parse(opts.body));
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
         { headers: { 'content-type': 'application/json' } });
     };
     await handleUpdate(
@@ -1719,7 +1719,7 @@ test('حارس الخطة: دور ملتبس ومحارف تنسيق وأرقا�
     const fake = fakeDb(); const sent = [];
     const fetchFn = async (url, opts) => {
       sent.push(JSON.parse(opts.body));
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
         { headers: { 'content-type': 'application/json' } });
     };
     await handleUpdate(
@@ -1783,7 +1783,7 @@ test('حارس الخطة: معرّف مجمع بأرقام عربية ودور 
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   for (const text of [
@@ -1810,7 +1810,7 @@ test('حارس الخطة: تعديل رسالة يرد صراحة وتكرار 
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const edited = await handleUpdate({ edited_message: { message_id: 5, chat: { id: 999, type: 'private' }, from: { id: 999 }, date: Math.floor(Date.now() / 1000), text: '/adduser 555123456 أحمد admin' } }, envBot, fetchFn);
@@ -1838,7 +1838,7 @@ test('حارس الخطة: مجموعة معرّف مغلّفة واسم بسط�
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   for (const text of [
@@ -1881,7 +1881,7 @@ test('حارس الخطة: رابط اللوحة فشل مغلق ومسار مث
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
     date: Math.floor(Date.now() / 1000), text: '/adduser@Fajr_Bot 555301 أحمد admin' } },
@@ -1897,7 +1897,7 @@ test('حارس الخطة: adduser لا يخفّض مالكًا مسجلًا ف�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
     date: Math.floor(Date.now() / 1000), text: '/adduser 444444 مالك قاعدة' } },
@@ -1945,7 +1945,7 @@ test('حارس الخطة: كلمة دور غير أخيرة واسم ترقيم
   for (const text of ['/adduser 555401 أحمد admin شكرًا', '/adduser 555402 admin أحمد',
     '/adduser 555403 --- admin']) {
     const fake = fakeDb();
-    const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
     await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text } },
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
@@ -1963,7 +1963,7 @@ test('حارس الخطة: إعادة تسليم زر تعطيل لا تفعّل
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
@@ -2022,7 +2022,7 @@ test('حارس الخطة: إعادة تسليم تحديث منح لا تعيد
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -2060,7 +2060,7 @@ test('حارس الخطة: اسم بإيموجي قلب وZWNJ يُحفظ كما
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const fetchFn = async (url, init) =>
-    new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -2099,7 +2099,7 @@ test('حارس الخطة: سلسلة البوت لما أول سجل يكون �
     const sent = [];
     const fetchFn = async (url, opts) => {
       sent.push(JSON.parse(opts.body));
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
         headers: { 'content-type': 'application/json' },
       });
     };
@@ -2139,7 +2139,7 @@ test('حارس الخطة: خطأ بعد كتابة ملتزمة لا يفك ح�
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -2179,7 +2179,7 @@ test('حارس الخطة: اسم فرانكو برقم وحفظ can_edit وحج
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -2241,7 +2241,7 @@ test('حارس الخطة: رقم مجمّع بفواصل ودور بإيموج�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -2275,7 +2275,7 @@ test('حارس الخطة: فواصل عربية وأرقام كاملة الع�
   // عربية ابتُلع viewer، ولصق جدول بـTab اترفض بتشخيص مضلل.
   const { handleUpdate, allowedOrigin } = await import('../src/bot.js');
   const fake = fakeDb();
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text } });
@@ -2305,7 +2305,7 @@ test('حارس الخطة: الرد يصدي موضوع المحادثة وتن�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push({ url: String(url), body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate(
@@ -2335,7 +2335,7 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
 
   const fake = fakeDb();
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
-  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const press = (data, fromId = 999) => handleUpdate(
     { callback_query: { id: 'cb', from: { id: fromId }, data,
@@ -2406,7 +2406,7 @@ test('حارس الخطة: قطع زائدة في أفعال callback القرا
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   let uid = 700000;
@@ -2431,7 +2431,7 @@ test('حارس الخطة: دور بصيغة Unicode قريبة وسقف طول 
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const env3 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   let uid = 710000;
   const forms = ['admin\u200C', 'admin\u200D', 'admin\uFE0E', 'admin\u0301',
@@ -2463,7 +2463,7 @@ test('حارس الخطة: حجز تحديث غير مكتمل يُسترد وا
     async all() { return { results: sql.includes('FROM participants WHERE id = ?') ? [{ id: 1, name: 'سليم', base_streak: 17, sort: 1 }] : [] }; },
     async run() { sqls.push(sql); return { success: true, meta: { changes: 1 } }; },
   }) };
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   await handleUpdate(
     { update_id: 720001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } },
@@ -2483,7 +2483,7 @@ test('حارس الخطة: خطأ بعد إجابة الزر يوصل رسالة
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push({ method: url.split('/').at(-1), body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const press = (env, data, uid) => handleUpdate(
@@ -2527,7 +2527,7 @@ test('حارس الخطة: تأكيد الكل حاضر بلقطة قديمة ي
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -2559,7 +2559,7 @@ test('حارس الخطة: سباق الكل حاضر ولقطة مكررة وخ
   assert.equal(fake.records['2026-12-28'][1], 'present');
   const okFetch = (sent) => async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   // مراجعة 07:56: لقطة مكررة [2,2] لا تطابق غائبين [2,3].
@@ -2595,7 +2595,7 @@ test('حارس الخطة: سباق الكل حاضر ولقطة مكررة وخ
         { headers: { 'content-type': 'application/json' } });
     }
     sent4.push(body);
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ callback_query: { id: 'cb', from: { id: 999 },
@@ -2617,7 +2617,7 @@ test('حارس الخطة: نجاح adduser الكاذب وأمر شبه أمر 
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text } });
@@ -2681,7 +2681,7 @@ test('حارس الخطة: أمر caption وزر vis قديم وفشل كتاب�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const fake = fakeDb({ settingsRows: [{ key: 'showStreaks', value: '1' }, { key: 'visgen', value: '0' }] });
@@ -2734,7 +2734,7 @@ test('حارس الخطة: زر تأكيد الكل حاضر تحت حد callbac
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -2772,7 +2772,7 @@ test('حارس الخطة: شبه أمر caption وكيانات مشوهة وا�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push({ url: String(url), ...JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const fake = fakeDb();
@@ -2805,7 +2805,7 @@ test('حارس الخطة: شبه أمر caption وكيانات مشوهة وا�
       return new Response(JSON.stringify({ ok: false, description: 'query is too old' }),
         { headers: { 'content-type': 'application/json' } });
     }
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const rejected = await handleUpdate({ callback_query: { id: 'cb', from: { id: 555 },
@@ -2840,7 +2840,7 @@ test('حارس الخطة: tg يرفض 500 بـok:true وبمهلة وCORS مث�
   let seenSignal = null;
   const errFetch = async (url, init) => {
     seenSignal = init.signal;
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       status: 500, headers: { 'content-type': 'application/json' },
     });
   };
@@ -2866,7 +2866,7 @@ test('حارس الخطة: tg يرفض 500 بـok:true وبمهلة وCORS مث�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -2918,7 +2918,7 @@ test('حارس الخطة: فوات ممتد ومسائي أحمر ومرادف�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -2939,7 +2939,7 @@ test('حارس الخطة: رسالة غير نصية ترد صراحة وخطأ
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const fake = fakeDb();
@@ -2976,7 +2976,7 @@ test('حارس الخطة: المكرر لا يختم حجزًا جارٍ ومع
   // مراجعة 11:26: إعادة تسليم متزامنة ختمت حجز المنفذ الأول فمات
   // الأمر لو مات؛ تدريب 11:26: udel2:1e9 حذف معرّف المليار بـNumber().
   const { handleUpdate } = await import('../src/bot.js');
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const fake = fakeDb();
   const sqls = [];
@@ -3041,7 +3041,7 @@ test('حارس الخطة: معرّف فوق حد الأمان وتأكيد حذ
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
@@ -3081,7 +3081,7 @@ test('حارس الخطة: مالك بصيغة علمية لا يُمنح وتو
   assert.notEqual(sci?.role, 'owner', 'صيغة علمية منحت المالك');
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', ADMIN_TOKEN: '   ',
     BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://wewe00220033.github.io', DB: fake.DB };
   await handleUpdate({ update_id: 125601, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/start' } }, envBot, fetchFn);
@@ -3130,7 +3130,7 @@ test('حارس الخطة: تحديثات Business تُتجاهل بسبب مم�
   const fake = fakeDb();
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   for (const key of ['business_message', 'edited_business_message', 'deleted_business_messages', 'business_connection']) {
     const res = await handleUpdate({ update_id: 132601, [key]: { from: { id: 555 }, chat: { id: 999, type: 'private' }, text: '/today' } }, envBot, fetchFn);
@@ -3159,7 +3159,7 @@ test('حارس الخطة: أمر محوّل لا يُنفذ ومالك بصفر
   }) };
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envF = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   // تدريب 13:56: adduser محوّل من غريب منح admin
@@ -3226,7 +3226,7 @@ test('حارس الخطة: via_bot لا يمنح وأنواع محتوى جدي�
   }) };
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envF = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '777000:x', DB };
   const via = await handleUpdate({ update_id: 11, message: {
@@ -3412,7 +3412,7 @@ test('حارس الخطة: فشل قراءة مستقبلي التذكير ير�
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ callback_query: { id: 'cb-u', from: { id: 444444 }, data: 'users',
     message: { message_id: 9, chat: { id: 444444, type: 'private' } } } },
@@ -3444,7 +3444,7 @@ test('حارس الخطة: /board بتسعين مشاركًا لا يموت صا
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -3480,7 +3480,7 @@ test('حارس الخطة: مشاركان بنفس الاسم مميّزان ف�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -3509,7 +3509,7 @@ test('حارس الخطة: معدّل/محوّل غير أمري صمت ورد �
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB, BOARD_URL: 'https://example.github.io/fajr-board/', ADMIN_TOKEN: 'adm-test' };
   const editedPlain = await handleUpdate({ edited_message: { message_id: 6, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: 'تمام يا جماعة' } }, envBot, fetchFn);
@@ -3566,7 +3566,7 @@ test('حارس الخطة: حالة عربية ودور شاذ الصيغة وت
   assert.equal(admin.role, 'admin', 'دور Admin بمسافة ما اتطبّعش');
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   await handleUpdate({ update_id: 171401, callback_query: { id: 'cb', from: { id: 999 }, data: 'users',
     message: { message_id: 1, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
@@ -3614,7 +3614,7 @@ test('حارس الخطة: كتابة ملتزمة غامضة لا تفك الح
     } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const update = { update_id: 777001, message: { message_id: 1, from: { id: 999 },
     chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/adduser 555000111 أحمد admin' } };
@@ -3648,7 +3648,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
       return { success: false, meta: { changes: 0 } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
     message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
@@ -3733,7 +3733,7 @@ test('حارس الخطة: إعادة adduser لمشرف مشاهدته مقفو
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate(
@@ -3754,7 +3754,7 @@ test('حارس الخطة: لاحقة بوت آخر ترفض كل الأوامر
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   for (const cmd of ['/start@OtherBot', '/board@OtherBot', '/today@OtherBot', '/users@OtherBot']) {
@@ -3817,7 +3817,7 @@ test('حارس الخطة: زر ترقية قديم بعد حذف وإعادة �
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
@@ -3862,7 +3862,7 @@ test('حارس الخطة: تسميات مكررة نقطة ثابتة و429 ب�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({ callback_query: { id: 'cb-rec', from: { id: 999 }, data: 'rec:today',
@@ -3897,7 +3897,7 @@ test('حارس الخطة: إعادة إضافة admin مقفول التسجيل
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -3919,7 +3919,7 @@ test('حارس الخطة: محادثة خاصة غريبة وupdate_id مشوّ
   const sent = [];
   const fetchFn = async (url, opts) => {
     sent.push({ url: String(url), body: JSON.parse(opts.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', ADMIN_TOKEN: 'SECRET-ADMIN', BOARD_URL: 'https://example.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://example.github.io', DB: fake.DB };
   // زر قائمة محوَّل في محادثة خاصة لطرف ثالث سرّب توكن المشرف (تدريب 18:56)
@@ -3967,7 +3967,7 @@ test('حارس الخطة: جيل vis وأزرار المستخدم يُحجز �
       return { success: true, meta: { changes: 1 } };
     },
   }; } };
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb', from: { id: 999 }, data,
@@ -4049,7 +4049,7 @@ test('حارس الخطة: مالك قاعدة قديم وصفحة تسجيل و
   const stale = await getBotUser(env, 111);
   assert.equal(stale.role, 'admin', 'مالك قاعدة قديم بقي مالكًا بعد نقل env');
   assert.equal(stale.staleOwnerRow, true);
-  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const today = new Date().toISOString().slice(0, 10);
   await handleUpdate({ update_id: 777001, callback_query: { id: 'cb', from: { id: 999 },
     data: `set:${today}:21:present:1`, message: { message_id: 7, chat: { id: 999, type: 'private' } } } },
@@ -4070,7 +4070,7 @@ test('حارس الخطة: موضوع ميت ومشارك صفر وجيل 0/007 
       return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: message thread not found' }),
         { status: 400, headers: { 'content-type': 'application/json' } });
     }
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: body.chat_id } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: body.text, chat: { id: body.chat_id } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'تم', undefined, threadFetch, 42);
@@ -4141,7 +4141,7 @@ test('حارس الخطة: موضوع ميت ومشارك صفر وجيل 0/007 
     }) };
     const fetchFn = async (url, opts) => {
       sent.push(JSON.parse(opts.body));
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(opts?.body ?? '{}').text, chat: { id: JSON.parse(opts?.body ?? '{}').chat_id ?? 999 } } }),
         { headers: { 'content-type': 'application/json' } });
     };
     return { env: { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn, settings, sent };
@@ -4186,7 +4186,7 @@ test('حارس الخطة: زر تسجيل قديم لا يقلب قيمة أح�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push({ url: String(url), body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const press = (fromId, data) => handleUpdate({
     callback_query: { id: 'cb-stale', from: { id: fromId }, data, message: { message_id: 5, chat: { id: fromId, type: 'private' } } },
@@ -4210,7 +4210,7 @@ test('حارس الخطة: فواصل adduser العامة و429 إجابة ال
   const { handleUpdate } = await import('../src/bot.js');
   const fake = fakeDb();
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
-  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   const say = (text) => handleUpdate({
     message: { message_id: 9, from: { id: 999 }, chat: { id: 999, type: 'private' }, text },
   }, envBot, okFetch);
@@ -4227,7 +4227,7 @@ test('حارس الخطة: فواصل adduser العامة و429 إجابة ال
       return new Response(JSON.stringify({ ok: false, error_code: 429, parameters: { retry_after: 60 } }),
         { status: 429, headers: { 'content-type': 'application/json' } });
     }
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const flooded = await handleUpdate({
     callback_query: { id: 'cb-429', from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } },
@@ -4238,7 +4238,7 @@ test('حارس الخطة: فواصل adduser العامة و429 إجابة ال
   const sent = [];
   const capFetch = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   await handleUpdate({
     callback_query: { id: 'cb-pre', from: { id: 999 }, data: 'rec:2026-12-21', message: { message_id: 5, chat: { id: 999, type: 'private' } } },
@@ -4256,7 +4256,7 @@ test('حارس الخطة: 429 فرع المالك وإجابة منتهية و�
   for (const cp of [5760, 8195, 8232, 8239, 8287, 12288]) assert.ok(SQL_WS.includes(String(cp)), `SQL_WS ناقص ${cp}`);
   const downgraded = await getBotUser({ ...envBot, OWNER_TELEGRAM_ID: '1.23E+9' }, 444444);
   assert.equal(downgraded.role, 'admin', 'env فاسدة أحيت مالك قاعدة كاملًا');
-  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   const say = (text) => handleUpdate({ message: { message_id: 9, from: { id: 999 }, chat: { id: 999, type: 'private' }, text } }, envBot, okFetch);
   await say('/adduser 123456789 أحمدadmin');
   await say('/adduser 123456789 مشرفأحمد');
@@ -4267,7 +4267,7 @@ test('حارس الخطة: 429 فرع المالك وإجابة منتهية و�
     calls.push(String(url));
     return String(url).endsWith('/answerCallbackQuery')
       ? new Response(JSON.stringify({ ok: false, error_code: 429, parameters: { retry_after: 60 } }), { status: 429, headers: { 'content-type': 'application/json' } })
-      : new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+      : new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const writesBefore = fake.writes.length;
   const flooded = await handleUpdate({ callback_query: { id: 'cb-vis429', from: { id: 999 }, data: 'vis:showStreaks:0:0', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, floodFetch);
@@ -4279,7 +4279,7 @@ test('حارس الخطة: 429 فرع المالك وإجابة منتهية و�
     expiredCalls.push(String(url));
     return String(url).endsWith('/answerCallbackQuery')
       ? new Response(JSON.stringify({ ok: false, error_code: 400, description: 'query is too old' }), { status: 400, headers: { 'content-type': 'application/json' } })
-      : new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+      : new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const expired = await handleUpdate({ callback_query: { id: 'cb-old', from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, expiredFetch);
   assert.notEqual(expired.reason, 'rate-limited', 'إجابة منتهية سُمّيت rate-limited');
@@ -4290,7 +4290,7 @@ test('حارس الخطة: 429 فرع المالك وإجابة منتهية و�
 test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر جارٍ ومالك قديم يُخفَّض وتسميات فريدة (22:26)', async () => {
   const { handleUpdate, displayLabels, cairoNowParts } = await import('../src/bot.js');
   const { computeStreaks } = await import('../../shared/streaks.js');
-  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const okFetch = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   // دور ملزوق بـZWNJ/ZWJ كان يُمنح viewer ويتلوث الاسم (تدريب منفذ)
   const fake = fakeDb();
@@ -4323,7 +4323,7 @@ test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر
   }) } });
   const answers = [];
   const capFetch = async (url, init) => { answers.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const pressDup = (done) => handleUpdate({ update_id: 7, callback_query: { id: 'cb-dup',
     from: { id: 999 }, data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     dupEnv(done), capFetch);
@@ -4351,7 +4351,7 @@ test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر
   const staleEnv = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: staleDb };
   const sentStale = [];
   const staleFetch = async (url, init) => { sentStale.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const pressStale = (data) => handleUpdate({ callback_query: { id: 'cb-stale', from: { id: 999 },
     data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, staleEnv, staleFetch);
   await pressStale('user:555');
@@ -4375,7 +4375,7 @@ test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر
     chat: { id: 999, type: 'private' }, text: '/board' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: boardDb },
     async (url, init) => { sentBoard.push(JSON.parse(init.body));
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); });
   const today = cairoNowParts().date;
   const dates = [];
   for (let d = '2026-12-22'; d <= today; d = new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10)) dates.push(d);
@@ -4399,7 +4399,7 @@ test('حارس الخطة: ustale SQL صالح وغياب meta فشل وصلاح
   }; } };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb-2256', from: { id: 999 },
     data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn);
@@ -4489,7 +4489,7 @@ test('حارس الخطة: توأم LRM يأخذ مميزًا وأمر صلاح�
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   const stale = await handleUpdate(
     { message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
@@ -4531,7 +4531,7 @@ test('حارس الخطة: CAS ويب وعقد مغلق وموضوع مغلق و
     bodies.push(JSON.parse(init.body)); calls += 1;
     return new Response(JSON.stringify(calls === 1
       ? { ok: false, error_code: 400, description: 'Bad Request: TOPIC_CLOSED' }
-      : { ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+      : { ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
   };
   await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'سلام', null, fetchFn, 7);
   assert.equal(bodies.length, 2, 'موضوع مغلق لم يُعد الإرسال');
@@ -4541,7 +4541,7 @@ test('حارس الخطة: CAS ويب وعقد مغلق وموضوع مغلق و
   const res = await handleUpdate(
     { update_id: 4242, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/start' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake3.DB },
-    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }));
+    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }));
   assert.notEqual(res.reason, 'in-progress', 'حجز done=2 سمّم التحديث للأبد');
 });
 
@@ -4573,7 +4573,7 @@ test('حارس الخطة: CAS بالمعنى ومسح مستقبلي وصيغة
   let called = false;
   await assert.rejects(
     sendMessage({ BOT_TOKEN: '111:abc/../../getMe#x' }, 999, 'سلام', undefined,
-      async () => { called = true; return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } })); }),
+      async () => { called = true; return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } })); }),
     /BOT_TOKEN/, 'توكن مشوّه عدّى');
   assert.equal(called, false, 'نداء Telegram انطلق بتوكن مشوّه');
   // اسم بأنماط نشطة يخرج خاملًا
@@ -4584,7 +4584,7 @@ test('حارس الخطة: CAS بالمعنى ومسح مستقبلي وصيغة
   const bad = await handleUpdate(
     { update_id: -5, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/start' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB },
-    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }));
+    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }));
   assert.equal(bad.reason, 'bad-update-id', 'update_id سالب اتنفذ واتحجز');
 });
 
@@ -4613,7 +4613,7 @@ test('حارس الخطة: لقطة قديمة وحجز تعديل واسم addu
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
     message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
 
@@ -4674,7 +4674,7 @@ test('حارس الخطة: مشاهد والكل حاضر وustale وهمي وme
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const pressAs = (id, data) => handleUpdate({ callback_query: { id: 'cb-' + data + id, from: { id }, data,
     message: { message_id: 5, chat: { id, type: 'private' } } } }, envBot, fetchFn);
 
@@ -4747,7 +4747,7 @@ test('حارس الخطة: مغلّف Telegram بأنواع صارمة وقص خ
       return { success: true, meta: { changes: Number(r.changes) } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB,
     BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: 'tok-secret-test' };
   // مشرف تسجيل بلا مشاهدة لا يأخذ رابط التوكن الكامل (مهمتا 16/649).
@@ -4810,7 +4810,7 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
       return { success: true, meta: { changes: Number(r.changes) } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB,
     BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', ADMIN_TOKEN: 'tok-secret-test' };
   // قائمة المستخدمين: الدور المجهول بعلامة صريحة لا خامًا.
@@ -4912,7 +4912,7 @@ test('حارس الخطة: حجز مستقبلي/فاسد يُسترد وبوا�
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const msg = (update_id) => handleUpdate({ update_id, message: {
     from: { id: 999 }, chat: { id: 999, type: 'private' },
     date: Math.floor(Date.now() / 1000), text: '/today' } }, envBot, fetchFn);
@@ -4982,7 +4982,7 @@ test('حارس الخطة: تسميات حاضر/غائب مقترنة بصاح�
       return { success: true, meta: { changes: Number(r.changes) } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   await handleUpdate({ update_id: 8101, message: { from: { id: 999 }, chat: { id: 999, type: 'private' },
     date: Math.floor(Date.now() / 1000), text: '/board' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn);
@@ -5030,7 +5030,7 @@ test('حارس الخطة: قبل البداية مصنّف، وسر في حقل
   assert.equal(board.participants.find((x) => x.id === 11).baseStreak, 17, 'فاصلة عشرية عربية صفّرت الأساس');
   assert.equal(await recordStatus(envX, { date: '2026-12-30', participantId: 11, status: 'present', updatedBy: 't' }),
     'before-start', 'رفض قبل البداية اتصنّف غلط');
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const res = await handleUpdate({ update_id: 8201, message: { from: { id: 999 },
     chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/today' } }, envX, fetchFn);
@@ -5168,7 +5168,7 @@ test('حارس الخطة: حجب الأسرار بصيغ base64 بلا Buffer �
       (err) => err.ambiguous === true, `نتيجة ${JSON.stringify(bad)} اتحسبت توصيلًا`);
   }
   const good = await sendMessage({ BOT_TOKEN: '424242424:x' }, 111, 'سلام', undefined,
-    mkFetch({ message_id: 7, chat: { id: 111 } }));
+    mkFetch({ message_id: 7, text: 'سلام', chat: { id: 111 } }));
   assert.equal(good.message_id, 7);
 });
 
@@ -5275,7 +5275,7 @@ test('حارس الخطة: غياب مشكَّل يدخل تأكيد الكل ح
   const fetchFn = async (url, init) => {
     const body = JSON.parse(init?.body ?? '{}');
     sent.push(body);
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: body.chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: body.chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const res = await handleUpdate(
@@ -5337,7 +5337,7 @@ test('حارس الخطة: حجب سر بصيغ مطبّعة كاملة وعزل
     async run() { sqls.push(sql); return { success: true, meta: { changes: 1 } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   const res = await handleUpdate(
     { update_id: 8801, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' },
@@ -5412,7 +5412,7 @@ test('حارس الخطة: دوران ومهلة حظر وحجز نصي ومسح
   const sent = [];
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init?.body ?? '{}'));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const msg = (text) => ({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text } });
@@ -5496,7 +5496,7 @@ test('حارس الخطة: نتيجة editMessageText المشوّهة تشغّ�
     const method = String(url).split('/').pop();
     const body = JSON.parse(init.body); calls.push(method);
     const result = method === 'editMessageText' ? false
-      : method === 'sendMessage' ? { message_id: 9, chat: { id: body.chat_id } }
+      : method === 'sendMessage' ? { message_id: 9, text: body.text, chat: { id: body.chat_id } }
       : true;
     return new Response(JSON.stringify({ ok: true, result }),
       { headers: { 'content-type': 'application/json' } });
@@ -5695,7 +5695,7 @@ test('حارس الخطة: أسطح 15:26 — مخطط رابط ونوع مجه�
   const fetchFn = async (url, init) => {
     const body = JSON.parse(init?.body ?? '{}'); sent.push({ url, body });
     const isEdit = String(url).includes('editMessageText');
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 5, chat: { id: 999 },
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 5, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 },
       ...(isEdit ? { text: 'نص قديم' } : {}) } }), { headers: { 'content-type': 'application/json' } });
   };
   const fake = fakeDb();
@@ -5880,7 +5880,7 @@ test('حارس الخطة 17:26: توأم ھ/أرقام واسم BLOB وعدّ �
     async all() { return { results: [] }; },
     async run() { return { success: true, meta: { changes: sql.includes('INSERT OR IGNORE') ? 0 : 1 } }; },
   }) } };
-  const cap = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+  const cap = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   const dup = await handleUpdate({ update_id: 777, callback_query: { id: 'cb-stale', from: { id: 999 },
     data: 'menu', message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, staleEnv, cap);
@@ -5904,8 +5904,8 @@ test('حارس الخطة 17:56: مهلة Telegram مثبّتة وتأخير م�
     tg(envTg, 'sendMessage', { chat_id: 1, text: 'أ' }, slowFetch, 25),
     (err) => err.ambiguous === true,
     'تعليق Telegram ما اتصنّفش غامضًا فحجزه قد يُفكّ ويتكرر');
-  const okFetch = async () => new Response(
-    JSON.stringify({ ok: true, result: { message_id: 7, chat: { id: 2 } } }),
+  const okFetch = async (url, init) => new Response(
+    JSON.stringify({ ok: true, result: { message_id: 7, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 2 } } }),
     { headers: { 'content-type': 'application/json' } });
   const delivered = await tg(envTg, 'sendMessage', { chat_id: 2, text: 'ب' }, okFetch, 1000);
   assert.equal(delivered.message_id, 7, 'المستقبِل التالي ما وصلش بعد تعليق الأول');
@@ -5928,7 +5928,7 @@ test('حارس الخطة 17:56: صفوف ugen/visgen مكررة بلا PK فس�
       return { success: true, meta: { changes: Number(r.changes) } }; } }) };
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data,
@@ -6027,7 +6027,7 @@ test('حارس الخطة 17:56: مصفوفة BLOB ويتيم وتشخيص مع�
   assert.equal(scrubSecrets({}, new ArrayBuffer(4)), '', 'حجب الأسرار حوّل BLOB لنص وهمي');
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   const pressAs = (id, data) => handleUpdate({ callback_query: { id: 'cb-' + id + data, from: { id }, data,
     message: { message_id: 5, chat: { id, type: 'private' } } } }, envDb, fetchFn);
@@ -6049,7 +6049,7 @@ test('حارس الخطة 17:56: زر مشرف مخفي لمساواة سر/عا
   const fake = fakeDb();
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   const base = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB,
     BOARD_URL: 'https://example.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://example.github.io' };
@@ -6146,7 +6146,7 @@ test('حارس الخطة 18:26: UTF-8 فاسد وVIEW عام وإعادة تس�
   // أمر مجهول: تنبيه عدم تنفيذ صريح لا قائمة صامتة
   const sent = [];
   const cap = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   const fake2 = fakeDb();
   await handleUpdate({ update_id: 182603, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/deleteall' } },
@@ -6267,7 +6267,7 @@ test('حارس الخطة 19:26: إعدادات ببياض غير مسافة وv
   assert.equal(settings.showTable, false, 'مفتاح إعدادات بمسافة أخيرة ابتُلع');
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const press = (data, id) => handleUpdate({ update_id: id, callback_query: { id: 'cb' + id, from: { id: 999 }, data,
@@ -6339,7 +6339,7 @@ test('حارس الخطة 19:56: فك حجز قديم لا يمسح ختم أح�
     const body = JSON.parse(opts.body);
     if (calls === 3) return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'bad' }), // الأول يفشل وإشعار خطئه يفشل، والمسترد ينجح
       { status: 400, headers: { 'content-type': 'application/json' } });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: calls, chat: { id: body.chat_id ?? 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: calls, text: body.text, chat: { id: body.chat_id ?? 999 } } }),
       { headers: { 'content-type': 'application/json' } });
   };
   const upd = () => ({ update_id: 195601, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/board' } });
@@ -6398,7 +6398,7 @@ test('حارس الخطة 20:26: صيغ عامة بشرطة ومفتاح U+2060 
     WHEN OLD.key = 'showTable ' BEGIN SELECT RAISE(ABORT, 'clean down'); END;`);
   const sent = [];
   const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }),
       { headers: { 'content-type': 'application/json' } }); };
   await handleUpdate({ callback_query: { id: 'cb-vis-clean', from: { id: 999 }, data: 'vis:showTable:0:1',
     message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
@@ -6440,7 +6440,7 @@ test('حارس الخطة 20:56: موضوع رد مزاح وخانة Morning وr
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   const okFetch = (extra = {}) => async (url, init) => {
     const body = JSON.parse(init.body);
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 7, chat: { id: body.chat_id }, text: body.text, ...extra } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 7, text: JSON.parse(init?.body ?? '{}').text, chat: { id: body.chat_id }, text: body.text, ...extra } }),
       { headers: { 'content-type': 'application/json' } });
   };
   // نتيجة بموضوع غير المطلوب: غامضة لا نجاح صامت (تدريب 20:56)
@@ -6571,7 +6571,7 @@ test('حارس الخطة 21:56: رأس fitTelegramText ومضيف عارٍ بم
   db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(today, 'ｍｏｒｎｉｎｇ');
   const hourUtc = reminderTimesForDate(today).morning.hour - 2;
   const okFetch = async (url, init) => { const body = JSON.parse(init.body);
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 7, chat: { id: body.chat_id }, text: body.text } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 7, text: JSON.parse(init?.body ?? '{}').text, chat: { id: body.chat_id }, text: body.text } }),
       { headers: { 'content-type': 'application/json' } }); };
   const rem = await runReminders(envBot, new Date(`${today}T${String(hourUtc).padStart(2, '0')}:00:00Z`), okFetch);
   assert.notEqual(rem.slot, 'morning', 'خانة fullwidth أرسلت صباحيًا ثانيًا');
@@ -6581,7 +6581,7 @@ test('حارس الخطة 21:56: رأس fitTelegramText ومضيف عارٍ بم
     .run('777\n• مالك مزوّر — owner — 123456789');
   const sent = [];
   const capFetch = async (url, init) => { const body = JSON.parse(init.body); sent.push(body.text ?? '');
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 9, chat: { id: body.chat_id }, text: body.text } }),
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 9, text: JSON.parse(init?.body ?? '{}').text, chat: { id: body.chat_id }, text: body.text } }),
       { headers: { 'content-type': 'application/json' } }); };
   await handleUpdate({ update_id: 215601, message: { message_id: 1, chat: { id: 999, type: 'private' }, from: { id: 999 }, text: '/users' } }, envBot, capFetch);
   assert.ok(!sent.join('\n').includes('مالك مزوّر — owner'), 'معرّف نصي زوّر سطر مالك في شاشة المستخدمين');
@@ -7037,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "506"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "509"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 506,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 509,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7190,7 +7190,7 @@ test('حارس الخطة 05:56: معاينة روابط مطفأة وتوأم �
   // معاينة الروابط مطفأة سلوكيًا في الإرسال، ومثبتة في الأسطح الثلاثة
   const bodies = [];
   const fetchFn = async (url, init) => { bodies.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 }, text: JSON.parse(init.body).text } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 }, text: JSON.parse(init.body).text } }), { headers: { 'content-type': 'application/json' } }); };
   await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'شوف https://example.com/x', undefined, fetchFn);
   assert.deepEqual(bodies[0].link_preview_options, { is_disabled: true }, 'معاينة رابط حية في sendMessage');
   const botSrc = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
@@ -7216,7 +7216,7 @@ test('حارس الخطة 05:56: معاينة روابط مطفأة وتوأم �
     'مفتاح إعدادات بـU+2061 لم يُجلب ولا شُخّص');
   const sent = [];
   const fetch2 = async (url, init) => { const b = JSON.parse(init.body); sent.push(b);
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: b.chat_id ?? 999 }, text: b.text } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: b.chat_id ?? 999 }, text: b.text } }), { headers: { 'content-type': 'application/json' } }); };
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: mkDb(db) };
   await handleUpdate({ update_id: 56001, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/تسجيل' } }, envBot, fetch2);
   assert.match(sent.at(-1).text, /غير معروف وما اتنفذش/, 'أمر عربي سقط للقائمة بلا تنبيه');
@@ -7287,7 +7287,7 @@ test('حارس الخطة 06:56: رد Telegram مشوّه غامض وصف D1 ف�
   const claimRes = await handleUpdate(
     { update_id: 66001, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/menu' } },
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: claimDb },
-    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }));
+    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }));
   assert.equal(claimRes.reason, 'claim-failed', 'فشل الحجز العابر بلا سبب صريح');
   // تعديل أمر + خطأ قراءة مستخدم + فشل الإشعار: لا ختم «تم»
   const editedRes = await handleUpdate(
@@ -7319,7 +7319,7 @@ test('حارس الخطة 06:56: رد Telegram مشوّه غامض وصف D1 ف�
   }; } });
   const sent = [];
   const okFetch = async (url, init) => { sent.push(JSON.parse(init?.body ?? '{}'));
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }); };
   const allRes = await handleUpdate(
     { update_id: 66003, callback_query: { id: 'cb66003', from: { id: 999 }, data: `all:${date}`,
       message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
@@ -7356,12 +7356,14 @@ test('حارس الخطة 07:26: أصل قانوني ومركّب حالة وcal
   assert.equal(normalizeStatus('حاضر ❌'), null);
   assert.equal(normalizeStatus('غائب ✅'), null);
   const botSrc = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'));
-  for (const item of ["'غايب ❌'", "'حضور ✅'", "'حاضر✅'"]) {
-    assert.ok(botSrc.includes(item), `قائمة SQL ناقصة مركّب: ${item}`);
+  // القوائم مولّدة من الكلمات/الرموز (تدريب 07:56): مدخلات التوليد
+  // مثبّتة هنا والسلوك على SQLite حقيقي في اختبار 07:56.
+  for (const item of ["'حضور'", "'غايبة'", "'✅'", "'❌'", "'✗'", 'aliasSql(']) {
+    assert.ok(botSrc.includes(item), `مدخل توليد قوائم SQL ناقص: ${item}`);
   }
   // تدريب 07:26: أسماء Object.prototype تصنيفها زر غير معروف لا طلب فاسد
   const fake = fakeDb();
-  const fetchFn = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }),
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }),
     { headers: { 'content-type': 'application/json' } });
   for (const data of ['constructor:x', 'toString', '__proto__:x', 'hasOwnProperty']) {
     const res = await handleUpdate(
@@ -7369,4 +7371,46 @@ test('حارس الخطة 07:26: أصل قانوني ومركّب حالة وcal
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
     assert.equal(res.reason, 'unknown-callback', `تصنيف بروتوتايب غلط: ${data}`);
   }
+});
+
+test('حارس الخطة 07:56: نتيجة sendMessage بلا نص غامضة لا توصيل مؤكد', async () => {
+  // تدريب 07:56 منفذ: هوية سليمة وcaption مختلف وبلا text قُبلت
+  // توصيلًا واستهلكت حجز التذكير؛ الحقل الغائب يمرّ كل المقارنات.
+  const fetchFn = async () => new Response(JSON.stringify({
+    ok: true, result: { message_id: 7, caption: 'غيره', chat: { id: 999 } },
+  }), { headers: { 'content-type': 'application/json' } });
+  await assert.rejects(
+    sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'سلام', undefined, fetchFn),
+    (err) => err.ambiguous === true, 'نتيجة بلا نص عدّت توصيلًا');
+});
+
+test('حارس الخطة 07:56: غائبة ✗ تصمد وreadiness ترفض فهرسًا فريدًا زائدًا', async () => {
+  // تدريب 07:56 منفذ بمحرك حقيقي: قائمة SQL اليدوية فاتتها «غائبة ✗»
+  // فقلبها preserveAbsent حاضرًا، وفهرس UNIQUE زائد أبقى readiness
+  // خضراء والكتابة الثانية بنفس الحالة ميتة.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  const mkDb = (extra = '') => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(schema); db.exec('ALTER TABLE records RENAME TO records_chk'); db.exec('CREATE TABLE records (date TEXT NOT NULL, participant_id INTEGER NOT NULL, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id))'); db.exec('DROP TABLE records_chk'); if (extra) db.exec(extra); // قاعدة قديمة بلا CHECK على الحالة (فرضية التدريب)
+    const wrap = (sql) => ({
+      bind(...args) { this.args = args; return this; },
+      async all() { return { success: true, results: db.prepare(sql).all(...(this.args ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.args ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; },
+    });
+    return { db, DB: { prepare: wrap } };
+  };
+  const { db, DB } = mkDb();
+  db.prepare("INSERT INTO participants (id, name, base_streak, sort, active) VALUES (99, 'أ', 0, 99, 1)").run();
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2027-01-01', 99, 'غائبة ✗')").run();
+  const outcome = await recordStatus({ DB }, { date: '2027-01-01', participantId: 99, status: 'present', updatedBy: 'test', preserveAbsent: true });
+  assert.equal(outcome, 'skipped-absent', 'غائبة ✗ انقلبت حاضرًا صامتًا');
+  assert.equal(db.prepare('SELECT status FROM records').get().status, 'غائبة ✗');
+  const readyEnv = (DB2) => ({ ...env, BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: DB2 });
+  const bad = mkDb('CREATE UNIQUE INDEX ux_status ON records(status)');
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv(bad.DB))).status, 503, 'فهرس فريد زائد وreadiness خضراء');
+  const trig = mkDb("CREATE TRIGGER trg AFTER INSERT ON records BEGIN SELECT 1; END");
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv(trig.DB))).status, 503, 'trigger زائد وreadiness خضراء');
 });

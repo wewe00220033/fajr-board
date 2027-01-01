@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v130';
+const CACHE = 'fajr-board-v131';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=130',
-  'app.js?v=130',
+  'styles.css?v=131',
+  'app.js?v=131',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -91,7 +91,10 @@ const bundleVersionOk = (html, version) => {
   // مرجع وهمي في data-note عدّى بينما src/href قديمان (تدريب 06:56):
   // الحقول الدلالية اللي المتصفح يستهلكها بس (src للسكريبت، href للرابط).
   const refs = [];
-  for (const m of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
+  // مراجع داخل تعليق HTML عدّت فحص الحزمة بلا مراجع حقيقية فخُزّن
+  // بديل أوفلاين مكسور (مراجعة 07:56): التعليقات تُجرَّد قبل المسح.
+  const bare = html.replace(/<!--[\s\S]*?-->/g, '');
+  for (const m of bare.matchAll(/<(script|link)\b[^>]*>/gi)) {
     const attr = m[1].toLowerCase() === 'script' ? 'src' : 'href';
     const value = m[0].match(new RegExp('(?:^|\\s)' + attr + '\\s*=\\s*(?:"([^"]*)"|' + "'([^']*)'" + '|([^\\s>]+))', 'i'));
     const ref = (value?.[1] ?? value?.[2] ?? value?.[3] ?? '').match(/(?:^|\/)(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
@@ -102,7 +105,7 @@ const bundleVersionOk = (html, version) => {
 };
 const precacheOne = async (cache, asset, generation) => {
   const url = new URL(asset, self.registration.scope).href;
-  const response = await fetch(url, { credentials: 'omit' }); // كوكيز same-origin كانت تصل precache فتُخزَّن نسخة مخصصة (مراجعة 12:26)
+  const response = await fetch(url, { credentials: 'omit', cache: 'reload' }); // بلا reload قرأ التثبيت أصولًا قديمة من كاش HTTP فرفضها فحص النسخة بدل جلب الجديد (مراجعة 07:56) // كوكيز same-origin كانت تصل precache فتُخزَّن نسخة مخصصة (مراجعة 12:26)
   if (!response.ok || !typeMatches({ url }, response) || !storable(null, response)) {
     throw new Error('precache type mismatch: ' + asset);
   }
