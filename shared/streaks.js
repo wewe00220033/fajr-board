@@ -68,6 +68,12 @@ const STATUS_ALIASES = new Map([
   ['🟢', STATUS.PRESENT], ['🟩', STATUS.PRESENT], ['🔴', STATUS.ABSENT], ['🟥', STATUS.ABSENT], // دوائر/مربعات ملوّنة من استيراد جدول سقطت مجهولة فلا تصفير ولا احتساب (تدريب 17:26)
   ['👍', STATUS.PRESENT], ['👎', STATUS.ABSENT], ['🟡', STATUS.MISSING], ['🟨', STATUS.MISSING], // إبهام الهاتف وأصفر الناقص سقطا مجهولين فلا تصفير ولا تشخيص سليم (تدريب+مراجعة 17:56)
   ['yes', STATUS.PRESENT], ['no', STATUS.ABSENT], ['true', STATUS.PRESENT], ['false', STATUS.ABSENT], ['1', STATUS.PRESENT], ['0', STATUS.ABSENT], ['١', STATUS.PRESENT], ['٠', STATUS.ABSENT], // بوليان جدول بيانات سقط مجهولًا فالتذكير يرنّ فوق يوم مسجل (تدريب 17:56)
+  ['متواجد', STATUS.PRESENT], ['متواجدة', STATUS.PRESENT], ['حضر الفجر', STATUS.PRESENT], ['y', STATUS.PRESENT], ['on', STATUS.PRESENT], ['+1', STATUS.PRESENT], // مرادفات حضور واضحة سقطت مجهولة فلا سلسلة ولا اكتمال (مراجعة 18:26)
+  ['مش غايب', STATUS.PRESENT], ['مش غائب', STATUS.PRESENT], ['مش غايبة', STATUS.PRESENT], ['مش غائبة', STATUS.PRESENT], ['ما غابش', STATUS.PRESENT], ['غير غائب', STATUS.PRESENT], ['غير غائبة', STATUS.PRESENT], // نفي الغياب وجه مقابل لنفي الحاضر سقط مجهولًا فالتذكير رنّ فوق يوم مسجل (تدريب 18:26)
+  ['ما حضرش الفجر', STATUS.ABSENT], ['ليس حاضرا', STATUS.ABSENT], ['مو حاضر', STATUS.ABSENT], ['n', STATUS.ABSENT], ['off', STATUS.ABSENT], // غياب مجهول ينقلب حاضرًا مؤقتًا ويضخّم السلسلة (مراجعة 18:26)
+  ['غير غايب', STATUS.PRESENT], ['غير غايبة', STATUS.PRESENT], ['مش متغيب', STATUS.PRESENT], ['مش متغيبة', STATUS.PRESENT], ['ما غابتش', STATUS.PRESENT], ['متواجدون', STATUS.PRESENT], ['حاضر الفجر', STATUS.PRESENT], // عائلة نفي الغياب ناقصة الإملاء المصري والمؤنث والجمع (مراجعة 18:56)
+  ['مش متواجد', STATUS.ABSENT], ['غير متواجدة', STATUS.ABSENT], ['غائب الفجر', STATUS.ABSENT], ['فاته الفجر', STATUS.ABSENT], ['نام عن الفجر', STATUS.ABSENT], ['راحت عليه', STATUS.ABSENT], // غياب دارج سببي لا يصفّر السلسلة (تدريب 18:56)
+  ['غير مسجل', STATUS.MISSING], ['لم يسجل', STATUS.MISSING], ['⏳', STATUS.MISSING], ['جاي', STATUS.FUTURE], ['جاية', STATUS.FUTURE], ['جايه', STATUS.FUTURE], // ناقص/لسه جاي بصيغ مختصرة سقطا مجهولين (مراجعة 18:26)
 ]);
 
 /**

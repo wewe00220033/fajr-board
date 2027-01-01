@@ -21,7 +21,9 @@ export const REMINDER_WINDOWS = Object.freeze({
 export const normReminderSlot = (v) => {
   // تنوين بعد الألف/شدّة أفلتا فتكرر التذكير (تدريب 16:26): تجريد \p{M} كله.
   const s = (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, '');
-  return ({ 'صباحي': 'morning', 'الصباحي': 'morning', 'صباحا': 'morning', 'صباح': 'morning', 'الصباح': 'morning', 'الصبح': 'morning', am: 'morning', 'a.m': 'morning', 'مسائي': 'evening', 'المسائي': 'evening', 'مساءا': 'evening', 'مساء': 'evening', 'المساء': 'evening', 'بالليل': 'evening', 'الليل': 'evening', pm: 'evening', 'p.m': 'evening' })[s] ?? s; // دارجة الصبح/بالليل ومساء بعد تجريد التنوين كررت التذكير (تدريب+مراجعة 16:56)
+  // تركيب ال+هاء (الصباحيه) والقانوني الإنجليزي بإيموجي (morning 🌅) كررا التذكير (تدريب+مراجعة 18:56)
+  const t = s.replace(/\p{Extended_Pictographic}/gu, '').trim(); // لاحقة إيموجي خانة كررت التذكير (مراجعة 18:26)
+  return ({ 'صباحي': 'morning', 'صباحية': 'morning', 'الصباحية': 'morning', 'صباحيه': 'morning', 'الصباحيه': 'morning', 'الصبحيه': 'morning', 'المسائيه': 'evening', 'الليليه': 'evening', morning: 'morning', evening: 'evening', 'صبح': 'morning', 'الصبحي': 'morning', 'مسائية': 'evening', 'المسائية': 'evening', 'مسائيه': 'evening', 'مسا': 'evening', 'المسا': 'evening', 'ليلي': 'evening', 'الليلي': 'evening', 'ليل': 'evening', 'الصباحي': 'morning', 'صباحا': 'morning', 'صباح': 'morning', 'الصباح': 'morning', 'الصبح': 'morning', am: 'morning', 'a.m': 'morning', 'مسائي': 'evening', 'المسائي': 'evening', 'مساءا': 'evening', 'مساء': 'evening', 'المساء': 'evening', 'بالليل': 'evening', 'الليل': 'evening', pm: 'evening', 'p.m': 'evening' })[t] ?? s; // مسا الدارجة والمؤنث الصباحية/المسائية كررا التذكير (تدريب+مراجعة 18:26) // دارجة الصبح/بالليل ومساء بعد تجريد التنوين كررت التذكير (تدريب+مراجعة 16:56)
 };
 
 // هاش بسيط حتمي (FNV-1a) — نفس التاريخ يدي نفس النتيجة دايمًا،

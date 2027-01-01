@@ -96,6 +96,7 @@ const canonPublic = (v) => {
   if (/^[0-9a-f]{32}$/.test(uuid) && (s.includes('-') || s.startsWith('{') || /^[0-9a-f]{32}$/.test(s))) return `uuid:${uuid}`;
   // صيغ عددية مكافئة لرقم عام: مجموعات/علمية/ست عشرية (مراجعة 00:26)
   if (/^\+?\d{1,3}(,\d{3})+$/.test(s)) return s.replace(/[,+]/g, '').replace(/^0+(?=\d)/, '');
+  if (/^\+?\d{1,3}([-. ]\d{3})+$/.test(s) && /[-.]/.test(s)) return s.replace(/[+\-. ]/g, '').replace(/^0+(?=\d)/, ''); // رقم مالك بمجموعات شرطات/نقط أفلت (مراجعة 18:26)
   if (/^\+?\d{1,3}([ \u00a0]\d{3})+$/.test(s)) return s.replace(/[+ \u00a0]/g, '').replace(/^0+(?=\d)/, ''); // رقم مجمّع بمسافات أفلت (مراجعة 11:26)
   if (/^\+?\d[\d_\u066c]*\d$/.test(s) && /[_\u066c]/.test(s)) return s.replace(/[+_\u066c]/g, '').replace(/^0+(?=\d)/, ''); // فواصل _/٬ في رقم المالك أفلتت (مراجعة 14:56)
   if (/^(0x[0-9a-f]+|0b[01]+|0o[0-7]+|\+?\d+(\.\d+)?e\+?\d+)$/.test(s)) { // 0b/0o رقم المالك نفسه (مراجعة 14:56)
@@ -113,7 +114,7 @@ const canonPublic = (v) => {
   // مضيف عارٍ بمنفذ (host:443) أفلت تجريد المنفذ الافتراضي (مراجعة 21:56)
   const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(completed) ? completed
     : /^[^\s\/@]+(\.[^\s\/@.]+)+\.?(:\d+)?(\/|$)/.test(completed) ? `https://${completed}` : null; // مضيف عربي عارٍ قبل punycode أفلت (مراجعة 11:26)
-  if (!urlLike) return s.replace(/\/+$/, '');
+  if (!urlLike) return s.replace(/^(@?[\w.-]+)[?#].*$/, '$1').replace(/\/+$/, ''); // @bot?start=x عارية أفلتت تجريد الاستعلام (تدريب 18:56)
   try {
     const u = new URL(urlLike);
     let host = u.hostname.replace(/\.$/, '').replace(/^www\.(t\.me|telegram\.me|telegram\.dog|github\.com)$/, '$1').replace(/^(?:telegram\.dog|telegram\.me)$/, 't.me'); // www.t.me أفلتت (مراجعة 14:56)
@@ -297,12 +298,25 @@ const derivedSecretForms = (k, v) => {
     const nato = derived && natoChars.length >= 4 && natoChars.length >= v.length - 2
       ? natoChars.map((c) => NATO[c]).join(' ') : '';
     const hex0x = [...bytes].map((b) => '0x' + b.toString(16).padStart(2, '0')).join(' ');
+    // ROT13 فوق base64 وbase85 وبرايل قياسية قابلة للفك فلتت (مراجعة+تدريب 18:26)
+    const rot13Of = (x) => x.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
+    const rot13B64 = b64std ? rot13Of(b64std) : '';
+    const b64Rot13 = derived && rot13.length >= 4 ? b64Of(new TextEncoder().encode(rot13)) : '';
+    const b85 = (() => { const A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~'; let s = ''; for (let i = 0; i < bytes.length; i += 4) { const g = bytes.subarray(i, i + 4); let n = 0; for (let j = 0; j < 4; j += 1) n = n * 256 + (g[j] ?? 0); let enc = ''; for (let j = 0; j < 5; j += 1) { enc = A[n % 85] + enc; n = Math.floor(n / 85); } s += enc.slice(0, g.length + 1); } return s; })();
+    const BRAILLE = {a:'⠁',b:'⠃',c:'⠉',d:'⠙',e:'⠑',f:'⠋',g:'⠛',h:'⠓',i:'⠊',j:'⠚',k:'⠅',l:'⠇',m:'⠍',n:'⠝',o:'⠕',p:'⠏',q:'⠟',r:'⠗',s:'⠎',t:'⠞',u:'⠥',v:'⠧',w:'⠺',x:'⠭',y:'⠽',z:'⠵'};
+    const braille = derived && v.length >= 4 && /^[A-Za-z0-9]+$/.test(v)
+      ? [...v].map((c, i) => /[A-Z]/.test(c) ? '⠠' + BRAILLE[c.toLowerCase()] : /[0-9]/.test(c) ? (/[0-9]/.test(v[i - 1] ?? '') ? '' : '⠼') + BRAILLE['abcdefghij'[Number(c) === 0 ? 9 : Number(c) - 1]] : BRAILLE[c]).join('') : ''; // علامة أرقام واحدة لأول السلسلة الرقمية كالبرايل القياسي
+    // uuencode/xxencode قياسيان قابلان للفك فلتا من الحجب (مراجعة 18:56)
+    const uuOf = (A) => { let s = ''; for (let i = 0; i < bytes.length; i += 3) { const g = bytes.subarray(i, i + 3); const n = ((g[0] ?? 0) << 16) | ((g[1] ?? 0) << 8) | (g[2] ?? 0); s += A[(n >> 18) & 63] + A[(n >> 12) & 63] + A[(n >> 6) & 63] + A[n & 63]; } return s; };
+    const uu = uuOf(' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_');
+    const xx = uuOf('+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz');
+    const octUnpadded = [...bytes].map((b) => '\\' + b.toString(8)).join(''); // أوكتال غير مبطّن فلت وإغلاق 14:56 غطى المبطّن فقط (تدريب 18:56)
     const derivedForms = derived && v.length >= 4
       ? [a85, b58, b32, b32.toLowerCase(), b32hex, b32hex.toLowerCase(), rot47, qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
-         rot13, atbash, arLayout, nato, hex0x, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
+         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
       : [];
-    const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms, morse };
+    const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms, morse, braille };
     if (derivedFormsCache.size >= 8) derivedFormsCache.clear();
     derivedFormsCache.set(cacheKey, out);
     return out;
@@ -369,7 +383,7 @@ export const scrubSecrets = (env, text) => {
   // (تدريب 16:56): مقارنة بالمكافئ القانوني المطوي قبل عائلة الترميزات.
   // طي نظامين فقط فاتته الديوناكرية/البنغالية/التايلاندية فاتبث سر
   // قابل للفك (تدريب+مراجعة 01:56): foldNd الواحد لكل الأسطح.
-  const foldSecret = (s) => foldHomoglyphs(foldNd(String(s).normalize('NFKC').toLowerCase())); // توأم سيريلي/يوناني بصري مرّ بلا حجب (تدريب 17:56)
+  const foldSecret = (s) => foldSmallCaps(foldHomoglyphs(foldNd(String(s).normalize('NFKC').toLowerCase()))); // small-caps مرّ بلا حجب (مراجعة 18:26) // توأم سيريلي/يوناني بصري مرّ بلا حجب (تدريب 17:56)
   const foldedForms = forms.map(foldSecret);
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
@@ -430,7 +444,7 @@ export const scrubSecrets = (env, text) => {
         || [...b64Forms, hex, hexReversed, hexOfReversed, b64OfReversed, ...b64Reversed, ...derivedForms]
           .some((b) => coreSquash(b).length >= 8 && (coreForms.some((f) => f.includes(coreSquash(b)))
             || coreNoArabic.some((f) => f.includes(coreSquash(b))))) // بوابة عربي-الخام منعت مشتقة سر عربي مفصولة بعربي (مراجعة 05:26)
-        || (morse && forms.some((f) => f.includes(morse) || squash(f).includes(squash(morse))))
+        || (morse && forms.some((f) => { const mf = f.replace(/•/g, '.').replace(/[−–—]/g, '-').replace(/[\/_]/g, ' '); return mf.includes(morse) || squash(mf).includes(squash(morse)); })) // مورس بفاصل / أو _ أو •/− أفلت (مراجعة 18:26)
         || (reversed && punctForms.some((f) => f.includes(punctSquash(reversed))))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
@@ -443,9 +457,9 @@ export const scrubSecrets = (env, text) => {
 // الواحد واتبث قابلًا للتركيب (تدريب 00:56): الفحص على الحمولة
 // المجمّعة أيضًا، لا كل حقل وحده.
 export const containsJoinedSecret = (env, fields) => {
-  const core = (s) => foldHomoglyphs(foldNd(String(s ?? '').normalize('NFKC').toLowerCase())).replace(/[^\p{L}\p{N}]/gu, ''); // توأم بصري مجمّع كالمفرد (تدريب 17:56)
+  const core = (s) => foldSmallCaps(foldHomoglyphs(foldNd(String(s ?? '').normalize('NFKC').toLowerCase()))).replace(/[^\p{L}\p{N}]/gu, ''); // small-caps مجمّع كالمفرد (مراجعة 18:26) // توأم بصري مجمّع كالمفرد (تدريب 17:56)
   const cores = fields.map(core).filter(Boolean);
-  if (!cores.length) return false;
+  // لا خروج مبكر عند فراغ الجوهر: برايل جوهره فارغ وحقوله تحمل السر (تدريب 18:26)
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint') ? String(raw).trim() : '';
@@ -460,10 +474,11 @@ export const containsJoinedSecret = (env, fields) => {
     // (مراجعة 08:26). قطعة أطول من أطول حقل لا تطابق أصلًا.
     // نصفا base64/hex على حقلين مرّا لأن الهدف كان الخام بس (تدريب 14:56)
     const derivedJoined = derivedSecretForms(k, v);
+    if (derivedJoined.braille && fields.join('').replace(/\s/g, '').includes(derivedJoined.braille)) return true; // برايل مقسوم على حقلين (تدريب 18:26)
     const targets = [cv, core(derivedJoined.b64Forms[0] ?? ''), core(derivedJoined.hex)]
       .filter((t, idx, a) => t.length >= 12 && a.indexOf(t) === idx);
     for (const cv of targets) {
-    const maxPiece = Math.max(...cores.map((c) => c.length));
+    const maxPiece = Math.max(0, ...cores.map((c) => c.length));
     const reach = new Array(cv.length + 1).fill(false);
     reach[0] = true;
     for (let pos = 0; pos < cv.length; pos += 1) {
@@ -915,8 +930,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠'], ['❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه'], ['❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -1545,9 +1560,10 @@ export const safeName = (name) => {
 // توائم بصرية بلا مميّز (مراجعة+تدريب 20:56 منفذان): ZWNJ/ZWJ/واصلة
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
-const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't', '\u0585': 'o', '\u0578': 'n', '\u0561': 'a', '\u0565': 'e', '\u0570': 'h', '\u0396': 'Z', '\u03B6': 'z', '\u039B': 'L', '\u03BB': 'l', '\u03A8': 'Y', '\u03C8': 'y', '\u0405': 'S', '\u0454': 'e', '\u0456': 'i' }; // Ζ/ζ توأم Z بلا مميّز (تدريب 17:56) // صغيرة سيريلية/يونانية (02:26) وأرمينية ո/ա/ե/հ (مراجعة 10:26)
-const foldHomoglyphs = (s) => String(s).replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4\u0585\u0578\u0561\u0565\u0570\u0396\u03B6\u039B\u03BB\u03A8\u03C8\u0405\u0454]/g, (c) => HOMOGLYPHS[c].toLowerCase());
+const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\uAB7A': 'a', '\uAB83': 'w', '\uABC4': 'y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't', '\u0585': 'o', '\u0578': 'n', '\u0561': 'a', '\u0565': 'e', '\u0570': 'h', '\u0396': 'Z', '\u03B6': 'z', '\u039B': 'L', '\u03BB': 'l', '\u03A8': 'Y', '\u03C8': 'y', '\u0405': 'S', '\u0454': 'e', '\u0456': 'i' }; // Ζ/ζ توأم Z بلا مميّز (تدريب 17:56) // صغيرة سيريلية/يونانية (02:26) وأرمينية ո/ա/ե/հ (مراجعة 10:26)
+const foldHomoglyphs = (s) => String(s).replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\uAB7A\uAB83\uABC4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4\u0585\u0578\u0561\u0565\u0570\u0396\u03B6\u039B\u03BB\u03A8\u03C8\u0405\u0454]/g, (c) => HOMOGLYPHS[c].toLowerCase());
 const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D18':'p','\uA7AF':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z','\u0251':'a','\u0261':'g' }; // عائلة small-caps وɑ توائم بلا مميّز (تدريب 03:56)
+const foldSmallCaps = (s) => String(s).replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c]); // طي small-caps للحجب كالأسماء (مراجعة 18:26)
 const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
   .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c]) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
   .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED\u2800\u3164\uFFA0\u115F\u1160\uFFFC\u{1F3FB}-\u{1F3FF}]/gu, '') // لون بشرة الاسم توأم بلا مميّز (تدريب 17:56) // علامات قرآنية وحشوات هانغول/برايل آخر الاسم توأم بلا مميّز (تدريب 14:26، مراجعة 12:56)
@@ -1557,7 +1573,7 @@ const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
   .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية في الاسم كاللاتينية (تدريب 17:26)
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4\u0585\u0578\u0561\u0565\u0570\u0396\u03B6\u039B\u03BB\u03A8\u03C8\u0405\u0454]/g, (c) => HOMOGLYPHS[c])
+  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\uAB7A\uAB83\uABC4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4\u0585\u0578\u0561\u0565\u0570\u0396\u03B6\u039B\u03BB\u03A8\u03C8\u0405\u0454]/g, (c) => HOMOGLYPHS[c])
   .toLowerCase()
   .replace(/[\p{M}\p{Cf}]/gu, '') // İ تخفض لـi+U+0307 بعد التجريد الأول فتوأمها يفلت (تدريب 05:56)
   .replace(/rn/g, 'm').replace(/0/g, 'o').replace(/[1l]/g, 'i'); // ملتبسات ASCII اليومية 0/O وrn/m و1/l/I توائم بلا مميّز (تدريب 05:26)

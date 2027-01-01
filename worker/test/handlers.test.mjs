@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "576"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "584"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 576,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 584,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8022,4 +8022,32 @@ test('حارس الخطة 17:56: جسم ويبهوك فوق السقف لا يك
   }), { VIEW_TOKEN: 'view-1756', WEBHOOK_SECRET: 'hook-cap-1756', OWNER_TELEGRAM_ID: '999', DB: fake.DB });
   assert.equal(res.status, 200, 'جسم فوق السقف لم يُسقط بـ200');
   assert.equal(fake.writes.length, 0, 'جسم فوق سقف الويبهوك عولج وكتب حجزًا: السقف مرفوع أو غائب');
+});
+
+test('حارس الخطة 18:26: small-caps وCherokee ومورس مفصول وROT13/base85/برايل لا تعدي الحجب', () => {
+  const envS = { ADMIN_TOKEN: 'AbCdEfGh12345678', OWNER_TELEGRAM_ID: '123456789' };
+  assert.equal(scrubSecrets(envS, 'ᴀʙᴄᴅᴇꜰɢʜ12345678'), '«محجوب»', 'small-caps عدّى الحجب');
+  assert.equal(scrubSecrets(envS, 'ᎪbCdEfGh12345678'), '«محجوب»', 'Cherokee بعد التخفيض عدّى الحجب');
+  const morse = '.- -... -.-. -.. . ..-. --. .... .---- ..--- ...-- ....- ..... -.... --... ---..';
+  assert.equal(scrubSecrets(envS, morse.replaceAll(' ', '/')), '«محجوب»', 'مورس بشرطة عدّى الحجب');
+  assert.equal(scrubSecrets(envS, morse.replaceAll(' ', '_')), '«محجوب»', 'مورس بشرطة سفلية عدّى الحجب');
+  assert.equal(scrubSecrets(envS, morse.replaceAll('.', '•').replaceAll('-', '−')), '«محجوب»', 'مورس يونيكود عدّى الحجب');
+  assert.equal(scrubSecrets(envS, 'DJWQMRIzE2tkZwZ0AGL3BN=='), '«محجوب»', 'ROT13 فوق base64 عدّى الحجب');
+  assert.equal(scrubSecrets(envS, 'Tm9QcVJzVHUxMjM0NTY3OA=='), '«محجوب»', 'base64 فوق ROT13 عدّى الحجب');
+  assert.equal(scrubSecrets(envS, 'L1IH>MP^56F)}kWH8wXm'), '«محجوب»', 'base85 عدّى الحجب');
+  const braille = '⠠⠁⠃⠠⠉⠙⠠⠑⠋⠠⠛⠓⠼⠁⠃⠉⠙⠑⠋⠛⠓';
+  assert.equal(scrubSecrets(envS, braille), '«محجوب»', 'برايل عدّى الحجب');
+  assert.equal(containsJoinedSecret(envS, [braille.slice(0, 10), braille.slice(10)]), true, 'برايل مقسوم على حقلين عدّى');
+  assert.equal(containsJoinedSecret(envS, ['ᴀʙᴄᴅᴇꜰɢʜ', '12345678']), true, 'small-caps مقسوم عدّى');
+  assert.equal(isPublicSecret(envS, '123-456-789'), true, 'رقم مالك بشرطات أفلت');
+  assert.equal(isPublicSecret(envS, '123.456.789'), true, 'رقم مالك بنقط أفلت');
+  assert.equal(scrubSecrets(envS, 'سليم'), 'سليم', 'اسم سليم اتحجب كاذبًا');
+});
+
+test('حارس الخطة 18:56: سر عام باستعلام عارٍ وuu/xxencode محجوبان', () => {
+  assert.equal(isPublicSecret({ BOT_USERNAME: 'fajr_bot' }, '@fajr_bot?start=x'), true, '@bot?start= أفلت السر العام');
+  assert.equal(isPublicSecret({ BOT_USERNAME: 'fajr_bot' }, 'fajr_bot?start=x'), true, 'bot?start= أفلت السر العام');
+  const env = { ADMIN_TOKEN: 'AbC123xYz9QwErTy' };
+  assert.equal(scrubSecrets(env, '06)#,3(S>%EZ.5%W17)4>0'), '«محجوب»', 'uuencode اتبث');
+  assert.equal(scrubSecrets(env, 'EK71AH6nS3ZuCJ3rFL7ISE++'), '«محجوب»', 'xxencode اتبث');
 });

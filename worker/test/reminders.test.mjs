@@ -5,6 +5,7 @@ import {
   REMINDER_WINDOWS,
   dueReminderSlot,
   missingNames,
+  normReminderSlot,
   reminderRecipients,
   reminderTimesForDate,
   runReminders,
@@ -1729,4 +1730,24 @@ test('حارس الخطة 17:56: خانة الصباح/المساء لا تكر�
   const { normReminderSlot } = await import('../src/reminders.js');
   assert.equal(normReminderSlot('الصباح'), 'morning', 'الصباح كررت الصباحي');
   assert.equal(normReminderSlot('المساء'), 'evening', 'المساء كررت المسائي وزوّرت الفوات');
+});
+
+test('حارس الخطة 18:26: خانة مسا والمؤنث ولاحقة إيموجي لا تكرر التذكير', async () => {
+  const { normReminderSlot } = await import('../src/reminders.js');
+  assert.equal(normReminderSlot('مسا'), 'evening', 'مسا الدارجة كررت المسائي');
+  assert.equal(normReminderSlot('المسا'), 'evening', 'المسا كررت المسائي');
+  assert.equal(normReminderSlot('ليلي'), 'evening', 'ليلي كررت المسائي');
+  assert.equal(normReminderSlot('الصباحية'), 'morning', 'الصباحية كررت الصباحي');
+  assert.equal(normReminderSlot('المسائية'), 'evening', 'المسائية كررت المسائي');
+  assert.equal(normReminderSlot('صبح'), 'morning', 'صبح كررت الصباحي');
+  assert.equal(normReminderSlot('ليل'), 'evening', 'ليل كررت المسائي');
+  assert.equal(normReminderSlot('صباحي 🌅'), 'morning', 'لاحقة إيموجي كررت الصباحي');
+});
+
+test('حارس الخطة 18:56: خانة ال+هاء والقانوني الإنجليزي بإيموجي لا تكرران التذكير', () => {
+  assert.equal(normReminderSlot('الصباحيه'), 'morning', 'الصباحيه كررت الصباحي');
+  assert.equal(normReminderSlot('المسائيه'), 'evening', 'المسائيه كررت المسائي');
+  assert.equal(normReminderSlot('الليليه'), 'evening', 'الليليه كررت المسائي');
+  assert.equal(normReminderSlot('morning 🌅'), 'morning', 'morning بإيموجي كررت الصباحي');
+  assert.equal(normReminderSlot('evening 🌙'), 'evening', 'evening بإيموجي كررت المسائي');
 });

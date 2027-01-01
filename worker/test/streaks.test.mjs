@@ -434,3 +434,28 @@ test('حارس الخطة 17:56: إبهام وبوليان وأصفر الناق
   assert.equal(normalizeStatus('٠'), STATUS.ABSENT, '٠ بلا حماية غياب');
   assert.equal(computeStreak(10, ['👎']).streak, 0, '👎 لم تصفّر السلسلة');
 });
+
+test('حارس الخطة 18:26: نفي الغياب ومرادفات حضور/غياب لا تسقط مجهولة', () => {
+  for (const s of ['مش غايب', 'مش غائب', 'مش غايبة', 'ما غابش', 'غير غائب', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  for (const s of ['ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' بلا حماية غياب');
+  }
+  assert.equal(normalizeStatus('غير مسجل'), STATUS.MISSING, 'غير مسجل سقطت مجهولة');
+  assert.equal(normalizeStatus('لم يسجل'), STATUS.MISSING, 'لم يسجل سقطت مجهولة');
+  assert.equal(normalizeStatus('⏳'), STATUS.MISSING, '⏳ سقطت مجهولة');
+  assert.equal(normalizeStatus('جاي'), STATUS.FUTURE, 'جاي سقطت مجهولة');
+  assert.equal(normalizeStatus('جاية'), STATUS.FUTURE, 'جاية سقطت مجهولة');
+  assert.equal(computeStreak(10, ['ما حضرش الفجر']).streak, 0, 'غياب الفجر لم يصفّر السلسلة');
+});
+
+test('حارس الخطة 18:56: نفي غياب مصري وغياب سببي دارج لا يسقطان مجهولين', () => {
+  for (const s of ['غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  for (const s of ['مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' بلا حماية غياب');
+  }
+  assert.equal(computeStreak(5, ['حاضر', 'فاته الفجر', 'حاضر']).streak, 1, 'فاته الفجر لم تصفّر السلسلة');
+});
