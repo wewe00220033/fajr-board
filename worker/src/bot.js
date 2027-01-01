@@ -200,7 +200,7 @@ export const statusNormSql = (col) => {
     ...Array.from({ length: 5 }, (_, i) => 0x2060 + i),
     ...Array.from({ length: 10 }, (_, i) => 0x2066 + i),
     0xFEFF, 0xFFF9, 0xFFFA, 0xFFFB];
-  const stripMarks = [...new Set([1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 1565, 847, 65038, 65039, ...cf])]
+  const stripMarks = [...new Set([1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 1565, 847, 65038, 65039, 8419, 127995, 127996, 127997, 127998, 127999, ...cf])] // keycap/لون بشرة كـJS (تدريب 15:56)
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
   // بياض داخلي مزدوج/تاب في مركّب («غير  حاضر») لم يطوِه SQL فانقلب
   // غياب معروض حاضرًا بلا تأكيد رغم preserveAbsent (تدريب 08:56):
@@ -265,6 +265,10 @@ const derivedSecretForms = (k, v) => {
     const rot13 = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
     const atbash = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) - (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97))));
     const dblB64 = b64std ? b64Of(new TextEncoder().encode(b64std)) : '';
+    // تركيب طبقتين b64(hex)/hex(b64) مرّ قابلًا للفك (تدريب 15:56)
+    const b64OfHex = hex ? b64Of(new TextEncoder().encode(hex)) : '';
+    const hexOfB64 = b64std ? [...new TextEncoder().encode(b64std)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    const dblHex = hex ? [...new TextEncoder().encode(hex)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
     // Ascii85/base58 قياسيان قابلان للفك فلتا من عائلة الحجب (تدريب 03:56)
     const a85 = (() => { let s = ''; for (let i = 0; i < bytes.length; i += 4) { const g = bytes.subarray(i, i + 4); let n = 0; for (let j = 0; j < 4; j += 1) n = n * 256 + (g[j] ?? 0); let enc = ''; for (let j = 0; j < 5; j += 1) { enc = String.fromCharCode(33 + (n % 85)) + enc; n = Math.floor(n / 85); } s += enc.slice(0, g.length + 1); } return s; })();
     const b58 = (() => { const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'; let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % 58n)] + s; n /= 58n; } let z = 0; while (z < bytes.length && bytes[z] === 0) z += 1; return '1'.repeat(z) + s; })();
@@ -281,7 +285,7 @@ const derivedSecretForms = (k, v) => {
     const derivedForms = derived && v.length >= 4
       ? [a85, b58, b32, b32.toLowerCase(), b32hex, b32hex.toLowerCase(), rot47, qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
-         rot13, atbash, dblB64, dblB64.replace(/=+$/, ''), ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
+         rot13, atbash, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
       : [];
     const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms };
     if (derivedFormsCache.size >= 8) derivedFormsCache.clear();
@@ -1484,12 +1488,15 @@ export const safeName = (name) => {
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/[\u{E0000}-\u{E007F}]/gu, '') // محارف وسم تحمل سرًا غير مرئي (تدريب 13:56)
     .replace(/\s+/g, ' ').trim();
+  // Ⓐⓗⓜⓔⓓ مرئية لكن بلا حرف/رقم فصارت «بدون اسم» (تدريب 15:56):
+  // طيّ NFKC بديلًا عند غياب المرئي فقط، لا يغيّر عرض اسم سليم.
+  const flatVisible = /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat) ? flat : flat.normalize('NFKC');
   // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
   // محسوبًا في الاكتمال بلا إشارة (مراجعة 17:56 منفذة): لا حرف/رقم/
   // إيموجي مرئي = «بدون اسم»، مع بقاء ZWNJ/ZWJ داخل اسم حقيقي.
   // اسم @victim أو رابط أو /أمر يفعّله Telegram تلقائيًا في النص الخام
   // (تدريب 01:26 منفذ): كسر الأنماط بـZWNJ غير مرئي عند العرض.
-  const inert = flat.replace(/@(?=[\w])/g, '@\u200c')
+  const inert = flatVisible.replace(/@(?=[\w])/g, '@\u200c')
     .replace(/(^|\s)\/(?=[A-Za-z])/g, '$1/\u200c')
     .replace(/([\w])\.([\w])/g, '$1.\u200c$2')
     .replace(/\+(?=\d)/g, '+\u200c')

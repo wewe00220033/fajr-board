@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "558"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "560"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 558,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 560,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7921,4 +7921,16 @@ test('حارس الخطة 15:26: مالك هو البوت بصفر بادئ في
   };
   const res = await worker.fetch(new Request('https://x.test/'), envR);
   assert.equal(res.status, 503, 'مالك=بوت بصفر بادئ وreadiness خضراء');
+});
+
+test('حارس الخطة 15:56: سر بطبقتي ترميز يُحجب واسم محوّط يحتفظ بهويته', async () => {
+  const { safeName } = await import('../src/bot.js');
+  const env = { ADMIN_TOKEN: 's3cret-token-xyz-123' };
+  const hex = [...new TextEncoder().encode(env.ADMIN_TOKEN)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const b64 = btoa(env.ADMIN_TOKEN);
+  assert.equal(scrubSecrets(env, btoa(hex)), '«محجوب»', 'base64(hex(secret)) مرّ');
+  const hexOfB64 = [...new TextEncoder().encode(b64)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  assert.equal(scrubSecrets(env, hexOfB64), '«محجوب»', 'hex(base64(secret)) مرّ');
+  assert.equal(safeName('Ⓐⓗⓜⓔⓓ'), 'Ahmed', 'اسم محوّط صار بدون اسم');
+  assert.notEqual(safeName('🄰🄷🄼🄴🄳'), 'بدون اسم', 'اسم مربع صار بدون اسم');
 });

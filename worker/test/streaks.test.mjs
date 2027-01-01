@@ -387,3 +387,12 @@ test('حارس الخطة 15:26: نفي متعدد الكلمات مكرر يط�
   assert.equal(normalizeStatus('غير حاضر غير حاضرة'), null, 'نصفان مختلفان لا يطويان');
   assert.equal(normalizeStatus('حاضر غائب'), null, 'المتعارض يبقى مجهولًا');
 });
+
+test('حارس الخطة 15:56: ناقصًا المنونة ومعدِّلات الإيموجي لا تسقط مجهولة', () => {
+  assert.equal(normalizeStatus('ناقصًا'), STATUS.MISSING);
+  assert.equal(normalizeStatus('ناقصا'), STATUS.MISSING);
+  assert.equal(computeStreak(5, ['ناقصًا']).streak, 6, 'ناقصًا كـناقص في السلسلة');
+  assert.equal(normalizeStatus('✅\u{1F3FD}'), STATUS.PRESENT, 'لون بشرة بعد ✅');
+  assert.equal(normalizeStatus('حاضر\u20E3'), STATUS.PRESENT, 'keycap بعد حاضر');
+  assert.equal(normalizeStatus('غائب\u20E3'), STATUS.ABSENT, 'keycap بعد غائب لا يخفي الغياب');
+});
