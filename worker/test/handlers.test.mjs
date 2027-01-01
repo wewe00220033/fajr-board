@@ -6985,3 +6985,17 @@ test('حارس الخطة 02:26: جسم JSON متداخل 30 ألف مستوى �
   }), { ADMIN_TOKEN: 'adm', VIEW_TOKEN: 'view' });
   assert.equal(res.status, 400, 'تداخل عميق وقع 500 أو علق');
 });
+
+test('حارس الخطة 02:56: ملاحظة قص بلا بند معروض وعمود زائد إجباري readiness حمراء', async () => {
+  const out = fitTelegramText(['ر'.repeat(3850)], ['ب'.repeat(200)], [], 'ن'.repeat(500));
+  assert.ok(out.length <= 4096, `ملاحظة قص بلا بند معروض كسرت الحد: ${out.length}`);
+  const reserved = fitTelegramText(['ر'.repeat(3400)], ['ب'.repeat(200)], [], 'ن'.repeat(500));
+  assert.ok(reserved.includes('ن'.repeat(500)), 'حجز shown=0 غائب فالملاحظة اتقصت أو اختفت');
+  const colsOf = (extra) => [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','claim_token','done']]]
+    .flatMap(([t,cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: 0, dflt_value: null })))
+    .concat(extra ? [{ t: 'participants', name: 'tenant', type: 'TEXT', pk: 0, notnull: 1, dflt_value: extra === 'default' ? "''" : null }] : []);
+  const envOf = (extra) => ({ OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-0256', ADMIN_TOKEN: 'a-0256', BOT_TOKEN: '424242424:b0256', WEBHOOK_SECRET: 'w-0256',
+    DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? colsOf(extra) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
+  assert.equal((await worker.fetch(new Request('https://x.test/'), envOf('blocking'))).status, 503, 'عمود زائد NOT NULL بلا افتراضي readiness خضراء');
+  assert.equal((await worker.fetch(new Request('https://x.test/'), envOf('default'))).status, 200, 'عمود زائد بافتراضي مرفوض');
+});

@@ -273,3 +273,13 @@ test('حارس الخطة 02:26: أساس فوق سقف قرن يصفّر وخف
   assert.equal(computeStreak(17.5, []).streak, 17, 'قص الكسر المقصود اتكسر');
   assert.deepEqual(computeStreak(0, ['\u200b']), computeStreak(0, [' ']), 'خفي-فقط مش فجوة كالمسافة');
 });
+
+test('حارس الخطة 02:56: تصادم معرّف وبياض داخلي ومجهولة لا تزيد (تدريب+طفرات)', () => {
+  assert.throws(() => computeStreaks([{ id: 1, baseStreak: 10 }, { id: '1' }], {}), /duplicate id key 1/, 'تصادم 1/نص ابتلع مشاركًا');
+  assert.equal(normalizeStatus('لسه  جاي'), STATUS.FUTURE, 'مسافة مزدوجة سقطت مجهولة');
+  assert.equal(normalizeStatus('لسه\tجاي'), STATUS.FUTURE, 'تاب سقط مجهولًا');
+  assert.deepEqual(computeStreak(5, ['لسه  جاي', 'present']), { streak: 6, provisional: false, provisionalDays: 0 });
+  const unknown = computeStreak(5, ['حالة-غريبة']);
+  assert.equal(unknown.streak, 5, 'مجهولة زادت السلسلة كحاضر مؤقت');
+  assert.equal(unknown.provisional, true);
+});

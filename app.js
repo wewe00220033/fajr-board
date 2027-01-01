@@ -1,4 +1,4 @@
-/* fajr-ui v120
+/* fajr-ui v121
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -223,7 +223,7 @@ function normalizeBoard(data, demo = false) {
         }
         return units.length > 64 ? out.slice(0, 255) + '…' : out;
       })(),
-      baseStreak: typeof p.baseStreak === 'number' && Number.isFinite(p.baseStreak) ? Math.max(0, Math.trunc(p.baseStreak)) : 0, // إكراه true/[17] لرقم كان يخترع سلسلة (مراجعة 05:26)
+      baseStreak: typeof p.baseStreak === 'number' && Number.isFinite(p.baseStreak) && Math.trunc(p.baseStreak) <= 36600 ? Math.max(0, Math.trunc(p.baseStreak)) : 0, // سقف قرن كالبوت/shared: فوقه فساد لا سلسلة (مراجعة 02:56) // إكراه true/[17] لرقم كان يخترع سلسلة (مراجعة 05:26)
       sort: typeof p.sort === 'number' && Number.isFinite(p.sort) ? p.sort : Number.MAX_SAFE_INTEGER - 100000 + i, // null/''/[] أُكرِهت صفرًا فتصدّرت (مراجعة 14:26)
     }))
     .sort((a, b) => (a.sort - b.sort) || (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name, 'ar'));

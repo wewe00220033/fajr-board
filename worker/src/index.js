@@ -543,7 +543,7 @@ export default {
               // جدول ناقص عمود من استعادة قديمة: اللوحة 500 وreadiness
               // خضراء (مراجعة 20:56): أعمدة أساسية لكل جدول.
               const cols = await env.DB.prepare(
-                "SELECT 'participants' AS t, name, type, pk FROM pragma_table_info('participants') UNION ALL SELECT 'records', name, type, pk FROM pragma_table_info('records') UNION ALL SELECT 'telegram_users', name, type, pk FROM pragma_table_info('telegram_users') UNION ALL SELECT 'settings', name, type, pk FROM pragma_table_info('settings') UNION ALL SELECT 'reminder_log', name, type, pk FROM pragma_table_info('reminder_log') UNION ALL SELECT 'processed_updates', name, type, pk FROM pragma_table_info('processed_updates')",
+                "SELECT 'participants' AS t, name, type, pk, [notnull], dflt_value FROM pragma_table_info('participants') UNION ALL SELECT 'records', name, type, pk, [notnull], dflt_value FROM pragma_table_info('records') UNION ALL SELECT 'telegram_users', name, type, pk, [notnull], dflt_value FROM pragma_table_info('telegram_users') UNION ALL SELECT 'settings', name, type, pk, [notnull], dflt_value FROM pragma_table_info('settings') UNION ALL SELECT 'reminder_log', name, type, pk, [notnull], dflt_value FROM pragma_table_info('reminder_log') UNION ALL SELECT 'processed_updates', name, type, pk, [notnull], dflt_value FROM pragma_table_info('processed_updates')",
               ).all();
               const have = new Set((cols?.results ?? []).map((x) => `${x.t}.${x.name}`));
               const need = ['participants.id','participants.name','participants.base_streak','participants.sort','participants.active','records.date','records.participant_id','records.status','records.updated_by','records.updated_at','telegram_users.telegram_id','telegram_users.display_name','telegram_users.role','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','settings.key','settings.value','reminder_log.date','reminder_log.slot','reminder_log.sent_at','processed_updates.update_id','processed_updates.seen_at','processed_updates.claim_token','processed_updates.done']; // أعمدة مستخدمة غائبة من القائمة فصحة خضراء فوق بوت مكسور (مراجعة 21:26)
@@ -559,7 +559,12 @@ export default {
               const typeOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, String(x.type ?? '').toUpperCase()]));
               const intCols = ['participants.id','participants.base_streak','participants.sort','participants.active','records.participant_id','telegram_users.telegram_id','telegram_users.can_view','telegram_users.can_edit','telegram_users.active','processed_updates.update_id','processed_updates.done'];
               const typesOk = need.every((c) => intCols.includes(c) ? typeOf.get(c)?.includes('INT') : /TEXT|CHAR|CLOB/.test(typeOf.get(c) ?? ''));
-              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk
+              // عمود زائد NOT NULL بلا افتراضي (ترحيل/استعادة جزئية) يكسر كل
+              // إدراج وreadiness خضراء (مراجعة 02:56)؛ زائد بافتراضي/قابل
+              // للفراغ ترحيل مشروع يعدّي.
+              const extraBlocking = (cols?.results ?? []).some((x) => !need.includes(`${x.t}.${x.name}`)
+                && Number(x.notnull) === 1 && (x.dflt_value === null || x.dflt_value === undefined));
+              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking
                 && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }
             if (ready) {

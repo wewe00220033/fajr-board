@@ -1426,12 +1426,17 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
   for (const line of itemLines) {
     // علامة القصّ أُلحقت بعد الحلقة خارج الميزانية فبقي الهامش ضمنيًا
     // 19 حرفًا (تدريب 11:56 منفذ): احجز طولها ما دام فيه بنود بعد.
-    const reserve = shown < itemLines.length - 1 ? 96 + String(cutNote ?? '').length : 0; // ملاحظة قص طويلة كسرت حد 4096 (مراجعة 02:26)
+    const reserve = shown < itemLines.length ? 96 + String(cutNote ?? '').length : 0; // shown=0 بلا حجز كسر الحد بملاحظة طويلة (تدريب 02:56) // ملاحظة قص طويلة كسرت حد 4096 (مراجعة 02:26)
     if (used + line.length + 1 > budget - reserve) break;
     lines.push(line); used += line.length + 1; shown++;
   }
   if (shown < itemLines.length) {
-    lines.push(`… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — ${cutNote}.`); // إحالة الموقع لقائمة مستخدمين ليست عليه كذب سياق (مراجعة 23:26)
+    // ملاحظة قص أطول من الباقي كسرت 4096 رغم الحجز حين الرأس وحده ضخم
+    // (تدريب 02:56): سطر العلامة نفسه يُقص بعلامة لثابت المخرج الكلي.
+    let note = `… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — ${cutNote}.`; // إحالة الموقع لقائمة مستخدمين ليست عليه كذب سياق (مراجعة 23:26)
+    const room = budget - [...lines, ...tailLines].join('\n').length - 1;
+    if (note.length > room) { note = room > 1 ? note.slice(0, room - 1) : ''; if (/[\uD800-\uDBFF]$/.test(note)) note = note.slice(0, -1); note = note ? `${note}…` : '…'; }
+    lines.push(note);
   }
   return [...lines, ...tailLines].join('\n');
 };

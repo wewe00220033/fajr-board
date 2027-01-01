@@ -53,7 +53,7 @@ export function normalizeStatus(value) {
   // نصوص فقط: قيمة ملفوفة (['present']) كانت تعدّي كحالة صريحة (مراجعة 14:26)
   if (typeof value !== 'string') return null;
   // كاملة العرض ｐｒｅｓｅｎｔ سقطت مجهولة (مراجعة 00:26): NFKC أولًا
-  const key = value.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').trim() // قصّ بعد التجريد: علامة+مسافة+حالة اختلفت JS عن SQL (تدريب 14:26) // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
+  const key = value.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').replace(/\s+/g, ' ').trim() // طي بياض داخلي: «لسه  جاي»/تاب سقطت مجهولة (تدريب 02:56) // قصّ بعد التجريد: علامة+مسافة+حالة اختلفت JS عن SQL (تدريب 14:26) // +محارف عرض صفرية: ✔️/غائب+ZWNJ سقطا ناقصًا (تدريب 13:56); // تشكيل/تطويل «غَائِب» سقط ناقصًا واتقلب حاضرًا بلا تأكيد (تدريب 05:56)
   if (!key) return null;
   return STATUS_ALIASES.get(key) ?? null;
 }
@@ -141,6 +141,8 @@ export function computeStreaks(participants, records, dates) {
   })();
   const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
+    // تصادم 1/'1' بعد التحويل لنص ابتلع مشاركًا صامتًا (تدريب 02:56)
+    if (Object.hasOwn(result, String(participant.id))) throw new Error(`computeStreaks: duplicate id key ${String(participant.id)}`);
     const statuses = orderedDates.map(
       (date) => records?.[date]?.[participant.id] ?? records?.[date]?.[String(participant.id)],
     );
