@@ -56,6 +56,9 @@ const STATUS_ALIASES = new Map([
   ['future', STATUS.FUTURE],
   ['upcoming', STATUS.FUTURE],
   ['لسه جاي', STATUS.FUTURE], ['لسه جاية', STATUS.FUTURE], // مؤنث لسه جاي (مراجعة 12:26)
+  ['حاضرون', STATUS.PRESENT], ['حاضرين', STATUS.PRESENT], ['حاضرات', STATUS.PRESENT], ['موجودون', STATUS.PRESENT], ['موجودين', STATUS.PRESENT], ['موجودات', STATUS.PRESENT], ['حضروا', STATUS.PRESENT], // جمع الحالة سقط مجهولًا فانقلب «غائبون» حاضرًا بلا تأكيد (مراجعة 14:26)
+  ['غائبون', STATUS.ABSENT], ['غائبين', STATUS.ABSENT], ['غائبات', STATUS.ABSENT], ['غايبون', STATUS.ABSENT], ['غايبين', STATUS.ABSENT], ['غايبات', STATUS.ABSENT], ['متغيبون', STATUS.ABSENT], ['متغيبين', STATUS.ABSENT], ['متغيبات', STATUS.ABSENT], ['غابوا', STATUS.ABSENT], ['غير حاضرون', STATUS.ABSENT], ['غير حاضرين', STATUS.ABSENT], ['غير حاضرات', STATUS.ABSENT], ['مش حاضرون', STATUS.ABSENT], ['مش حاضرين', STATUS.ABSENT], ['مش حاضرات', STATUS.ABSENT], ['مش موجودون', STATUS.ABSENT], ['مش موجودين', STATUS.ABSENT], ['مش موجودات', STATUS.ABSENT], ['غير موجودون', STATUS.ABSENT], ['غير موجودين', STATUS.ABSENT], ['غير موجودات', STATUS.ABSENT], 
+  ['ناقصون', STATUS.MISSING], ['ناقصين', STATUS.MISSING], ['لسه جايين', STATUS.FUTURE],
   ['حاضر ✅', STATUS.PRESENT], ['حاضرة ✅', STATUS.PRESENT], ['present ✅', STATUS.PRESENT], // مركّب اسم+إيموجي من استيراد جدول سقط مجهولًا (تدريب 06:26)
   ['غائب ❌', STATUS.ABSENT], ['غائبة ❌', STATUS.ABSENT], ['absent ❌', STATUS.ABSENT],
 ]);

@@ -552,7 +552,7 @@ export default {
           // روابط/أوامر موجهة مكسورة وreadiness خضراء (مراجعة 06:26):
           // BOARD_URL/ALLOWED_ORIGIN صالحان معًا وBOT_USERNAME بصيغة بوت.
           && Boolean(safeBoardUrl(env))
-          && /^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '')));
+          && /^(?!.*__)[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '')));
         const readyKey = [ownerRaw, ...secrets.map((s) => String(s ?? '')), String(env.BOARD_URL ?? ''), String(env.ALLOWED_ORIGIN ?? ''), String(env.BOT_USERNAME ?? '')].join('\n');
         const cachedReady = env.DB && typeof env.DB === 'object' ? readinessCache.get(env.DB) : null;
         if (ready && cachedReady && cachedReady.key === readyKey && cachedReady.expires > Date.now()) {

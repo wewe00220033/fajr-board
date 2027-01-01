@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "547"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "549"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 547,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 549,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7822,4 +7822,21 @@ test('حارس الخطة 13:56: مضيف DNS غير قانوني الطول ي�
   assert.equal(host253.length, 253);
   assert.ok(allowedOrigin({ ALLOWED_ORIGIN: `https://${host253}` }), 'مضيف 253 القانوني رُفض');
   assert.equal(allowedOrigin({ ALLOWED_ORIGIN: `https://${host253}x` }), null, 'مضيف 254 عدّى');
+});
+
+test('حارس الخطة 14:26: خام الأصل لا يغيّر الهوية والحقبة مرفوضة والجمع معروف', async () => {
+  const { allowedOrigin, safeBoardUrl, cairoNowParts, isValidDateString, displayLabels } = await import('../src/bot.js');
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://exam\tple.com' }), null, 'Tab داخل المضيف غيّر هويته صامتًا');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://%65xample.com' }), null, '% في المضيف فكّ صامتًا');
+  assert.equal(safeBoardUrl({ BOARD_URL: 'https://example.com/x/../fajr-board/', ALLOWED_ORIGIN: 'https://example.com' }), null, 'dot-segment طوى المسار صامتًا');
+  assert.ok(safeBoardUrl({ BOARD_URL: 'https://example.com/fajr-board/', ALLOWED_ORIGIN: 'https://example.com' }), 'رابط سليم مرفوض');
+  const bc = new Date(0); bc.setUTCFullYear(0, 5, 15);
+  assert.throws(() => cairoNowParts(bc), /cairo year out of range/, '1BC خرجت 0001 شرعية');
+  assert.equal(isValidDateString('0000-02-29'), false, 'سنة 0000 مقبولة على سطح ومرفوضة على آخر');
+  assert.equal(normalizeStatus('غائبون'), 'absent'); assert.equal(normalizeStatus('حاضرون'), 'present');
+  assert.equal(normalizeStatus('مش موجودين'), 'absent'); assert.equal(normalizeStatus('غابوا'), 'absent');
+  const labels = displayLabels([{ id: 1, name: 'Ahmed' }, { id: 2, name: '\u13AAhmed' }, { id: 3, name: 'سلام' }, { id: 4, name: '\uFEB3\uFEFC\uFEE1' }]);
+  assert.match(labels.get('1'), /\(#1\)/); assert.match(labels.get('2'), /\(#2\)/);
+  assert.match(labels.get('3'), /\(#3\)/); assert.match(labels.get('4'), /\(#4\)/);
 });

@@ -143,11 +143,12 @@ export function cairoNowParts(now = new Date()) {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
+    era: 'short', // Intl يعيد سنة نسبية بلا era فحارس year<0 ميت و1BC خرجت 0001 (تدريب 14:26)
   }).formatToParts(now);
   const get = (type) => Number(parts.find((p) => p.type === type)?.value);
   const year = get('year');
   // سنة 10000 كسرت صيغة YYYY-MM-DD والمقارنة المعجمية (تدريب 23:56)
-  if (!Number.isInteger(year) || year < 0 || year > 9999) throw new RangeError(`cairo year out of range: ${year}`);
+  if (parts.find((p) => p.type === 'era')?.value === 'BC' || !Number.isInteger(year) || year < 1 || year > 9999) throw new RangeError(`cairo year out of range: ${year}`);
   const month = get('month');
   const day = get('day');
   const pad = (n) => String(n).padStart(2, '0');
@@ -166,6 +167,7 @@ export function isValidDateString(value) {
   // وبعدين ترمي TypeError عند split فتطلع 500 بدل 400 (مراجعة 04:26)
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
+  if (y === 0) return false; // لا سنة 0000: cairoNowParts يرفض BC فالسطحان على نطاق واحد (تدريب 14:26)
   const dt = new Date(0);
   dt.setUTCFullYear(y, m - 1, d); // Date.UTC يحوّل 0-99 لـ1900+ فيرفض سنوات صالحة الصيغة
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
@@ -854,8 +856,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -1307,9 +1309,18 @@ const btn = (text, callbackData) => ({ text, callback_data: callbackData });
 // ALLOWED_ORIGIN قيمة واحدة يستهلكها CORS وزر البوت: تطبيع واحد عند
 // الكل فشرطة أخيرة تشتغل في الطرفين ومسار/استعلام يُرفض في الطرفين،
 // بدل مستهلك متسامح يخفي كسر مستهلك صارم (تدريب ومراجعة 01:26 منفذة).
+// الخام كما كتبه المالك لا المخرج القانوني: new URL يحذف Tab/Newline ويفك
+// % في المضيف ويطوي dot-segments فيتغير المضيف/المسار صامتًا وreadiness
+// خضراء فوق إعداد فاسد (تدريب 14:26).
+const rawUrlIdentityOk = (raw, paths) => {
+  if (/[\t\r\n]/.test(raw)) return false;
+  const m = raw.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/i);
+  if (!m || m[1].includes('%')) return false;
+  return paths.includes(m[2]);
+};
 export function allowedOrigin(env) {
   const raw = String(env.ALLOWED_ORIGIN ?? '').trim();
-  if (!raw) return null;
+  if (!raw || !rawUrlIdentityOk(raw, ['', '/'])) return null;
   try {
     const url = new URL(raw);
     // http على 127.0.0.1 كان مرفوضًا وftp://localhost مقبولًا (مراجعة
@@ -1337,7 +1348,7 @@ export function allowedOrigin(env) {
 }
 
 export function safeBoardUrl(env) {
-  if (!env.BOARD_URL) return null;
+  if (!env.BOARD_URL || !rawUrlIdentityOk(String(env.BOARD_URL), ['/fajr-board/', '/fajr-board'])) return null;
   try {
     const url = new URL(env.BOARD_URL);
     if (url.protocol !== 'https:') return null;
@@ -1718,7 +1729,7 @@ function ownerHealthWarning(env, user) {
   if (!String(env.ALLOWED_ORIGIN ?? '').trim()) parts.push('ALLOWED_ORIGIN غير مضبوط فالموقع لا يقدر يكلم الـAPI من المتصفح');
   // BOT_USERNAME فارغ: كل أمر موجّه /start@bot يُرفض بلا إشارة في أي
   // سطح (مراجعة 21:56) — تحذير مالك صريح لا صمت.
-  if (!/^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
+  if (!/^(?!.*__)[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
   if (adminTok && /[^\x21-\x7E]/.test(adminTok)) parts.push('ADMIN_TOKEN فيه مسافات/محارف غير ASCII فرابط المشرف قد لا يقبله الموقع — بدّله بسر ASCII بلا مسافات');
   // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
   // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.
