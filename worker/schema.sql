@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS telegram_users (
 
 -- إعدادات اللوحة (مفاتيح نصية). show* قيمها '1'/'0' وتتحكم في إظهار عناصر الموقع.
 CREATE TABLE IF NOT EXISTS settings (
-  key   TEXT PRIMARY KEY,
+  key   TEXT NOT NULL PRIMARY KEY, -- NULL متعدد بلا تشخيص (مراجعة 23:56); قاعدة قائمة تحتاج ترحيلًا/تنظيفًا
   value TEXT NOT NULL DEFAULT ''
 );
 -- استعلام الإعدادات المطوي (حالة/بياض) كان مسحًا كاملًا يكبر مع صفوف

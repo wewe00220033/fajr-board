@@ -67,7 +67,7 @@ const STATUS_ALIASES = new Map([
   ['غائب ❌', STATUS.ABSENT], ['غائبة ❌', STATUS.ABSENT], ['absent ❌', STATUS.ABSENT],
   ['🟢', STATUS.PRESENT], ['🟩', STATUS.PRESENT], ['🔴', STATUS.ABSENT], ['🟥', STATUS.ABSENT], // دوائر/مربعات ملوّنة من استيراد جدول سقطت مجهولة فلا تصفير ولا احتساب (تدريب 17:26)
   ['👍', STATUS.PRESENT], ['👎', STATUS.ABSENT], ['🟡', STATUS.MISSING], ['🟨', STATUS.MISSING], ['☐', STATUS.MISSING], ['☒', STATUS.ABSENT], // ☒/☐ مركّبًا سقطا هنا وعرفتهما الويب/SQL (مراجعة 22:26) // إبهام الهاتف وأصفر الناقص سقطا مجهولين فلا تصفير ولا تشخيص سليم (تدريب+مراجعة 17:56)
-  ['yes', STATUS.PRESENT], ['no', STATUS.ABSENT], ['true', STATUS.PRESENT], ['false', STATUS.ABSENT], ['1', STATUS.PRESENT], ['0', STATUS.ABSENT], ['١', STATUS.PRESENT], ['٠', STATUS.ABSENT], // بوليان جدول بيانات سقط مجهولًا فالتذكير يرنّ فوق يوم مسجل (تدريب 17:56)
+  ['yes', STATUS.PRESENT], ['no', STATUS.ABSENT], ['true', STATUS.PRESENT], ['false', STATUS.ABSENT], ['1', STATUS.PRESENT], ['0', STATUS.ABSENT], ['١', STATUS.PRESENT], ['٠', STATUS.ABSENT], ['۱', STATUS.PRESENT], ['۰', STATUS.ABSENT], // فارسية ۱/۰ مجهولة رغم عربية ١/٠ (مراجعة 23:56) // بوليان جدول بيانات سقط مجهولًا فالتذكير يرنّ فوق يوم مسجل (تدريب 17:56)
   ['متواجد', STATUS.PRESENT], ['متواجدة', STATUS.PRESENT], ['حضر الفجر', STATUS.PRESENT], ['y', STATUS.PRESENT], ['on', STATUS.PRESENT], ['+1', STATUS.PRESENT], // مرادفات حضور واضحة سقطت مجهولة فلا سلسلة ولا اكتمال (مراجعة 18:26)
   ['مش غايب', STATUS.PRESENT], ['مش غائب', STATUS.PRESENT], ['مش غايبة', STATUS.PRESENT], ['مش غائبة', STATUS.PRESENT], ['ما غابش', STATUS.PRESENT], ['غير غائب', STATUS.PRESENT], ['غير غائبة', STATUS.PRESENT], // نفي الغياب وجه مقابل لنفي الحاضر سقط مجهولًا فالتذكير رنّ فوق يوم مسجل (تدريب 18:26)
   ['ما حضرش الفجر', STATUS.ABSENT], ['ليس حاضرا', STATUS.ABSENT], ['مو حاضر', STATUS.ABSENT], ['n', STATUS.ABSENT], ['off', STATUS.ABSENT], // غياب مجهول ينقلب حاضرًا مؤقتًا ويضخّم السلسلة (مراجعة 18:26)
@@ -101,6 +101,9 @@ export function normalizeStatus(value) {
   // علامة شك ملزوقة بالحالة («حاضر؟»/«غائب...») قُرئت يقينًا فصفّرت
   // سلسلة/أعلنت اكتمالًا (تدريب 22:26): الشك مجهول لا حالة مؤكدة.
   if (/[؟?…]|\.{2,}/.test(key)) return null;
+  // عدد موقّع ملزوق («-1»/«-0») جُرّدت شرطته كترقيم فانقلب حاضرًا/غائبًا
+  // (مراجعة 23:56): الموقّع مجهول ما عدا +1 alias، و«- غائب» قائمة تبقى.
+  if (/^[-+][0-9٠-٩۰-۹]$/.test(key) && key !== '+1') return null;
   const bare = key.replace(/[()[\]{}<>«»\x22\x27*_~`]/g, '').replace(/^[\s.!؟?،,؛;:…\-•]+|[\s.!؟?،,؛;:…\-•]+$/gu, ''); // تغليف Markdown/قائمة (**حاضر**/- غائب) سقط مجهولًا (مراجعة 19:26) // حالة مقوّسة/مقتبسة (غائب)/«حاضر»/(حاضر) ✅ مجهولة (تدريب 10:26): الأقواس تُحذف كليًا كSQL
   if (!bare) return null;
   const direct = STATUS_ALIASES.get(bare);
@@ -150,8 +153,8 @@ export function normalizeStatus(value) {
     // حشو ظرف/ضمير/تعريف («غائب اليوم»/«اليوم غائب»/«هو غائب»/«الغائب»)
     // سقط مجهولًا فلا تصفير ولا اكتمال (تدريب 23:26): يُجرَّد كاللواحق،
     // والمتعارض («حاضر غائب اليوم») يبقى مجهولًا لأن الباقي لا يطابق.
-    const filler = ['اليوم ', 'هو ', 'هي ', 'هم ', 'هن '].find((s) => stripped.startsWith(s));
-    const suffix = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' اليوم']
+    const filler = ['النهارده ' /* مصري سقط مجهولًا (تدريب 23:56) */, 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن '].find((s) => stripped.startsWith(s));
+    const suffix = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم']
       .find((s) => stripped.endsWith(s) && stripped.length > s.length);
     if (filler) stripped = stripped.slice(filler.length).trim();
     else if (suffix) stripped = stripped.slice(0, -suffix.length).trim();

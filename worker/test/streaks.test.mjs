@@ -556,3 +556,16 @@ test('حارس الخطة 23:26: فجوة يوم واحد في مسار over-cap
   assert.equal(r['1'].streak, 36891, 'فجوة يوم واحد سقطت من سلسلة over-cap');
   assert.equal(r['1'].provisionalDays, 36888, 'أيام مؤقتة over-cap ناقصة يومًا');
 });
+
+test('حارس الخطة 23:56: حشو مصري وموقّع ملزوق وفارسية', () => {
+  for (const s of ['غايب النهارده', 'النهارده غايب', 'غائبة النهاردة']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فلا تصفير');
+  }
+  assert.equal(normalizeStatus('حاضر النهارده'), STATUS.PRESENT, 'حاضر النهارده سقطت');
+  assert.equal(normalizeStatus('-1'), null, '-1 قُرئت حاضرًا');
+  assert.equal(normalizeStatus('-0'), null, '-0 قُرئت غائبًا');
+  assert.equal(normalizeStatus('- غائب'), STATUS.ABSENT, 'بند قائمة سقط');
+  assert.equal(normalizeStatus('۱'), STATUS.PRESENT, '۱ مجهولة');
+  assert.equal(normalizeStatus('۰'), STATUS.ABSENT, '۰ مجهولة');
+  assert.equal(normalizeStatus('حاضر غائب النهارده'), null, 'متعارض بحشو مصري قُبل');
+});

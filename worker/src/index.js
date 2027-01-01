@@ -616,7 +616,7 @@ export default {
               // NOT NULL للأعمدة المعروفة ذات الدلالة لا الزائدة فقط (مراجعة 11:26)
               const notnullOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, x.notnull]));
               const wantNotNull = need.filter((c) => !['records.updated_by', 'processed_updates.claim_token'].includes(c));
-              const notNullOk = wantNotNull.every((c) => notnullOf.get(c) === undefined || Number(notnullOf.get(c)) === 1 || c.endsWith('.id') || c === 'settings.key' || c === 'telegram_users.telegram_id' || c === 'processed_updates.update_id');
+              const notNullOk = wantNotNull.every((c) => notnullOf.get(c) === undefined || Number(notnullOf.get(c)) === 1 || c.endsWith('.id') || c === 'telegram_users.telegram_id' || c === 'processed_updates.update_id');
               ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking && defaultsOk && notNullOk
                 && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }

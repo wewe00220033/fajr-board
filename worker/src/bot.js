@@ -230,7 +230,8 @@ export const statusNormSql = (col) => {
     .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed); // أقواس/اقتباس تُحذف كليًا كJS: (حاضر) ✅ (تدريب 10:26)
   // قص النقطة الطرفية حوّل «غائب...» غائبًا في SQL ومجهولًا في JS فعلق
   // CAS (مراجعة 23:26): نقطتان فأكثر/… شك لا يطابق أي alias.
-  return `(CASE WHEN ${col} LIKE '%..%' OR ${col} LIKE '%…%' THEN char(1) ELSE lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226))) END)`; // ترقيم طرفي كـnormalizeStatus، و؟/? علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
+  // موقّع ملزوق (-1) مجهول كـJS لا حاضر بعد تجريد الشرطة (مراجعة 23:56)
+  return `(CASE WHEN ${col} LIKE '%..%' OR ${col} LIKE '%…%' OR trim(${col}, ${SQL_WS}) GLOB '-[0-9]' OR trim(${col}, ${SQL_WS}) GLOB '-[٠-٩]' OR trim(${col}, ${SQL_WS}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226))) END)`; // ترقيم طرفي كـnormalizeStatus، و؟/? علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -521,7 +522,10 @@ export const scrubSecrets = (env, text) => {
 // الواحد واتبث قابلًا للتركيب (تدريب 00:56): الفحص على الحمولة
 // المجمّعة أيضًا، لا كل حقل وحده.
 export const containsJoinedSecret = (env, fields) => {
-  const core = (s) => foldSmallCaps(foldHomoglyphs(foldNd(String(s ?? '').normalize('NFKC').toLowerCase()))).replace(/[^\p{L}\p{N}]/gu, ''); // small-caps مجمّع كالمفرد (مراجعة 18:26) // توأم بصري مجمّع كالمفرد (تدريب 17:56)
+  // فك percent/كيانات/هروب في المجمّع كالمفرد: «%41bCd…»+بقية السر مرّا
+  // قابلين لإعادة البناء لأن core لم يفكّ (تدريب 23:56).
+  const decodeJoined = (s) => { let d = String(s ?? ''); for (let i = 0; i < 4; i += 1) { const n = d.replace(/%[0-9a-fA-F]{2}/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).replace(/&#(x[0-9a-fA-F]+|\d+);?/g, (m, c) => { const v = c[0] === 'x' ? parseInt(c.slice(1), 16) : Number(c); return v >= 0 && v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\u\{([0-9a-fA-F]{1,6})\}/g, (m, c) => { const v = parseInt(c, 16); return v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\u([0-9a-fA-F]{4})/g, (m, c) => String.fromCharCode(parseInt(c, 16))).replace(/\\x([0-9a-fA-F]{2})/g, (m, c) => String.fromCharCode(parseInt(c, 16))); if (n === d) break; d = n; } return d; };
+  const core = (s) => foldSmallCaps(foldHomoglyphs(foldNd(decodeJoined(s).normalize('NFKC').toLowerCase()))).replace(/[^\p{L}\p{N}]/gu, ''); // small-caps مجمّع كالمفرد (مراجعة 18:26) // توأم بصري مجمّع كالمفرد (تدريب 17:56)
   const cores = fields.map(core).filter(Boolean);
   // مقسوم زوجي/فردي عدّى الفحص المجمّع (تدريب 22:56): فك تداخل
   // خطوة 2/3 لكل حقل يدخل الجوهر المجمّع كمان.
@@ -739,7 +743,7 @@ export async function getBoardData(env) {
       // فيبدو اليوم مكتملًا فوق شبح (مراجعة 17:56). الخام يفرّق الشبح
       // عن المعطّل (المعطّل له صف فيصل participant_id ويرشّح بـvalidIds).
       `SELECT r.date, p.id AS participant_id, r.participant_id AS raw_participant_id, r.status
-         FROM records r LEFT JOIN participants p ON p.id = r.participant_id
+         FROM records r LEFT JOIN participants p ON p.id = r.participant_id OR CAST(p.id AS TEXT) = CAST(r.participant_id AS TEXT)
         ORDER BY r.date`,
     ).all(),
     getSettings(env),
@@ -1013,6 +1017,7 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   // حشو ظرف/ضمير/تعريف كـJS (تدريب 23:26): صيغ عادية بلا رموز
   for (const w of words) {
     forms.add(`اليوم ${w}`); forms.add(`${w} اليوم`);
+    forms.add(`النهارده ${w}`); forms.add(`${w} النهارده`); forms.add(`النهاردة ${w}`); forms.add(`${w} النهاردة`); // مصري كـJS (تدريب 23:56)
     forms.add(`هو ${w}`); forms.add(`هي ${w}`); forms.add(`هم ${w}`); forms.add(`هن ${w}`);
     if (/^[\u0600-\u06FF]/.test(w)) forms.add(`ال${w}`);
   }
@@ -1022,8 +1027,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   // عبر json_each، ونص الجملة ثابت الحجم مهما كبرت العائلة.
   return JSON.stringify([...forms]);
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر', 'متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب', 'متواجدتان', 'متواجدتين', 'متواجدا', 'حضرن الفجر', 'حاضرات الفجر', 'لم تغب', 'ما غابت', 'مش غائبات', 'متواجد الفجر', 'صلى', 'صلت', 'صلوا', 'صلى الفجر', 'صلت الفجر', 'p', 'attended', 'prayed', 'صلى جماعة', 'صلت جماعة', 'حضر الصلاة', 'أدى الفجر', 'أدت الفجر', 'صلاها', 'مصلي', 'مصلية', 'صلوا جماعة', 'صلوا الفجر', 'حضروا الصلاة', 'أدوا الفجر', 'صلوها', 'مصليين', 'مصليات', 'قام للفجر', 'قامت للفجر', 'صلى في المسجد', 'صلت في المسجد', 'صلى الفجر جماعة', 'حضر صلاة الفجر', 'حضرت صلاة الفجر'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', '𝐩𝐫𝐞𝐬𝐞𝐧𝐭', 'ⓟresent', 'ﺣﺎﺿﺮ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه', 'غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم', 'مش متواجدون', 'غير متواجدات', 'غائبون الفجر', 'غائبات الفجر', 'فاتهن الفجر', 'نامن عن الفجر', 'راحت عليهن', 'مش حاضر الفجر', 'غير حاضر الفجر', 'ما صلاش', 'مصلاش', 'ما صلتش', 'مصلتش', 'a', 'missed', 'overslept', 'ما قامش', 'ما قامتش', 'تأخر عن الفجر', 'تأخرت عن الفجر', 'ما صلوش', 'مصلوش', 'ما قاموش', 'تأخروا عن الفجر', 'نايم', 'نايمة', 'ما صلاش الفجر', 'مصلاش الفجر', 'ما صلتش الفجر', 'مصلتش الفجر', 'ما صلوش الفجر', 'ما قامش للفجر'], ['☒', '❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', '𝐚𝐛𝐬𝐞𝐧𝐭', '𝗮𝗯𝘀𝗲𝗻𝘁', 'ⓐbsent', 'ﻏﺎﺋﺐ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', '۱', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر', 'متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب', 'متواجدتان', 'متواجدتين', 'متواجدا', 'حضرن الفجر', 'حاضرات الفجر', 'لم تغب', 'ما غابت', 'مش غائبات', 'متواجد الفجر', 'صلى', 'صلت', 'صلوا', 'صلى الفجر', 'صلت الفجر', 'p', 'attended', 'prayed', 'صلى جماعة', 'صلت جماعة', 'حضر الصلاة', 'أدى الفجر', 'أدت الفجر', 'صلاها', 'مصلي', 'مصلية', 'صلوا جماعة', 'صلوا الفجر', 'حضروا الصلاة', 'أدوا الفجر', 'صلوها', 'مصليين', 'مصليات', 'قام للفجر', 'قامت للفجر', 'صلى في المسجد', 'صلت في المسجد', 'صلى الفجر جماعة', 'حضر صلاة الفجر', 'حضرت صلاة الفجر'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', '𝐩𝐫𝐞𝐬𝐞𝐧𝐭', 'ⓟresent', 'ﺣﺎﺿﺮ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', '۰', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه', 'غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم', 'مش متواجدون', 'غير متواجدات', 'غائبون الفجر', 'غائبات الفجر', 'فاتهن الفجر', 'نامن عن الفجر', 'راحت عليهن', 'مش حاضر الفجر', 'غير حاضر الفجر', 'ما صلاش', 'مصلاش', 'ما صلتش', 'مصلتش', 'a', 'missed', 'overslept', 'ما قامش', 'ما قامتش', 'تأخر عن الفجر', 'تأخرت عن الفجر', 'ما صلوش', 'مصلوش', 'ما قاموش', 'تأخروا عن الفجر', 'نايم', 'نايمة', 'ما صلاش الفجر', 'مصلاش الفجر', 'ما صلتش الفجر', 'مصلتش الفجر', 'ما صلوش الفجر', 'ما قامش للفجر'], ['☒', '❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', '𝐚𝐛𝐬𝐞𝐧𝐭', '𝗮𝗯𝘀𝗲𝗻𝘁', 'ⓐbsent', 'ﻏﺎﺋﺐ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -1084,13 +1089,13 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // بنجاح معلن (مراجعة 04:26): صف منطقي وحيد يُطبَّع نصيًا قبل
   // الكتابة، وتوأم نصي+BLOB تعارض صريح يمسحه المسح بـCAST.
   const cellRows = assertD1Read(await env.DB.prepare(
-    'SELECT typeof(date) AS dt, typeof(status) AS st FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
-  ).bind(date, participantId).all(), 'record-cell-types');
+    'SELECT typeof(date) AS dt, typeof(status) AS st, typeof(participant_id) AS pt FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))',
+  ).bind(date, participantId, participantId).all(), 'record-cell-types');
   if (cellRows.length > 1 && status !== null) return 'conflict';
-  if (cellRows.length === 1 && (cellRows[0].dt === 'blob' || cellRows[0].st === 'blob')) {
+  if (cellRows.length === 1 && (cellRows[0].dt === 'blob' || cellRows[0].st === 'blob' || cellRows[0].pt === 'blob')) {
     const norm = await env.DB.prepare(
-      'UPDATE records SET date = CAST(date AS TEXT), status = CAST(status AS TEXT) WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
-    ).bind(date, participantId).run();
+      'UPDATE records SET date = CAST(date AS TEXT), status = CAST(status AS TEXT), participant_id = CAST(participant_id AS INTEGER) WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))',
+    ).bind(date, participantId, participantId).run();
     if (!norm || norm.success === false || !norm.meta) return 'write-failed';
   }
   const authGuard = authTelegramId
@@ -1116,16 +1121,16 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   const statusSql = statusNormSql;
   const expectedClause = expected === undefined ? ''
     : expected === null
-      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (SELECT value FROM json_each(?) UNION SELECT value FROM json_each(?)))`
-      : ` AND EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (SELECT value FROM json_each(?)))`;
+      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT)) AND ${statusSql('status')} IN (SELECT value FROM json_each(?) UNION SELECT value FROM json_each(?)))`
+      : ` AND EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT)) AND ${statusSql('status')} IN (SELECT value FROM json_each(?)))`;
   const expectedBind = expected === undefined ? []
-    : expected === null ? [date, participantId, PRESENT_ALIASES, ABSENT_ALIASES]
-      : [date, participantId, expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES];
+    : expected === null ? [date, participantId, participantId, PRESENT_ALIASES, ABSENT_ALIASES]
+      : [date, participantId, participantId, expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES];
   let result;
   if (status === null) {
-    result = await env.DB.prepare(`DELETE FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?
+    result = await env.DB.prepare(`DELETE FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))
         AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND active = 1)${authGuard}${expectedClause}`)
-      .bind(date, participantId, participantId, ...authBind, ...expectedBind)
+      .bind(date, participantId, participantId, participantId, ...authBind, ...expectedBind)
       .run();
   } else {
     result = await env.DB.prepare(
@@ -1160,8 +1165,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
     if (!auth) return 'auth-revoked';
   }
   if (expected !== undefined && result?.meta && result.meta.changes === 0) {
-    const curRows = assertD1Read(await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')
-      .bind(date, participantId).all(), 'record-cell-after');
+    const curRows = assertD1Read(await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))')
+      .bind(date, participantId, participantId).all(), 'record-cell-after');
     const curNorms = [...new Set(curRows.map((r) => normalizeStatus(dbText(r.status) ?? r.status)).filter((n) => n === 'present' || n === 'absent'))];
     // صف مجهول أولًا أخفى معروفًا ثانيًا فأُعلن مسح كاذب (مراجعة 14:26):
     // الحقيقة من كل الصفوف لا أولها، وتعارض معروفين تعارض صريح.
@@ -1185,8 +1190,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // قراءة الوجود تميّز «مفيش سجل» الآمن من مسح لم يحدث.
   if (status === null && result?.meta && result.meta.changes === 0) {
     const remaining = await env.DB.prepare(
-      'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
-    ).bind(date, participantId).first();
+      'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))',
+    ).bind(date, participantId, participantId).first();
     if (remaining && authTelegramId) {
       const auth = await env.DB.prepare(
         `SELECT telegram_id FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner')`,
@@ -1223,8 +1228,8 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     let existing;
     try {
       existing = await env.DB.prepare(
-        'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
-      ).bind(date, p.id).first();
+        'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))',
+      ).bind(date, p.id, p.id).first();
     } catch { failed.push({ ...p, reason: 'write-failed' }); continue; }
     if (normalizeStatus(dbText(existing?.status) ?? existing?.status) === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; } // صيغة شاذة لا تُقلب صامتًا (تدريب 14:56)
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
@@ -1255,8 +1260,8 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   // (مراجعة 06:26 منفذة): المتأخر الناقص بس يُسمّى ناقصًا.
   const late = [];
   for (const x of lateAll) {
-    const st = await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')
-      .bind(date, x.id).first().catch(() => null);
+    const st = await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))')
+      .bind(date, x.id, x.id).first().catch(() => null);
     if (normalizeStatus(dbText(st?.status) ?? st?.status) !== 'present') late.push(x); // BLOB حاضر أُعلن ناقصًا كاذبًا (تدريب 04:56)
   }
   // معزول ظهر أثناء الحلقة اختفى من isolated وlate معًا فأُعلن نجاح
@@ -3082,8 +3087,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         // الحالة الحالية تُقرأ مرة: للمتوقعة وللمسح الفارغ معًا.
         const existingRows = assertD1Read(await env.DB.prepare(
-          'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
-        ).bind(date, Number(pid)).all(), 'record-cell');
+          'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))',
+        ).bind(date, Number(pid), Number(pid)).all(), 'record-cell');
         const existing = existingRows[0];
         // خلية مكررة متعارضة (present+absent بلا PK) علقت في حلقة
         // stale-set-button بلا مخرج (مراجعة 11:26): مسح تصحيحي يمسح

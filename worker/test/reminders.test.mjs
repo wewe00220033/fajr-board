@@ -1420,7 +1420,7 @@ test('حارس الخطة 22:26: تاريخ reminder_log مكافئ الصيغة
     db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
       CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
       CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
-      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT);
       CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
       CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
       INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);`);
@@ -1446,7 +1446,7 @@ test('حارس الخطة 23:26: فوات مساء أمس يُبلَّغ لو ا
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT);
     CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
     INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);
@@ -1618,7 +1618,7 @@ test('حارس الخطة 10:26: سجل تذكير «»/؛ اليوم وأقوا
     db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
       CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
       CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
-      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT);
       CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
       CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
       INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);
@@ -1668,7 +1668,7 @@ test('حارس الخطة 12:56: تاريخ سجل تذكير غير مبطّن 
     db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
       CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
       CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
-      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT);
       CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
       CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
       INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);`);
@@ -1798,4 +1798,13 @@ test('حارس الخطة 23:26: خانة مركبة ورقمية وإيموجي
   }
   assert.notEqual(normReminderSlot('صباحي مسائي'), 'morning', 'خانة متعارضة حُسمت صباحية');
   assert.notEqual(normReminderSlot('صباحي مسائي'), 'evening', 'خانة متعارضة حُسمت مسائية');
+});
+
+test('حارس الخطة 23:56: خانة برقم وسيطة وفارسية وصفر بادئ لا تكرر', () => {
+  for (const s of ['تذكير رقم 1', 'رقم 1', 'خانة ١', '۱', '01', 'موعد 1']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' كررت الصباحي');
+  }
+  for (const s of ['تذكير رقم 2', '۲', '02', 'خانة رقم ٢']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' كررت المسائي');
+  }
 });

@@ -67,7 +67,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
         const [date, pid] = this.args ?? [];
         return { results: records[date]?.[pid] === undefined ? [] : [{ dt: 'text', st: 'text' }] };
       }
-      if (sql.includes('FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')) {
+      if (sql.includes('FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))')) {
         const [date, pid] = this.args ?? [];
         const status = records[date]?.[pid];
         return { results: status === undefined ? [] : [{ status }] };
@@ -189,7 +189,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
         // CAS بالمعنى (مراجعة 01:26): الـfake يقرأ قائمة الأسماء المستعارة
         // من SQL نفسها ويطبّقها على الصف الحالي فعليًا.
         const casAliases = (this.args ?? []).flatMap((a) => { try { const v = JSON.parse(a); return Array.isArray(v) ? v : []; } catch { return []; } }); // أسماء CAS معامل JSON (مراجعة 22:26)
-        if (sql.includes('NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')) {
+        if (sql.includes('NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))')) {
           if (exists && (!casAliases || casAliases.includes(String(records[date][pid]).trim().toLowerCase()))) {
             return { success: true, meta: { changes: 0 } };
           }
@@ -5182,7 +5182,7 @@ test('حارس الخطة: غياب مشكَّل/مطوَّل يحرسه CAS وp
   // قاعدة مستوردة/قديمة بلا CHECK الحالة: ده أصل السيناريو نفسه.
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
+    CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT DEFAULT '');
     INSERT INTO participants (id, name, sort, active) VALUES (1, 'سليم', 1, 1);`);
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
     async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
@@ -5260,7 +5260,7 @@ test('حارس الخطة: غياب مشكَّل يدخل تأكيد الكل ح
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT);
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, role TEXT, can_edit INTEGER, can_view INTEGER, active INTEGER, display_name TEXT);
     CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, done INTEGER, seen_at TEXT);
     INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1), (2, 'أحمد', 0, 2, 1);`);
@@ -6926,7 +6926,7 @@ test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأس�
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0), name TEXT NOT NULL, base_streak INTEGER NOT NULL DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)));
     CREATE TABLE records (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER NOT NULL REFERENCES participants (id), status TEXT NOT NULL CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
+    CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
     CREATE TABLE reminder_log (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), slot TEXT NOT NULL CHECK (slot IN ('morning', 'evening')), sent_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, slot));
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER NOT NULL DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER NOT NULL DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)));
     CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime('now')), claim_token TEXT, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)));
@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "614"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "618"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 614,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 618,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7309,7 +7309,7 @@ test('حارس الخطة 06:56: رد Telegram مشوّه غامض وصف D1 ف�
   // قاعدة قديمة بلا CHECK الحالة: المركّب موجود فعلًا فيها (06:56)
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT);
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, role TEXT, can_edit INTEGER, can_view INTEGER, active INTEGER, display_name TEXT);
     CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, done INTEGER, seen_at TEXT, claim_token TEXT);
     INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1), (2, 'أحمد', 0, 2, 1);`);
@@ -7528,7 +7528,7 @@ test('حارس الخطة 10:26: رمز مضاعف ومقوّس CAS وتوائم
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
+    CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT DEFAULT '');
     INSERT INTO participants (id, name, sort, active) VALUES (1, 'سليم', 1, 1);`);
   const wrap = (d) => ({ prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
     async all() { return { results: d.prepare(sql).all(...(this.args ?? [])) }; },
@@ -8290,4 +8290,18 @@ test('حارس الخطة 23:26: غموض Telegram بالرفض الصريح و�
   assert.notEqual(q('غائب..'), 'غائب', 'نقطتا شك صارتا غيابًا في SQL ومجهولًا في JS فعلق CAS');
   assert.notEqual(q('غائب...'), 'غائب', 'ثلاث نقاط شك صارت غيابًا في SQL');
   assert.notEqual(q('حاضر…'), 'حاضر', 'حذف أفقي صار حضورًا في SQL');
+});
+
+test('حارس الخطة 23:56: سر مجمّع percent-encoded ومفتاح إعدادات NOT NULL', async () => {
+  const secret = 'AbCdEfGh12345678';
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['%41bCdEfGh', '12345678']), true,
+    'سر مقسوم percent-encoded مرّ قابلًا لإعادة البناء');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['&#65;bCdEfGh', '12345678']), true,
+    'سر مقسوم بكيان HTML مرّ');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL DEFAULT '');");
+  assert.throws(() => db.prepare('INSERT INTO settings VALUES (NULL, ?)').run('x'), /NOT NULL/,
+    'مفتاح إعدادات NULL قُبل');
+  db.close();
 });

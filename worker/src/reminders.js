@@ -29,11 +29,15 @@ export const normReminderSlot = (v) => {
   // التذكير رغم تسجيلها مرسلة (تدريب 23:26): فك تركيبي لا تعداد.
   if (s === '🌅' || s === '☀️' || s === '☀') return 'morning';
   if (s === '🌙' || s === '🌃') return 'evening';
-  const bare = t.replace(/^(?:التذكير|تذكير)\s+/, '');
+  // كلمة وسيطة محايدة («تذكير رقم 1») كسرت الفك فتكرر التذكير (تدريب
+  // 23:56): تُحذف كلمات النوع أينما وقعت، لا التجاور وحده.
+  const bare = t.replace(/^(?:التذكير|تذكير)\s+/, '')
+    .split(/\s+/).filter((w) => !['رقم', 'الرقم', 'خانة', 'الخانة', 'موعد', 'الموعد'].includes(w)).join(' ');
   if (SLOT_TABLE[bare]) return SLOT_TABLE[bare];
-  const digits = bare.replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
-  if (digits === '1' || digits === 'first') return 'morning';
-  if (digits === '2' || digits === 'second') return 'evening';
+  // فارسية ۱/۲ وصفر بادئ 01 كررا التذكير (مراجعة 23:56): طيّ النظامين وقبول أصفار بادئة.
+  const digits = bare.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16));
+  if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
+  if (/^0*2$/.test(digits) || digits === 'second') return 'evening';
   const found = [...new Set(bare.split(/\s+/).map((w) => SLOT_TABLE[w]).filter(Boolean))];
   if (found.length === 1) return found[0];
   return s; // إملاء مصري بلا همزة/ثاء→تاء كرّر التذكير (تدريب 22:26) // مسا الدارجة والمؤنث الصباحية/المسائية كررا التذكير (تدريب+مراجعة 18:26) // دارجة الصبح/بالليل ومساء بعد تجريد التنوين كررت التذكير (تدريب+مراجعة 16:56)
@@ -299,10 +303,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // أصلًا ويتكرر التذكير (مراجعة 10:26): مجموعة واحدة مطابقة حرفيًا
   // لJS، وتُستعمل لليوم وأمس معًا فلا يتخلف استعلام عن إصلاح أخيه.
   const logTrim = `${SQL_WS} || char(40,41,91,93,123,125,60,62,171,187,34,39,46,33,1567,63,1548,44,1563,59,58,8230)`;
-  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ? OR date LIKE substr(?, 1, 4) || '%' OR substr(date, 7, 4) = substr(?, 1, 4)`; // DMY لا يُجلب أصلًا فلا ينفع تطبيعه (مراجعة 14:56) // غير المبطّن 2027-1-1 لا يطابق أي ترشيح فيتكرر (تدريب 12:56)
+  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '.', '-'), ${logTrim}) = ? OR trim(${normDateSql('date')}, ${logTrim}) = replace(?, '-', '') OR substr(trim(replace(replace(${normDateSql('date')}, '/', '-'), '.', '-'), ${logTrim}), 7, 4) || '-' || substr(trim(replace(replace(${normDateSql('date')}, '/', '-'), '.', '-'), ${logTrim}), 4, 2) || '-' || substr(trim(replace(replace(${normDateSql('date')}, '/', '-'), '.', '-'), ${logTrim}), 1, 2) = ? OR date LIKE substr(?, 1, 4) || '%' OR substr(date, 7, 4) = substr(?, 1, 4)`; // عربي/فارسي DMY/مضغوط/منقّط لا يُجلب أصلًا فتكرر رغم تطبيع JS (مراجعة 23:56) // DMY لا يُجلب أصلًا فلا ينفع تطبيعه (مراجعة 14:56) // غير المبطّن 2027-1-1 لا يطابق أي ترشيح فيتكرر (تدريب 12:56)
   const sentRows = assertD1Read(await env.DB.prepare(
     `SELECT date, slot FROM reminder_log WHERE ${logFetch}`,
-  ).bind(date, date, date, date, date).all(), 'reminder-log');
+  ).bind(date, date, date, date, date, date, date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
@@ -345,7 +349,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     if (yesterday >= INITIATIVE_START && !(startDate && yesterday < startDate) && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
         `SELECT date, slot FROM reminder_log WHERE ${logFetch}`, // أمس لم يصله إصلاح أقواس/شرطة اليوم فبلاغ فوات كاذب (مراجعة 10:26)
-      ).bind(yesterday, yesterday, yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
+      ).bind(yesterday, yesterday, yesterday, yesterday, yesterday, yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
       missedEveningFlag = !yRows.some((r) => (r.date === undefined || normLogDate(r.date) === yesterday) && normSlot(r.slot) === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد
