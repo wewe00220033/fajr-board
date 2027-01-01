@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
+import { allowedOrigin, displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -2331,8 +2331,8 @@ test('حارس الخطة: مشاهدة admin المحجوبة ومفاتيح م
   assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://[::1]:8787' }), 'http://[::1]:8787');
   assert.equal(cairoNowParts(new Date('0999-06-15T12:00:00Z')).date, '0999-06-15');
   assert.equal(isValidDateString('0099-01-01'), true);
-  const proto = computeStreaks([{ id: '__proto__', baseStreak: 1 }], {}, []);
-  assert.deepEqual(Object.keys(proto), ['__proto__'], 'معرّف __proto__ اختفى من خريطة السلاسل');
+  // معرّف __proto__ غير رقمي يُرفض عند الحد (تدريب 13:56) فلا تلوث أصلًا
+  assert.throws(() => computeStreaks([{ id: '__proto__', baseStreak: 1 }], {}, []), /معرّف غير قانوني/);
 
   const fake = fakeDb();
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "544"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "547"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 544,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 547,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7073,9 +7073,9 @@ test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم smal
   assert.equal(scrubSecrets(sEnv, 'oMZ5pubpY7q4sysLt6t5eN5oNW7rt9rYxV'), '«محجوب»', 'base58 فلت');
   // معرّف toString: فجوة مؤقتة لا مجهولة
   const { computeStreaks, dayCompleteness } = await import('../../shared/streaks.js');
-  const out = computeStreaks([{ id: 'toString', baseStreak: 5 }], { '2026-12-22': {}, '2026-12-23': {} }, ['2026-12-22', '2026-12-23']);
-  assert.equal(out.toString.streak, 7, 'خاصية موروثة نقصت السلسلة');
-  assert.deepEqual(dayCompleteness([{ id: 'toString' }], {}).missingIds, ['toString']);
+  // معرّف نصي غير رقمي يُرفض عند حد الدالة (تدريب 13:56) بدل قراءة موروثة
+  assert.throws(() => computeStreaks([{ id: 'toString', baseStreak: 5 }], {}, []), /معرّف غير قانوني/);
+  assert.throws(() => dayCompleteness([{ id: 'toString' }], {}), /معرّف غير قانوني/);
 });
 
 test('حارس الخطة 04:26: صف فاسد لا يقتل اللوحة وتوأم BLOB وسر مقاطع قصيرة وعدّاد حقول في الحمولة', async () => {
@@ -7812,4 +7812,14 @@ test('حارس الخطة 13:26: t.me/@ وwww.github عامة وموجود وك�
   const t0 = Date.now();
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: longSecret }, ['اسم عادي']), false);
   assert.ok(Date.now() - t0 < 1000, 'سر عبثي الطول بطّأ فحص الحجب');
+});
+
+test('حارس الخطة 13:56: مضيف DNS غير قانوني الطول يُرفض فشلًا مغلقًا', () => {
+  const label63 = 'a'.repeat(63); const label64 = 'a'.repeat(64);
+  assert.ok(allowedOrigin({ ALLOWED_ORIGIN: `https://${label63}.example.com` }), 'label 63 القانوني رُفض');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: `https://${label64}.example.com` }), null, 'label 64 عدّى');
+  const host253 = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`;
+  assert.equal(host253.length, 253);
+  assert.ok(allowedOrigin({ ALLOWED_ORIGIN: `https://${host253}` }), 'مضيف 253 القانوني رُفض');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: `https://${host253}x` }), null, 'مضيف 254 عدّى');
 });

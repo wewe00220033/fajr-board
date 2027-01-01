@@ -39,7 +39,7 @@ const STATUS_ALIASES = new Map([
   ['ما حضر', STATUS.ABSENT], ['ما حضرش', STATUS.ABSENT], ['ما حضرتش', STATUS.ABSENT],
   ['محضرش', STATUS.ABSENT], ['محضرتش', STATUS.ABSENT], ['غير حاضرا', STATUS.ABSENT], // ملزوقة بلا مسافة وتنوين بعد تجريده (مراجعة 08:56)
   ['غيرحاضر', STATUS.ABSENT], ['غيرحاضرة', STATUS.ABSENT], ['غيرحاضرا', STATUS.ABSENT], ['مشحاضر', STATUS.ABSENT], ['مشحاضرة', STATUS.ABSENT], ['لميحضر', STATUS.ABSENT], // نفي ملزوق بلا مسافة كمحضرش (مراجعة 10:26)
-  ['موجود', STATUS.PRESENT], ['موجودة', STATUS.PRESENT], ['مش موجود', STATUS.ABSENT], ['مش موجودة', STATUS.ABSENT], // مرادف مصري مباشر سقط مجهولًا (تدريب 13:26)
+  ['موجود', STATUS.PRESENT], ['موجودة', STATUS.PRESENT], ['موجودا', STATUS.PRESENT], ['مش موجود', STATUS.ABSENT], ['مش موجودة', STATUS.ABSENT], ['مش موجودا', STATUS.ABSENT], ['غير موجود', STATUS.ABSENT], ['غير موجودة', STATUS.ABSENT], ['غير موجودا', STATUS.ABSENT], ['غيرموجود', STATUS.ABSENT], ['غيرموجودة', STATUS.ABSENT], ['غيرموجودا', STATUS.ABSENT], ['مشموجود', STATUS.ABSENT], ['مشموجودة', STATUS.ABSENT], ['مشموجودا', STATUS.ABSENT], ['ليس حاضر', STATUS.ABSENT], ['ليست حاضرة', STATUS.ABSENT], ['ليس موجود', STATUS.ABSENT], ['ليست موجودة', STATUS.ABSENT], // نفي موجود بكل أدواته سقط مجهولًا وانقلب حاضرًا (تدريب+مراجعة 13:56)
   ['مش حاضرا', STATUS.ABSENT], ['مشحاضرا', STATUS.ABSENT], ['متغيبا', STATUS.ABSENT], ['لم يحضرا', STATUS.ABSENT], ['لم تحضرا', STATUS.ABSENT], ['ما حضرا', STATUS.ABSENT], ['لميحضرا', STATUS.ABSENT], ['غابتا', STATUS.ABSENT], // تنوين مركّب/مثنى بعد التجريد سقط مجهولًا فانقلب حاضرًا في الكل حاضر (مراجعة 11:56)
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],
@@ -206,6 +206,12 @@ export function computeStreaks(participants, records, dates) {
     // 03:26): لقطة واحدة عند الحد وكل الاستعمالات منها.
     const pid = participant?.id; const pname = participant?.name;
     if (pid === null || pid === undefined || pid === '') throw new TypeError('computeStreaks: مشارك بلا معرّف'); // null رمى خامًا (مراجعة 04:56)
+    // هوية غير قانونية (1e21/NaN/true/'01') انقسمت أو ضاع سجلها صامتًا
+    // عند التمفتيح بنص (تدريب 13:56): عدد آمن أو نص رقمي قانوني فقط.
+    if (!((typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0)
+      || (typeof pid === 'string' && /^[1-9]\d*$/.test(pid) && Number.isSafeInteger(Number(pid))))) {
+      throw new TypeError(`computeStreaks: معرّف غير قانوني ${JSON.stringify(pid)}`);
+    }
     const baseStreak = participant.baseStreak ?? 0;
     // تصادم 1/'1' بعد التحويل لنص ابتلع مشاركًا صامتًا (تدريب 02:56)
     if (Object.hasOwn(result, String(pid))) throw new Error(`computeStreaks: duplicate id key ${String(pid)}`);
@@ -256,6 +262,10 @@ export function dayCompleteness(participants, dayRecords) {
   for (const participant of participants ?? []) {
     const pid = participant?.id; // لقطة + ملكية صريحة كـcomputeStreaks (تدريب 03:56)
     if (pid === null || pid === undefined || pid === '') throw new TypeError('dayCompleteness: مشارك بلا معرّف'); // null رمى خامًا (مراجعة 04:56)
+    if (!((typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0)
+      || (typeof pid === 'string' && /^[1-9]\d*$/.test(pid) && Number.isSafeInteger(Number(pid))))) {
+      throw new TypeError(`dayCompleteness: معرّف غير قانوني ${JSON.stringify(pid)}`); // تدريب 13:56
+    }
     // هوية مكررة 1/'1' أعطت اكتمالًا كاذبًا يوقف التذكير بينما باقي
     // الأسطح ترفضها (تدريب 06:26): عقد واحد خصوصًا لدالة قرار الإيقاف.
     if (seenIds.has(String(pid))) throw new Error(`dayCompleteness: duplicate id key ${String(pid)}`); seenIds.add(String(pid));

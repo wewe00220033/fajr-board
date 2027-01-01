@@ -355,3 +355,16 @@ test('حارس الخطة 12:26: رمز مضاعف غير إيموجي ومؤن�
   assert.equal(normalizeStatus('؟؟'), STATUS.MISSING, '؟؟ مجهولة');
   assert.deepEqual(computeStreak(0, ['ناقصة']), { streak: 1, provisional: true, provisionalDays: 1 }, 'ناقصة نقصت السلسلة');
 });
+
+test('حارس الخطة 13:56: نفي موجود كامل وهوية مشارك قانونية فقط', () => {
+  for (const v of ['مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة']) {
+    assert.equal(normalizeStatus(v), STATUS.ABSENT, `${v} مجهولة`);
+  }
+  assert.equal(normalizeStatus('موجودا'), STATUS.PRESENT, 'موجودا مجهولة');
+  assert.deepEqual(computeStreak(5, ['present', 'غير موجود', 'present']),
+    { streak: 1, provisional: false, provisionalDays: 0 }, 'غير موجود ضخّمت السلسلة');
+  for (const bad of [1e21, 9007199254740993, NaN, true, '01', 0, -1]) {
+    assert.throws(() => computeStreaks([{ id: bad }], {}, []), /معرّف غير قانوني/, `id ${String(bad)} عدّى`);
+    assert.throws(() => dayCompleteness([{ id: bad }], {}), /معرّف غير قانوني/, `id ${String(bad)} عدّى اكتمالًا`);
+  }
+});

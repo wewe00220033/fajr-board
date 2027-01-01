@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v142';
+const CACHE = 'fajr-board-v143';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=142',
-  'app.js?v=142',
+  'styles.css?v=143',
+  'app.js?v=143',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -151,7 +151,8 @@ const bundleVersionOk = (html, version) => {
       ? attrs.has('nomodule') || attrs.has('integrity') // nomodule لا ينفذه داعم SW وintegrity غلط يمنع التنفيذ (مراجعة 12:56)
         || !['', 'text/javascript', 'application/javascript', 'module'].includes((attrs.get('type') ?? '').trim().toLowerCase())
       : attrs.has('disabled') || attrs.has('integrity')
-        || (attrs.has('rel') && !/(?:^|\s)stylesheet(?:\s|$)/.test(attrs.get('rel').toLowerCase()))
+        || !/(?:^|\s)stylesheet(?:\s|$)/.test((attrs.get('rel') ?? '').toLowerCase()) // بلا rel أصلًا لا يُطبَّق كـstylesheet فزوّر الهوية (مراجعة 13:56)
+        || !['', 'text/css'].includes((attrs.get('type') ?? '').trim().toLowerCase()) // type=text/plain خامل (مراجعة 13:56)
         || /(?:^|\s)alternate(?:\s|$)/.test((attrs.get('rel') ?? '').toLowerCase())
         || (attrs.has('media') && !['', 'all', 'screen'].includes(attrs.get('media').trim().toLowerCase()));
     if (inert && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want) ?? '')) return false;
