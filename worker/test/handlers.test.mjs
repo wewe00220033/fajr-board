@@ -3804,7 +3804,7 @@ test('حارس الخطة: زر ترقية قديم بعد حذف وإعادة �
       } else if (sql.includes('UPDATE settings SET value')) {
         if (settings.get(this.args[1]) !== this.args[2]) return { success: true, meta: { changes: 0 } };
         settings.set(this.args[1], this.args[0]);
-      } else if (sql.includes('INSERT INTO settings')) settings.set(this.args[0], this.args[1]);
+      } else if (sql.includes('INSERT OR IGNORE INTO settings')) settings.set(this.args[0], this.args[1]);
       else if (sql.includes('INSERT INTO telegram_users')) {
         const [id, name, role, canEdit] = this.args;
         const prev = users.get(id);
@@ -6948,7 +6948,9 @@ test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأس�
   const envR = { BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', VIEW_TOKEN: 'view-secret-0123456789abcdef', ADMIN_TOKEN: 'admin-secret-0123456789abcde', BOT_TOKEN: '424242424:x', WEBHOOK_SECRET: 'hook-secret-0123456789abcdef', OWNER_TELEGRAM_ID: '999', DB };
   assert.equal((await worker.fetch(new Request('https://x.test/'), envR)).status, 200, 'readiness سليمة الأنواع مرفوضة');
   db.exec('DROP TABLE participants; CREATE TABLE participants (id TEXT PRIMARY KEY, name BLOB, base_streak TEXT, sort TEXT, active TEXT);');
-  assert.equal((await worker.fetch(new Request('https://x.test/'), envR)).status, 503, 'readiness خضراء فوق أنواع أعمدة معكوسة');
+  // كاش readiness 60 ثانية في نفس الـisolate (مراجعة 13:26): تغيير مخطط
+  // يصاحبه نشر/isolate جديد عمليًا، فغلاف DB جديد يحاكيه هنا.
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...envR, DB: { prepare: DB.prepare } })).status, 503, 'readiness خضراء فوق أنواع أعمدة معكوسة');
   db.close();
 });
 
@@ -7042,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "542"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "544"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 542,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 544,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7777,4 +7779,37 @@ test('حارس الخطة 12:56: رموز حالة مختلطة كـSQL والث
   for (const filler of ['\u3164', '\u2800', '\uFFA0', '\u115F', '\u1160', '\uFFFC']) {
     assert.equal(nameKeyOf('أحمد' + filler), nameKeyOf('أحمد'), `حشوة ${filler.codePointAt(0).toString(16)} هربت من مميّز التوأم`);
   }
+});
+
+test('حارس الخطة 13:26: t.me/@ وwww.github عامة وموجود وكاش readiness وسقف سر مجمّع', async () => {
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  assert.equal(normalizeStatus('موجود'), 'present');
+  assert.equal(normalizeStatus('موجودة'), 'present');
+  assert.equal(normalizeStatus('مش موجود'), 'absent');
+  assert.equal(normalizeStatus('مش موجودة'), 'absent');
+  const pubEnv = { BOT_USERNAME: 'fajr_board_bot', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  assert.equal(isPublicSecret(pubEnv, 'https://t.me/@fajr_board_bot'), true, 't.me/@name عدّى كسر');
+  assert.equal(isPublicSecret(pubEnv, 't.me/@fajr_board_bot'), true);
+  assert.equal(isPublicSecret(pubEnv, 'https://www.github.com/wewe00220033/fajr-board'), true, 'www.github عدّى كسر');
+  assert.equal(isPublicSecret(pubEnv, 'x9-random-secret-value'), false);
+  let prepares = 0;
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const rawDb = new DatabaseSync(':memory:');
+  rawDb.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  rawDb.prepare("INSERT INTO participants (name, base_streak, sort, active) VALUES ('سليم', 0, 1, 1)").run();
+  rawDb.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('participants_seeded', '1')").run();
+  const db = { prepare: (sql) => { prepares += 1; const stmt = rawDb.prepare(sql); return { bind: (...a) => ({ all: async () => ({ success: true, results: stmt.all(...a) }), first: async () => stmt.get(...a) ?? null, run: async () => ({ success: true }) }), all: async () => ({ success: true, results: stmt.all() }), first: async () => stmt.get() ?? null, run: async () => ({ success: true }) }; } };
+  const good = { DB: db, BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1326', ADMIN_TOKEN: 'a-1326', BOT_TOKEN: '424242424:b1326', WEBHOOK_SECRET: 'w-1326' };
+  assert.equal((await worker.fetch(new Request('https://x.test/'), good)).status, 200);
+  const afterFirst = prepares;
+  assert.ok(afterFirst > 0, 'readiness لم تفحص D1 أصلًا');
+  assert.equal((await worker.fetch(new Request('https://x.test/'), good)).status, 200);
+  assert.equal(prepares, afterFirst, 'readiness الثانية لمست D1 رغم الكاش');
+  rawDb.close();
+  const { containsJoinedSecret } = await import('../src/bot.js');
+  const longSecret = 'ab'.repeat(32000);
+  const t0 = Date.now();
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: longSecret }, ['اسم عادي']), false);
+  assert.ok(Date.now() - t0 < 1000, 'سر عبثي الطول بطّأ فحص الحجب');
 });

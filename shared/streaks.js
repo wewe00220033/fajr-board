@@ -39,6 +39,7 @@ const STATUS_ALIASES = new Map([
   ['ما حضر', STATUS.ABSENT], ['ما حضرش', STATUS.ABSENT], ['ما حضرتش', STATUS.ABSENT],
   ['محضرش', STATUS.ABSENT], ['محضرتش', STATUS.ABSENT], ['غير حاضرا', STATUS.ABSENT], // ملزوقة بلا مسافة وتنوين بعد تجريده (مراجعة 08:56)
   ['غيرحاضر', STATUS.ABSENT], ['غيرحاضرة', STATUS.ABSENT], ['غيرحاضرا', STATUS.ABSENT], ['مشحاضر', STATUS.ABSENT], ['مشحاضرة', STATUS.ABSENT], ['لميحضر', STATUS.ABSENT], // نفي ملزوق بلا مسافة كمحضرش (مراجعة 10:26)
+  ['موجود', STATUS.PRESENT], ['موجودة', STATUS.PRESENT], ['مش موجود', STATUS.ABSENT], ['مش موجودة', STATUS.ABSENT], // مرادف مصري مباشر سقط مجهولًا (تدريب 13:26)
   ['مش حاضرا', STATUS.ABSENT], ['مشحاضرا', STATUS.ABSENT], ['متغيبا', STATUS.ABSENT], ['لم يحضرا', STATUS.ABSENT], ['لم تحضرا', STATUS.ABSENT], ['ما حضرا', STATUS.ABSENT], ['لميحضرا', STATUS.ABSENT], ['غابتا', STATUS.ABSENT], // تنوين مركّب/مثنى بعد التجريد سقط مجهولًا فانقلب حاضرًا في الكل حاضر (مراجعة 11:56)
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],

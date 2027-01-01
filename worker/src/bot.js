@@ -78,7 +78,7 @@ export function publicSecretForms(env) {
     } catch { /* ليست رابطًا */ }
     if (k === 'BOT_USERNAME') {
       const name = v.replace(/^@/, '');
-      for (const h of ['t.me', 'telegram.me']) { add(`${h}/${name}`); add(`${h}/${name}/`); add(`https://${h}/${name}`); add(`https://${h}/${name}/`); add(`http://${h}/${name}`); add(`http://${h}/${name}/`); } // شرطة أخيرة أفلتت (مراجعة 20:26)
+      for (const h of ['t.me', 'telegram.me']) { add(`${h}/@${name}`); add(`https://${h}/@${name}`); add(`${h}/${name}`); add(`${h}/${name}/`); add(`https://${h}/${name}`); add(`https://${h}/${name}/`); add(`http://${h}/${name}`); add(`http://${h}/${name}/`); } // شرطة أخيرة أفلتت (مراجعة 20:26)
     }
   }
   return [...forms];
@@ -114,10 +114,11 @@ const canonPublic = (v) => {
   if (!urlLike) return s.replace(/\/+$/, '');
   try {
     const u = new URL(urlLike);
-    const host = u.hostname.replace(/\.$/, '').replace(/^(?:telegram\.dog|telegram\.me)$/, 't.me'); // مرآة t.me الرسمية أفلتت (مراجعة 11:26)
+    const host = u.hostname.replace(/\.$/, '').replace(/^(?:telegram\.dog|telegram\.me)$/, 't.me').replace(/^www\.(github\.com)$/, '$1'); // www.github مكافئ أفلت (تدريب 13:26) // مرآة t.me الرسمية أفلتت (مراجعة 11:26)
     const port = u.port && !((u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80')) ? `:${u.port}` : '';
     let path = u.pathname.split('/').map((seg) => { try { return decodeURIComponent(seg); } catch { return seg; } }).join('/');
     path = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    if (host === 't.me') path = path.replace(/^\/@/, '/'); // t.me/@name قابل للتخمين كـt.me/name (تدريب 13:26)
     return host + port + path;
   } catch { return s.replace(/\/+$/, ''); }
 };
@@ -395,6 +396,7 @@ export const containsJoinedSecret = (env, fields) => {
     const v = (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'bigint') ? String(raw).trim() : '';
     const cv = core(v);
     if (cv.length < 12) continue;
+    if (cv.length > 4096) { console.error('env secret absurdly long, joined check capped:', k); continue; } // سر 64k = 204ms لكل جلب (مراجعة 13:26)
     // بناء كل الأزواج تربيعي (2000 اسم = ثوانٍ في كل جلب) وفاته تبديل
     // ثلاثي B+A+C (تدريب+مراجعة 01:56): تقطيع DP على مواضع السر،
     // القطعة مقطع من حقل بحد أدنى 4 (حرف-بحرف من أسماء سليمة لا يحجب)،
@@ -852,8 +854,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).

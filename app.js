@@ -1,4 +1,4 @@
-/* fajr-ui v141
+/* fajr-ui v142
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -301,6 +301,12 @@ function normalizeBoard(data, demo = false) {
   // فحص العضوية خطيًا لكل خلية جعل التطبيع تربيعيًا (مراجعة 11:56
   // مقاسة: 365 ألف خلية 4.3 ثانية): مجموعة معرّفات مرة واحدة.
   const participantIds = new Set(participants.map((p) => p.id));
+      // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
+      // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
+      // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
+      // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
+      const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', 'حضرتا': 'present', '✓': 'present', '✔': 'present', '☑': 'present', '✅': 'present',
+        absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', 'غيرحاضر': 'absent', 'غيرحاضرة': 'absent', 'غيرحاضرا': 'absent', 'مشحاضر': 'absent', 'مشحاضرة': 'absent', 'لميحضر': 'absent', 'مش حاضرا': 'absent', 'مشحاضرا': 'absent', 'متغيبا': 'absent', 'لم يحضرا': 'absent', 'لم تحضرا': 'absent', 'ما حضرا': 'absent', 'لميحضرا': 'absent', 'غابتا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❎': 'absent', '❌': 'absent', 'موجود': 'present', 'موجودة': 'present', 'مش موجود': 'absent', 'مش موجودة': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
   if (data.records && typeof data.records === 'object') {
     for (const [date, day] of Object.entries(data.records)) {
       if (!isValidKey(date)) continue;
@@ -318,12 +324,6 @@ function normalizeBoard(data, demo = false) {
         const normRaw = typeof status === 'string'
           ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').replace(/\s+/g, ' ').trim() : '';
         const norm = normRaw.replace(/[()[\]{}<>«»\x22\x27]/g, '').replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '') || normRaw; // أقواس كليًا+ترقيم طرفي كـshared (06:26+10:26)
-        // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
-        // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
-        // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
-        // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
-        const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', 'حضرتا': 'present', '✓': 'present', '✔': 'present', '☑': 'present', '✅': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', 'غيرحاضر': 'absent', 'غيرحاضرة': 'absent', 'غيرحاضرا': 'absent', 'مشحاضر': 'absent', 'مشحاضرة': 'absent', 'لميحضر': 'absent', 'مش حاضرا': 'absent', 'مشحاضرا': 'absent', 'متغيبا': 'absent', 'لم يحضرا': 'absent', 'لم تحضرا': 'absent', 'ما حضرا': 'absent', 'لميحضرا': 'absent', 'غابتا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❎': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
         const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
           const half = norm.indexOf(' '); // كلمة مكررة كـshared/SQL (تدريب 12:26)
           if (half > 0 && norm.slice(0, half) === norm.slice(half + 1) && aliasTable[norm.slice(0, half)]) return aliasTable[norm.slice(0, half)];
@@ -919,7 +919,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.invalidParticipantFieldCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '') + (state.pollFailures >= 2 || (state.pollFailures && state.mode === 'api' && todayLocalKey() !== state.today) ? '|stale' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.invalidParticipantFieldCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '') + (state.pollFailures >= 2 || (state.pollFailures && state.mode === 'api' && todayLocalKey() !== state.today) ? '|stale' + state.pollFailures : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -1858,8 +1858,8 @@ async function refresh(manual) {
     /* تحديث فاشل في النص: بنفضل على آخر بيانات حقيقية بدل ما نقلب تجريبي فجأة */
     state.pollFailures += 1; // صمت الاستطلاع عبر منتصف الليل علّق «النهاردة» امبارح (تدريب 12:56)
     if (manual) showMessage('التحديث فشل (' + err.message + ') — لسه عارضين آخر نسخة وصلت من الخادم.', 'error');
-    else if (state.pollFailures === 2 || todayLocalKey() !== state.today) {
-      renderAll();
+    else if (state.pollFailures >= 2 || todayLocalKey() !== state.today) {
+      if (state.pollFailures === 2 || todayLocalKey() !== state.today) renderAll(); else renderHeader(); // عدد الفشل في البانر يتجمد عند 2 (مراجعة 13:26)
       showMessage('الاتصال بالخادم واقف (' + err.message + ') — المعروض آخر نسخة وصلت' + (todayLocalKey() !== state.today ? ' وتاريخ جهازك عدّى «النهاردة» المعروض، ما تسجّلش لحد ما يرجع' : '') + '.', 'error');
     }
   } finally {

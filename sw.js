@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v141';
+const CACHE = 'fajr-board-v142';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=141',
-  'app.js?v=141',
+  'styles.css?v=142',
+  'app.js?v=142',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -485,7 +485,7 @@ self.addEventListener('fetch', (event) => {
       // 12 ثانية كفرع اللوحة، وبعده الكاش أو فشل صريح.
       const hangGuard = new AbortController();
       const hangTimer = setTimeout(() => hangGuard.abort(), 12000);
-      const network = fetch(request, { signal: hangGuard.signal })
+      const network = fetch(request, { cache: 'reload', signal: hangGuard.signal }) // كاش HTTP أشبع التحديث الخلفي بقديم (مراجعة 13:26)
         .then((response) => {
           if (response.ok && storable(request, response) && typeMatches(request, response)) {
             const copy = response.clone();

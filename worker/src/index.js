@@ -45,6 +45,10 @@ const envSecret = (v) => (typeof v === 'string' ? v.trim()
 // مقارنة الصيغ العامة بلا حساسية حالة: سر بحروف كبيرة لمضيف عام عدّى
 // لأن القائمة خزّنت الصغيرة بس (مراجعة 19:26).
 const secretIsPublic = (env, secret) => isPublicSecret(env, secret);
+// readiness العامة بلا مصادقة كانت 6 استعلامات D1 لكل ضربة غريب فيستهلك
+// الحصة ويسقط اللوحة والبوت (مراجعة 13:26): كاش isolate قصير بمفتاح
+// هوية DB وبصمة إعداد، فتغيير سر/إعداد أو DB أخرى لا يرث نتيجة قديمة.
+const readinessCache = new WeakMap();
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   let diff = a.length ^ b.length;
@@ -549,6 +553,11 @@ export default {
           // BOARD_URL/ALLOWED_ORIGIN صالحان معًا وBOT_USERNAME بصيغة بوت.
           && Boolean(safeBoardUrl(env))
           && /^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '')));
+        const readyKey = [ownerRaw, ...secrets.map((s) => String(s ?? '')), String(env.BOARD_URL ?? ''), String(env.ALLOWED_ORIGIN ?? ''), String(env.BOT_USERNAME ?? '')].join('\n');
+        const cachedReady = env.DB && typeof env.DB === 'object' ? readinessCache.get(env.DB) : null;
+        if (ready && cachedReady && cachedReady.key === readyKey && cachedReady.expires > Date.now()) {
+          ready = cachedReady.ready;
+        } else if (ready) {
         if (ready) {
           try {
             const r = await env.DB.prepare(
@@ -716,6 +725,8 @@ export default {
               if (seedRes?.success === false || !seed || (seed.s > 0 && seed.p === 0) || (seed.a !== undefined && seed.p > 0 && seed.a === 0)) ready = false; // كل المشاركين معطّلين: لوحة ميتة بصحة خضراء (مراجعة 12:26)
             }
           } catch { ready = false; }
+          if (env.DB && typeof env.DB === 'object') readinessCache.set(env.DB, { key: readyKey, ready, expires: Date.now() + (ready ? 60000 : 10000) });
+        }
         }
         const res = json(request, env, ready ? { ok: true, service: 'fajr-board' } : { ok: false, service: 'fajr-board', error: 'not-ready' }, ready ? 200 : 503);
         return request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
