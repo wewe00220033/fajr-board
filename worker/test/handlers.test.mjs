@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { allowedOrigin, displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
+import { allowedOrigin, containsJoinedSecret, displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "571"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "576"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 571,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 576,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8000,4 +8000,26 @@ test('حارس الخطة 16:56: سر مكتوب بلوحة مفاتيح عرب�
 test('حارس الخطة 17:26: سر بمورس يُحجب واسم عادي بنقط وشرطات يعدّي', () => {
   assert.equal(scrubSecrets({ ADMIN_TOKEN: 'FAJR2027SECRET' }, '..-. .- .--- .-. ..--- ----- ..--- --... ... . -.-. .-. . -'), '«محجوب»', 'سر بمورس عدّى الحجب قابلًا للفك');
   assert.equal(scrubSecrets({ ADMIN_TOKEN: 'FAJR2027SECRET' }, 'سليم ... ---'), 'سليم ... ---', 'اسم سليم بنقط وشرطات اتحجب كاذبًا');
+});
+
+test('حارس الخطة 17:56: سر بتوأم بصري وناتو و0x يُحجب ولون بشرة الاسم يُميَّز', () => {
+  const envT = { ADMIN_TOKEN: 'S3cret-Token-99x' };
+  assert.equal(scrubSecrets(envT, 'S3\u0441r\u0435t-T\u03bfk\u0435n-99x'), '«محجوب»', 'توأم سيريلي/يوناني للسر مرّ بلا حجب');
+  assert.equal(containsJoinedSecret(envT, ['S3\u0441r\u0435t-T\u03bfk\u0435n-99x']), true, 'توأم بصري مجمّع مرّ');
+  assert.equal(scrubSecrets(envT, 'sierra three charlie romeo echo tango tango oscar kilo echo november nine nine xray'), '«محجوب»', 'سر بالناتو مرّ بلا حجب');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'Ab3xY9' }, '0x41 0x62 0x33 0x78 0x59 0x39'), '«محجوب»', 'سر ببايتات 0x مرّ بلا حجب');
+  const labels = [...displayLabels([{ id: 1, name: 'أحمد 👋' }, { id: 2, name: 'أحمد 👋🏽' }, { id: 3, name: 'Zizo' }, { id: 4, name: '\u0396izo' }]).values()];
+  assert.ok(labels.every((l) => l.includes('(#')), 'لون بشرة أو Ζ توأم بلا مميّز: ' + labels.join(' | '));
+});
+
+test('حارس الخطة 17:56: جسم ويبهوك فوق السقف لا يكتب حجزًا', async () => {
+  const fake = fakeDb();
+  const body = JSON.stringify({ update_id: 175601, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/menu' }, pad: 'x'.repeat(300 * 1024) });
+  const res = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-cap-1756' },
+    body,
+  }), { VIEW_TOKEN: 'view-1756', WEBHOOK_SECRET: 'hook-cap-1756', OWNER_TELEGRAM_ID: '999', DB: fake.DB });
+  assert.equal(res.status, 200, 'جسم فوق السقف لم يُسقط بـ200');
+  assert.equal(fake.writes.length, 0, 'جسم فوق سقف الويبهوك عولج وكتب حجزًا: السقف مرفوع أو غائب');
 });

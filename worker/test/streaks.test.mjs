@@ -418,3 +418,19 @@ test('حارس الخطة 17:26: دوائر ومربعات ملوّنة لا ت�
   assert.equal(normalizeStatus('حاضر 🟢'), STATUS.PRESENT, 'مركّب حاضر 🟢 سقط مجهولًا');
   assert.equal(computeStreak(10, ['🔴']).streak, 0, '🔴 لم تصفّر السلسلة');
 });
+
+test('حارس الخطة 17:56: إبهام وبوليان وأصفر الناقص لا تسقط مجهولة', () => {
+  assert.equal(normalizeStatus('👍'), STATUS.PRESENT, '👍 سقطت مجهولة');
+  assert.equal(normalizeStatus('👎🏽'), STATUS.ABSENT, '👎 بلون بشرة بلا حماية غياب');
+  assert.equal(normalizeStatus('🟡'), STATUS.MISSING, '🟡 سقطت مجهولة');
+  assert.equal(normalizeStatus('🟨'), STATUS.MISSING, '🟨 سقطت مجهولة');
+  assert.equal(normalizeStatus('yes'), STATUS.PRESENT, 'yes سقطت مجهولة');
+  assert.equal(normalizeStatus('TRUE'), STATUS.PRESENT, 'TRUE سقطت مجهولة');
+  assert.equal(normalizeStatus('1'), STATUS.PRESENT, '1 سقطت مجهولة');
+  assert.equal(normalizeStatus('١'), STATUS.PRESENT, '١ سقطت مجهولة');
+  assert.equal(normalizeStatus('no'), STATUS.ABSENT, 'no بلا حماية غياب');
+  assert.equal(normalizeStatus('FALSE'), STATUS.ABSENT, 'FALSE بلا حماية غياب');
+  assert.equal(normalizeStatus('0'), STATUS.ABSENT, '0 بلا حماية غياب');
+  assert.equal(normalizeStatus('٠'), STATUS.ABSENT, '٠ بلا حماية غياب');
+  assert.equal(computeStreak(10, ['👎']).streak, 0, '👎 لم تصفّر السلسلة');
+});

@@ -66,6 +66,8 @@ const STATUS_ALIASES = new Map([
   ['حاضر ✅', STATUS.PRESENT], ['حاضرة ✅', STATUS.PRESENT], ['present ✅', STATUS.PRESENT], // مركّب اسم+إيموجي من استيراد جدول سقط مجهولًا (تدريب 06:26)
   ['غائب ❌', STATUS.ABSENT], ['غائبة ❌', STATUS.ABSENT], ['absent ❌', STATUS.ABSENT],
   ['🟢', STATUS.PRESENT], ['🟩', STATUS.PRESENT], ['🔴', STATUS.ABSENT], ['🟥', STATUS.ABSENT], // دوائر/مربعات ملوّنة من استيراد جدول سقطت مجهولة فلا تصفير ولا احتساب (تدريب 17:26)
+  ['👍', STATUS.PRESENT], ['👎', STATUS.ABSENT], ['🟡', STATUS.MISSING], ['🟨', STATUS.MISSING], // إبهام الهاتف وأصفر الناقص سقطا مجهولين فلا تصفير ولا تشخيص سليم (تدريب+مراجعة 17:56)
+  ['yes', STATUS.PRESENT], ['no', STATUS.ABSENT], ['true', STATUS.PRESENT], ['false', STATUS.ABSENT], ['1', STATUS.PRESENT], ['0', STATUS.ABSENT], ['١', STATUS.PRESENT], ['٠', STATUS.ABSENT], // بوليان جدول بيانات سقط مجهولًا فالتذكير يرنّ فوق يوم مسجل (تدريب 17:56)
 ]);
 
 /**
@@ -98,8 +100,8 @@ export function normalizeStatus(value) {
     const rep = STATUS_ALIASES.get(bare.slice(0, mid));
     if (rep) return rep;
   }
-  for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT], ['☑', STATUS.PRESENT], ['🟢', STATUS.PRESENT], ['🟩', STATUS.PRESENT],
-    ['❌', STATUS.ABSENT], ['❎', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT], ['🔴', STATUS.ABSENT], ['🟥', STATUS.ABSENT]]) {
+  for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT], ['☑', STATUS.PRESENT], ['🟢', STATUS.PRESENT], ['🟩', STATUS.PRESENT], ['👍', STATUS.PRESENT], ['🟡', STATUS.MISSING], ['🟨', STATUS.MISSING],
+    ['❌', STATUS.ABSENT], ['❎', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT], ['🔴', STATUS.ABSENT], ['🟥', STATUS.ABSENT], ['👎', STATUS.ABSENT]]) {
     // رمز مضاعف غير إيموجي («غائب ✗✗»/«✓ حاضر ✓») سقط مجهولًا بينما
     // ❌❌ معروف (مراجعة 12:26): فكّ حتى رمزين طرفيين من نفس الفئة.
     let word = bare; let stripped = 0;
@@ -115,7 +117,7 @@ export function normalizeStatus(value) {
     // 12:56): أكمل باقي الرموز، وسقف رمزين إجمالًا فالثلاثي مجهول
     // كـSQL («❌❌❌»/«حاضر ✅ ✅ ✅» كانا يُقبلان هنا فقط).
     if (stripped && word && STATUS_ALIASES.get(word) === cls
-      && stripped + [...word].filter((c) => '✅✓✔☑🟢🟩❌❎✗✕✖✘#🔴🟥'.includes(c)).length <= 2) return cls;
+      && stripped + [...word].filter((c) => '✅✓✔☑🟢🟩👍🟡🟨❌❎✗✕✖✘#🔴🟥👎'.includes(c)).length <= 2) return cls;
   }
   return null;
 }

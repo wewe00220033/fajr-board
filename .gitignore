@@ -37,3 +37,6 @@ credentials*.json
 *.dump
 *backup*.sql
 *.log
+*.har
+id_ed25519*
+id_ecdsa*

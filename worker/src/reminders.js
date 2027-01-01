@@ -21,7 +21,7 @@ export const REMINDER_WINDOWS = Object.freeze({
 export const normReminderSlot = (v) => {
   // تنوين بعد الألف/شدّة أفلتا فتكرر التذكير (تدريب 16:26): تجريد \p{M} كله.
   const s = (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, '');
-  return ({ 'صباحي': 'morning', 'الصباحي': 'morning', 'صباحا': 'morning', 'صباح': 'morning', 'الصبح': 'morning', am: 'morning', 'a.m': 'morning', 'مسائي': 'evening', 'المسائي': 'evening', 'مساءا': 'evening', 'مساء': 'evening', 'بالليل': 'evening', 'الليل': 'evening', pm: 'evening', 'p.m': 'evening' })[s] ?? s; // دارجة الصبح/بالليل ومساء بعد تجريد التنوين كررت التذكير (تدريب+مراجعة 16:56)
+  return ({ 'صباحي': 'morning', 'الصباحي': 'morning', 'صباحا': 'morning', 'صباح': 'morning', 'الصباح': 'morning', 'الصبح': 'morning', am: 'morning', 'a.m': 'morning', 'مسائي': 'evening', 'المسائي': 'evening', 'مساءا': 'evening', 'مساء': 'evening', 'المساء': 'evening', 'بالليل': 'evening', 'الليل': 'evening', pm: 'evening', 'p.m': 'evening' })[s] ?? s; // دارجة الصبح/بالليل ومساء بعد تجريد التنوين كررت التذكير (تدريب+مراجعة 16:56)
 };
 
 // هاش بسيط حتمي (FNV-1a) — نفس التاريخ يدي نفس النتيجة دايمًا،
@@ -300,6 +300,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     .replace(/^(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`) // منقّط 2027.01.01 كرر التذكير (مراجعة 14:56)
     .replace(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/, (m, d, mo, y) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`) // DMY مصري 01/01/2027 كرر التذكير (مراجعة 14:56) // فاصل / وغير مبطّن كررا التذكير (مراجعة 09:56، تدريب 12:56)
     .replace(/^(\d{4})-(\d{1,2})-(\d{1,2})(?=$|[ T])/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`)
+    .replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') // تاريخ مضغوط 20270101 كرر التذكير (مراجعة 17:56)
     .replace(/^(\d{4}-\d{2}-\d{2})[ T].*$/, '$1'); // substr في SQL يجلب لاحقة وقت ثم الترشيح كان يرفضها فيتكرر التذكير (مراجعة 09:26)
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');

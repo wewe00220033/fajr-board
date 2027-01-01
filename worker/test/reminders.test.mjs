@@ -1724,3 +1724,9 @@ test('حارس الخطة 17:26: خانة معرّفة ومختصرة منقّط
   assert.equal(normReminderSlot('a.m.'), 'morning', 'a.m. كررت الصباحي');
   assert.equal(normReminderSlot('p.m.'), 'evening', 'p.m. كررت المسائي');
 });
+
+test('حارس الخطة 17:56: خانة الصباح/المساء لا تكرر التذكير', async () => {
+  const { normReminderSlot } = await import('../src/reminders.js');
+  assert.equal(normReminderSlot('الصباح'), 'morning', 'الصباح كررت الصباحي');
+  assert.equal(normReminderSlot('المساء'), 'evening', 'المساء كررت المسائي وزوّرت الفوات');
+});
