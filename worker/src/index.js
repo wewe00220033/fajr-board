@@ -630,20 +630,47 @@ export default {
                       else if (c === ')') depth -= 1;
                       i += 1;
                     }
-                    out.push(sql.slice(start, i - 1).replace(/\s+/g, '').toLowerCase());
+                    // مكافئ دلاليًا (معرّف مقتبس/أقواس زائدة/ترتيب IN/مقارنة
+                    // معكوسة) كان أحمر كاذبًا دائمًا (مراجعة 10:56): تطبيع
+                    // محدود للصيغ المكافئة لا توسيع لقبول الأضيق.
+                    let expr = sql.slice(start, i - 1).replace(/\s+/g, '').toLowerCase()
+                      .replace(/"([a-z_][a-z0-9_]*)"/g, '$1').replace(/`([a-z_][a-z0-9_]*)`/g, '$1')
+                      .replace(/\[([a-z_][a-z0-9_]*)\]/g, '$1');
+                    while (/^\(.*\)$/.test(expr)) {
+                      let depth = 0; let wraps = true;
+                      for (let j = 0; j < expr.length; j += 1) {
+                        if (expr[j] === '(') depth += 1;
+                        else if (expr[j] === ')') { depth -= 1; if (depth === 0 && j < expr.length - 1) { wraps = false; break; } }
+                      }
+                      if (!wraps) break;
+                      expr = expr.slice(1, -1);
+                    }
+                    expr = expr.replace(/([a-z_][a-z0-9_]*)in\(([^()]*)\)/g,
+                      (m, col, list) => `${col}in(${list.split(',').sort().join(',')})`);
+                    expr = expr.replace(/^(\d+)(<=|<)([a-z_][a-z0-9_]*)$/,
+                      (m, n, op, col) => `${col}${op === '<=' ? '>=' : '>'}${n}`);
+                    out.push(expr);
                   }
                   return out.sort();
                 };
                 const wantChecks = {
                   participants: ['activein(0,1)', 'base_streak>=0', 'id>0'],
-                  records: ["dateglob'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'anddate(date)isnotnullanddate(date)=date", "statusin('present','absent')"],
-                  telegram_users: ['activein(0,1)', 'can_editin(0,1)', 'can_viewin(0,1)', "rolein('owner','admin','viewer')", 'telegram_id>0'],
+                  records: ["dateglob'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'anddate(date)isnotnullanddate(date)=date", "statusin('absent','present')"],
+                  telegram_users: ['activein(0,1)', 'can_editin(0,1)', 'can_viewin(0,1)', "rolein('admin','owner','viewer')", 'telegram_id>0'],
                   settings: [],
-                  reminder_log: ["slotin('morning','evening')"],
+                  reminder_log: ["slotin('evening','morning')"],
                   processed_updates: ['donein(0,1)'],
                 };
                 const byName = new Map(ddlRows.map((x) => [x.name, x.sql]));
-                ready = Object.entries(wantChecks).every(([t, want]) => typeof byName.get(t) === 'string'
+                // معدِّلات دلالية ملزوقة بالتعريف (COLLATE NOCASE على مفتاح
+                // إعدادات) وغياب FK/AUTOINCREMENT مرّت خضراء فوق مخطط
+                // مختلف المعنى: دهس صامت ویتامى وإعادة استعمال معرّف
+                // (تدريب+مراجعة 10:56). الشكل المتطابق لا يعني المعنى.
+                const ddlOk = [...byName.values()].every((sql) => typeof sql !== 'string'
+                  || !/\bcollate\s+(?!binary\b)/i.test(sql))
+                  && /\bautoincrement\b/i.test(byName.get('participants') ?? '')
+                  && /\breferences\s+participants\s*\(\s*id\s*\)/i.test(byName.get('records') ?? '');
+                ready = ddlOk && Object.entries(wantChecks).every(([t, want]) => typeof byName.get(t) === 'string'
                   && JSON.stringify(checksOf(byName.get(t))) === JSON.stringify([...want].sort()));
               }
             }

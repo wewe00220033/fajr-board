@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v136';
+const CACHE = 'fajr-board-v137';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=136',
-  'app.js?v=136',
+  'styles.css?v=137',
+  'app.js?v=137',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -92,15 +92,53 @@ const bundleVersionOk = (html, version) => {
   // فرعية (مراجعة 01:26): المراجع داخل وسوم script/link فعلية فقط.
   // مرجع وهمي في data-note عدّى بينما src/href قديمان (تدريب 06:56):
   // الحقول الدلالية اللي المتصفح يستهلكها بس (src للسكريبت، href للرابط).
-  const refs = [];
-  // مراجع داخل تعليق HTML عدّت فحص الحزمة بلا مراجع حقيقية فخُزّن
-  // بديل أوفلاين مكسور (مراجعة 07:56): التعليقات تُجرَّد قبل المسح.
+  // بحث السمة regex مش واعي بالاقتباس فمرجع وهمي داخل قيمة سمة مقتبسة
+  // كسب المرجع الحقيقي القديم (تدريب 10:56)، ومرجع من أصل خارجي بنفس
+  // الاسم والنسخة عدّى هوية حزمة (مراجعة 10:56): محلل سمات واعٍ
+  // بالاقتباس، وتكرار السمة أو <base> أو مرجع غير نسبي محلي رفض.
   const bare = html.replace(/<!--[\s\S]*?-->/g, '');
-  for (const m of bare.matchAll(/<(script|link)\b[^>]*>/gi)) {
-    const attr = m[1].toLowerCase() === 'script' ? 'src' : 'href';
-    const value = m[0].match(new RegExp('(?:^|\\s)' + attr + '\\s*=\\s*(?:"([^"]*)"|' + "'([^']*)'" + '|([^\\s>]+))', 'i'));
-    const ref = (value?.[1] ?? value?.[2] ?? value?.[3] ?? '').match(/(?:^|\/)(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
+  if (/<base\b/i.test(bare)) return false;
+  const refs = [];
+  const tagRe = /<(script|link)(?=[\s/>])/gi;
+  let tm;
+  while ((tm = tagRe.exec(bare))) {
+    const want = tm[1].toLowerCase() === 'script' ? 'src' : 'href';
+    let i = tm.index + tm[0].length;
+    const attrs = new Map();
+    let closed = false;
+    while (i < bare.length) {
+      while (i < bare.length && /\s/.test(bare[i])) i += 1;
+      if (bare[i] === '>') { closed = true; i += 1; break; }
+      if (bare[i] === '/' && bare[i + 1] === '>') { closed = true; i += 2; break; }
+      const nameM = /^[a-zA-Z][a-zA-Z0-9-]*/.exec(bare.slice(i));
+      if (!nameM) break;
+      const name = nameM[0].toLowerCase();
+      i += nameM[0].length;
+      while (i < bare.length && /\s/.test(bare[i])) i += 1;
+      let value = '';
+      if (bare[i] === '=') {
+        i += 1;
+        while (i < bare.length && /\s/.test(bare[i])) i += 1;
+        const q = bare[i];
+        if (q === '"' || q === "'") {
+          const endQ = bare.indexOf(q, i + 1);
+          if (endQ === -1) { i = bare.length; break; }
+          value = bare.slice(i + 1, endQ);
+          i = endQ + 1;
+        } else {
+          const vm2 = /^[^\s>]+/.exec(bare.slice(i));
+          value = vm2 ? vm2[0] : '';
+          i += value.length;
+        }
+      }
+      if (attrs.has(name)) return false; // سمة مكررة: المتصفح يأخذ الأولى والمسح قد يأخذ غيرها
+      attrs.set(name, value);
+    }
+    if (!closed) return false;
+    tagRe.lastIndex = i;
+    const ref = (attrs.get(want) ?? '').match(/^(?:\.\/)?(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
     if (ref) refs.push(ref);
+    else if (attrs.has(want) && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want))) return false;
   }
   return Boolean(version) && refs.some((m) => m[1] === 'app.js') && refs.some((m) => m[1] === 'styles.css')
     && refs.every((m) => m[2] === version);

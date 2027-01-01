@@ -1,4 +1,4 @@
-/* fajr-ui v136
+/* fajr-ui v137
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -751,7 +751,7 @@ async function postRecord(date, participantId, status, token = apiAdminToken(), 
     // العقد {ok:true,date,participantId,status} يُطابق المطلوب.
     const data = await res.json().catch(() => null);
     if (!data || data.ok !== true || data.date !== date
-      || Number(data.participantId) !== Number(participantId)
+      || data.participantId !== Number(participantId) // معرّف مكره النوع (true/[1]/"01") قُبل تأكيدًا (مراجعة 10:56): الرقم الصارم بس
       || (data.status ?? null) !== (status ?? null)) {
       throw new Error('رد الخادم مش تأكيد حفظ مطابق');
     }

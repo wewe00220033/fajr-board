@@ -6923,8 +6923,8 @@ test('حارس الخطة 01:26: عناصر fitTelegramText وتصادم تسم�
 test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأساس والترتيب وreadiness بأنواع أعمدة', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY CHECK (id > 0), name TEXT, base_streak INTEGER DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
-    CREATE TABLE records (date TEXT CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER, status TEXT CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0), name TEXT, base_streak INTEGER DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
+    CREATE TABLE records (date TEXT CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER REFERENCES participants (id), status TEXT CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
     CREATE TABLE reminder_log (date TEXT, slot TEXT CHECK (slot IN ('morning', 'evening')), sent_at TEXT, PRIMARY KEY (date, slot));
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT DEFAULT '', role TEXT DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
@@ -7039,9 +7039,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "528"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "530"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 528,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 530,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7585,4 +7585,58 @@ test('حارس الخطة 10:26: رمز مضاعف ومقوّس CAS وتوائم
   });
   assert.equal((await worker.fetch(new Request('https://x.test/'), narrow.env)).status, 503, 'readiness خضراء فوق CHECK active=1 مانع للتعطيل');
   narrow.d.close();
+});
+
+test('حارس الخطة 10:56: مركّب رمز ثانٍ وCOLLATE/FK/AUTOINCREMENT وCHECK مكافئ في readiness', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  const wrap = (d) => ({ prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: d.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return d.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = d.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) });
+  const mk = (mutate) => {
+    const d = new DatabaseSync(':memory:');
+    d.exec(schema);
+    if (mutate) mutate(d);
+    return { d, DB: wrap(d), env: { DB: wrap(d), BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1056', ADMIN_TOKEN: 'a-1056', BOT_TOKEN: '424242424:b1056', WEBHOOK_SECRET: 'w-1056' } };
+  };
+  // غياب برمز ثانٍ («غائب ❌❌»/«❌ غائب ❌») كان ينقلب حاضرًا في سباق
+  // preserveAbsent ويعلق CAS رغم عرضه غائبًا (تدريب+مراجعة 10:56)
+  const main = mk(null);
+  // قاعدة قديمة بلا CHECK الحالة: المركّب موجود فعلًا فيها
+  main.d.exec(`CREATE TABLE records_old (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+    DROP TABLE records; ALTER TABLE records_old RENAME TO records;`);
+  for (const stored of ['غائب ❌❌', '❌ غائب ❌', 'غائب ❌ ✗']) {
+    main.d.prepare('INSERT OR REPLACE INTO records (date, participant_id, status) VALUES (?, 1, ?)').run('2026-12-28', stored);
+    assert.equal(await recordStatus({ DB: main.DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', preserveAbsent: true }),
+      'skipped-absent', `غياب ${stored} انقلب حاضرًا`);
+    assert.equal(await recordStatus({ DB: main.DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: 'absent' }),
+      true, `خلية ${stored} عالقة أمام CAS`);
+  }
+  for (const stored of ['حاضر ✅✅', '✅ حاضر ✅']) {
+    main.d.prepare('INSERT OR REPLACE INTO records (date, participant_id, status) VALUES (?, 1, ?)').run('2026-12-28', stored);
+    assert.equal(await recordStatus({ DB: main.DB }, { date: '2026-12-28', participantId: 1, status: 'absent', updatedBy: 'test', expected: 'present' }),
+      true, `خلية ${stored} عالقة أمام CAS`);
+  }
+  main.d.close();
+  const clean = mk(null);
+  assert.equal((await worker.fetch(new Request('https://x.test/'), clean.env)).status, 200, 'readiness سليمة مرفوضة');
+  clean.d.close();
+  // COLLATE NOCASE على مفتاح الإعدادات: دهس صامت فوق جاهزية خضراء
+  const collate = mk((d) => d.exec(`CREATE TABLE settings2 (key TEXT PRIMARY KEY COLLATE NOCASE, value TEXT NOT NULL DEFAULT '');
+    INSERT INTO settings2 SELECT * FROM settings; DROP TABLE settings; ALTER TABLE settings2 RENAME TO settings;`));
+  assert.equal((await worker.fetch(new Request('https://x.test/'), collate.env)).status, 503, 'readiness خضراء فوق COLLATE NOCASE');
+  collate.d.close();
+  // غياب FK/AUTOINCREMENT من استعادة: يتامى وإعادة استعمال معرّف
+  const noFk = mk((d) => d.exec(`CREATE TABLE records2 (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, participant_id));
+    DROP TABLE records; ALTER TABLE records2 RENAME TO records;`));
+  assert.equal((await worker.fetch(new Request('https://x.test/'), noFk.env)).status, 503, 'readiness خضراء بلا FK');
+  noFk.d.close();
+  // CHECK مكافئ دلاليًا (اقتباس/ترتيب IN/مقارنة معكوسة) لا أحمر كاذب
+  const equiv = mk((d) => d.exec(`CREATE TABLE participants2 (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (("id" > 0)), name TEXT NOT NULL, base_streak INTEGER NOT NULL DEFAULT 0 CHECK (0 <= base_streak), sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (1, 0)));
+    INSERT INTO participants2 SELECT * FROM participants; DROP TABLE participants; ALTER TABLE participants2 RENAME TO participants;`));
+  assert.equal((await worker.fetch(new Request('https://x.test/'), equiv.env)).status, 200, 'readiness حمراء كاذبة أمام CHECK مكافئ');
+  equiv.d.close();
 });
