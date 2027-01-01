@@ -1,4 +1,4 @@
-/* fajr-ui v121
+/* fajr-ui v122
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -612,6 +612,16 @@ function saveDemoData(data) {
     if (savedOk) state.demoTombstones.clear(); // الشاهد يُستهلك بنجاح أي حفظ (بذرة/reset كمان) فلا يحذف كتابة لاحقة لتبويب آخر (مراجعة 08:26)
     return savedOk;
   } catch (e) { return false; }
+}
+
+// تطبيق تجريبي واحد يعزل مرساة تاريخ الخادم في كل المسارات: مسارا
+// storage طبّقا مباشرة فخُتمت المرساة بتاريخ جهاز مستقبلي ورفضت
+// ردود API بعد تصحيح الساعة (مراجعة 03:26).
+function applyDemoBoard() {
+  const savedServerDate = state.lastServerDate;
+  const ok = applyBoard(loadDemoData(), true);
+  state.lastServerDate = savedServerDate;
+  return ok;
 }
 
 function enterDemo(reason) {
@@ -1577,7 +1587,7 @@ function wireEvents() {
     if (e.key === null) {
       document.documentElement.dataset.theme = 'dark'; paintThemeBtn();
       state.period = loadPeriod(); state.showAll = false;
-      if (state.mode === 'demo' && !state.demoUnsaved && applyBoard(loadDemoData(), true)) renderAll(); else renderAll(); // المسح الكلي يطفي واجهة المشرف كمان لا الجدول بس (مراجعة 15:56)
+      if (state.mode === 'demo' && !state.demoUnsaved && applyDemoBoard()) renderAll(); else renderAll(); // مسار storage لوث مرساة الخادم (مراجعة 03:26) // المسح الكلي يطفي واجهة المشرف كمان لا الجدول بس (مراجعة 15:56)
       return;
     }
     // تفضيلات تبويب آخر (ثيم/فترة/عرض الكل) كانت تُقرأ عند التحميل بس
@@ -1600,7 +1610,7 @@ function wireEvents() {
         return;
       }
       state.demoUnsaved = false;
-      if (applyBoard(loadDemoData(), true)) renderAll();
+      if (applyDemoBoard()) renderAll();
     }
   });
 

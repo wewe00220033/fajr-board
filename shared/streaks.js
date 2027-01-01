@@ -125,6 +125,10 @@ export function computeStreaks(participants, records, dates) {
     const t = Date.parse(d + 'T00:00:00Z');
     return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
   };
+  // تاريخ صريح فاسد من مستدعي (مسافة زائدة) سقط صامتًا فاختفى يوم
+  // الغياب وخرجت سلسلة واثقة (تدريب 03:26): وسيط عقد صريح يُرفض
+  // برمي مسمّى، ومفاتيح سجلات خارجية تُفلتر كما هي.
+  if (dates) for (const d of dates) if (!isDateKey(d)) throw new RangeError(`computeStreaks: تاريخ صريح فاسد ${JSON.stringify(d)}`);
   const sparseDates = [...new Set(dates ? [...dates] : Object.keys(records ?? {}))]
     .filter(isDateKey).sort();
   // فجوة تواريخ متباعدة بالمفاتيح الافتراضية اختفت بلا provisional
@@ -141,15 +145,18 @@ export function computeStreaks(participants, records, dates) {
   })();
   const result = Object.create(null); // معرّف __proto__ كان يختفي ويغيّر البروتوتايب (مراجعة 06:26)
   for (const participant of participants ?? []) {
-    // تصادم 1/'1' بعد التحويل لنص ابتلع مشاركًا صامتًا (تدريب 02:56)
-    if (Object.hasOwn(result, String(participant.id))) throw new Error(`computeStreaks: duplicate id key ${String(participant.id)}`);
-    const statuses = orderedDates.map(
-      (date) => records?.[date]?.[participant.id] ?? records?.[date]?.[String(participant.id)],
-    );
+    // هوية getter متغيرة قُرئت 5 مرات فتفكك الكيان صامتًا (تدريب
+    // 03:26): لقطة واحدة عند الحد وكل الاستعمالات منها.
+    const pid = participant.id; const pname = participant.name;
     const baseStreak = participant.baseStreak ?? 0;
-    result[String(participant.id)] = {
-      id: participant.id,
-      name: participant.name,
+    // تصادم 1/'1' بعد التحويل لنص ابتلع مشاركًا صامتًا (تدريب 02:56)
+    if (Object.hasOwn(result, String(pid))) throw new Error(`computeStreaks: duplicate id key ${String(pid)}`);
+    const statuses = orderedDates.map(
+      (date) => records?.[date]?.[pid] ?? records?.[date]?.[String(pid)],
+    );
+    result[String(pid)] = {
+      id: pid,
+      name: pname,
       baseStreak,
       ...computeStreak(baseStreak, statuses),
     };

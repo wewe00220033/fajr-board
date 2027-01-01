@@ -29,6 +29,16 @@ export const TG_TIMEOUT_MS = 10000;
 // 'absent\t' غائب في الواجهة ومجهول في SQL فلا يدخل تأكيد «الكل حاضر»
 // و'owner\t' يفلت من حراس SQL (مراجعة 21:26 منفذة بـSQLite فعلي):
 // مجموعة بياض صريحة واحدة لكل trim في SQL.
+// قيمة BLOB من D1 تصل ArrayBuffer وString() تحوّلها '[object
+// ArrayBuffer]' فتضيع الصلاحية/الإعداد/المهلة صامتًا (مراجعة 03:26):
+// فك UTF-8 صارم واحد، والفشل null معلن لا نص مزوّر.
+export const dbText = (v) => {
+  if (typeof v === 'string') return v;
+  if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(v); } catch { return null; }
+  }
+  return null;
+};
 export const SQL_WS = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)'; // مجموعة String.trim كاملة: ناقصها كان يفرّق SQL عن JS في U+2003 وأخواتها (مراجعة 21:56)
 
 // صيغ القيم العامة المكافئة دلاليًا: سر يساوي أيًّا منها ليس سرًّا.
@@ -408,10 +418,11 @@ export async function getSettings(env) {
   const fold = settingsKeyFoldCte();
   const results = assertD1Read(await env.DB.prepare(
     `WITH ${fold.cte} SELECT key, value FROM ${fold.last} WHERE lower(trim(k, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')` // كامل عرض/خفي/مركّب يُجلب للتشخيص أو التطبيق (00:56/01:26/02:26)
-  ).all(), 'settings').map((r) => ({
-    ...r,
-    key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).normalize('NFKC').trim().toLowerCase()] ?? r.key, // كامل العرض لقانوني كالمسافة/الحالة (تدريب 00:56)
-  }));
+  ).all(), 'settings').map((r) => {
+    const dk = dbText(r.key); // القيمة BLOB تبقى نوعًا فاسدًا معلنًا كسياسة 17:56، المفتاح وحده يُفك
+    return { ...r,
+      key: dk == null ? r.key : (({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[dk.normalize('NFKC').trim().toLowerCase()] ?? dk) }; // مفتاح BLOB لقصد إخفاء ضاع (مراجعة 03:26)
+  });
   // صفوف settings مكررة (قاعدة بلا PK): آخر-يكسب رهينة ترتيب الصفوف
   // (مراجعة 10:56 منفذة): المتطابق يُطوى والمتعارض يسقط للافتراضي معلنًا.
   const raw = {}; const conflictKeys = new Set();
@@ -853,6 +864,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // غياب نتيجة الكتابة أصلًا (undefined) كان يُعلن نجاحًا (مراجعة
   // 14:56 منفذة): النجاح يحتاج دليلًا إيجابيًا لا غياب فشل.
   if (!result || result.success === false || !result.meta) return 'write-failed'; // غياب meta نجاح بلا دليل كتابة (مراجعة 22:56)
+  // changes نصية '0' صنعت نجاح كتابة وهميًا (مراجعة 03:26): عدد صحيح آمن فقط.
+  if (!Number.isSafeInteger(result.meta.changes) || result.meta.changes < 0) return 'write-failed';
   // كتابة مشروطة لم تُنفذ لأن غيابًا وصل بعد فحص التأكيد (مراجعة 13:26
   // TOCTOU منفذة): نتيجة مميزة «اتخطى» لا فشل ولا قلب صامت.
   // صفر تغييرات مع حارس صلاحية: إلغاء المشرف أثناء «الكل حاضر» صُنّف
@@ -1335,13 +1348,16 @@ const foldForgedLabel = (s) => foldNd(String(s).normalize('NFKC')
 export const displayLabels = (items) => {
   // تصادم 1 و'1' بعد String(id) محا مشاركًا وكرّر اسم غيره في
   // التذكير (تدريب 01:26): تصادم المفتاح رفض معلن لا انطواء صامت.
+  // لقطة هوية/اسم مرة واحدة: getter متغير محا مشاركًا وكرر المميز
+  // 8 مرات (تدريب 03:26).
+  const snapshot = items.map((it) => ({ id: it.id, name: it.name }));
   const seenKeys = new Set();
-  for (const it of items) {
+  for (const it of snapshot) {
     const k = String(it.id);
     if (seenKeys.has(k)) throw new TypeError(`displayLabels: duplicate id key ${k}`);
     seenKeys.add(k);
   }
-  const labels = items.map((it) => ({ id: it.id, label: safeName(it.name) }));
+  const labels = snapshot.map((it) => ({ id: it.id, label: safeName(it.name) }));
   for (let round = 0; round < 4; round += 1) {
     const counts = new Map();
     for (const l of labels) counts.set(labelKeyOf(l.label), (counts.get(labelKeyOf(l.label)) ?? 0) + 1);
@@ -1398,30 +1414,36 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
   // كلها (تدريب 23:56 منفذ): الميزانية على المخرج الكلي، والذيل
   // يُقص بعلامة معلنة لا بعدد ثابت.
   const tailLines = [...tail];
-  while ([...headLines, ...tailLines].join('\n').length > budget - 120 && tailLines.length) {
-    const last = tailLines[tailLines.length - 1];
-    const over = [...headLines, ...tailLines].join('\n').length - (budget - 120);
-    // قص بوحدات UTF-16 كان يقطع إيموجي لنصف surrogate وحيد فيرفض
-    // Telegram النص (مراجعة 00:26): إسقاط high surrogate أخير قبل العلامة.
-    let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
-    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
-    tailLines[tailLines.length - 1] = cut ? `${cut}…` : '…';
-    // ذيل متعدد الأسطر: آخر سطر صار … وبقي أسبق ضخم فوق الحد
-    // (مراجعة 10:56 منفذة): احذفه وكمل للذي قبله لا break.
-    if (tailLines[tailLines.length - 1] === '…') tailLines.pop();
-  }
+  // إعادة join الكل في كل لفة قصّ جعلت الكلفة تربيعية: رأس 2000 سطر
+  // 237ms و20000 لم يخلص (تدريب 03:26). طول جارٍ يُحدَّث بالفرق.
+  let total = [...headLines, ...tailLines].reduce((a, l) => a + l.length, 0)
+    + Math.max(0, headLines.length + tailLines.length - 1);
+  const trimSegment = (seg) => {
+    while (total > budget - 120 && seg.length) {
+      const last = seg[seg.length - 1];
+      const over = total - (budget - 120);
+      // قص بوحدات UTF-16 كان يقطع إيموجي لنصف surrogate وحيد فيرفض
+      // Telegram النص (مراجعة 00:26): إسقاط high surrogate أخير قبل العلامة.
+      let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
+      if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+      const replaced = cut ? `${cut}…` : '…';
+      seg[seg.length - 1] = replaced;
+      total += replaced.length - last.length;
+      // ذيل/رأس متعدد الأسطر: آخر سطر صار … وبقي أسبق ضخم فوق الحد
+      // (مراجعة 10:56): احذفه وكمل للذي قبله لا break.
+      if (replaced === '…') {
+        const linesBefore = headLines.length + tailLines.length;
+        seg.pop();
+        total -= 1 + (linesBefore > 1 ? 1 : 0);
+      }
+    }
+  };
+  trimSegment(tailLines);
   // الرأس وحده فوق الميزانية كسر حد Telegram رغم قص البنود والذيل
-  // (تدريب 21:56 منفذ): ثابت المخرج يشمل كل مقطع بلا استثناء.
-  while ([...headLines, ...tailLines].join('\n').length > budget - 120 && headLines.length) {
-    const last = headLines[headLines.length - 1];
-    const over = [...headLines, ...tailLines].join('\n').length - (budget - 120);
-    let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
-    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
-    headLines[headLines.length - 1] = cut ? `${cut}…` : '…';
-    if (headLines[headLines.length - 1] === '…') headLines.pop();
-  }
+  // (تدريب 21:56): ثابت المخرج يشمل كل مقطع بلا استثناء.
+  trimSegment(headLines);
   const lines = [...headLines];
-  let used = [...headLines, ...tailLines].join('\n').length;
+  let used = total; // الطول الجاري نفسه لا إعادة تجميع (تدريب 03:26)
   let shown = 0;
   for (const line of itemLines) {
     // علامة القصّ أُلحقت بعد الحلقة خارج الميزانية فبقي الهامش ضمنيًا
@@ -2004,7 +2026,7 @@ async function floodWaitActive(env) {
     const rows = assertD1Read(await env.DB.prepare("SELECT value FROM settings WHERE key = 'tg_retry_until'").all(), 'tg-retry-until');
     // صف مسموم بعد سنة عطّل مهلة صالحة لأن max قبل الترشيح رفض الكل
     // لتجاوز السقف (مراجعة 11:56 منفذة): رشّح ضمن السقف قبل max كالتذكير.
-    const vals = rows.map((r) => Number(r?.value))
+    const vals = rows.map((r) => Number(dbText(r?.value) ?? NaN)) // مهلة BLOB تجوهلت فأُرسل داخل الحظر (مراجعة 03:26)
       .filter((v) => Number.isFinite(v) && v <= Date.now() + TG_RETRY_CAP_SECONDS * 1000);
     const until = vals.length ? Math.max(...vals) : NaN;
     return Number.isFinite(until) && until > Date.now()

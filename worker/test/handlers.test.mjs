@@ -6999,3 +6999,42 @@ test('حارس الخطة 02:56: ملاحظة قص بلا بند معروض وع
   assert.equal((await worker.fetch(new Request('https://x.test/'), envOf('blocking'))).status, 503, 'عمود زائد NOT NULL بلا افتراضي readiness خضراء');
   assert.equal((await worker.fetch(new Request('https://x.test/'), envOf('default'))).status, 200, 'عمود زائد بافتراضي مرفوض');
 });
+
+test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقطة هوية وقص خطي وتثبيت حد', async () => {
+  const blob = (s) => new TextEncoder().encode(s).buffer;
+  const { dbText } = await import('../src/bot.js');
+  assert.equal(dbText(blob('owner')), 'owner', 'BLOB لم يُفك');
+  assert.equal(dbText(new Uint8Array([0xff, 0xfe]).buffer), null, 'UTF-8 فاسد صار نصًا مزوّرًا');
+  // إعداد إخفاء بمفتاح وقيمة BLOB يطبق قصد الإخفاء
+  const sEnv = { DB: { prepare: () => ({ all: async () => ({ success: true, results: [{ key: blob('showTable'), value: '0' }] }) }) } };
+  assert.equal((await getSettings(sEnv)).showTable, false, 'إخفاء BLOB ضاع');
+  // مالك قديم بدور BLOB مقفول لا يستلم تذكيرًا
+  const { reminderRecipients } = await import('../src/reminders.js');
+  const rEnv = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: () => ({ all: async () => ({ success: true, results: [{ telegram_id: 555, role: blob('owner'), can_edit: 0, can_view: 0 }] }) }) } };
+  assert.deepEqual(await reminderRecipients(rEnv), [999], 'تذكير وصل مالكًا قديمًا مقفولًا');
+  // meta.changes نصية لا نجاح كتابة
+  const wEnv = { DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: [] }), bind: () => ({ all: async () => ({ success: true, results: sql.includes('participants') ? [{ id: 1, name: 'أحمد', base_streak: 0, sort: 1, active: 1 }] : [] }), run: async () => ({ success: true, meta: { changes: '0' } }) }) }) } };
+  assert.equal(await recordStatus(wEnv, { date: '2026-12-22', participantId: 1, status: 'present' }), 'write-failed', 'changes نصية نجاح وهمي');
+  // هوية getter متغيرة: لقطة واحدة
+  let i = 0; const p = { get id() { return ++i; }, name: 'أحمد', baseStreak: 5 };
+  const { computeStreaks } = await import('../../shared/streaks.js');
+  const out = computeStreaks([p], { '2026-12-22': { 1: 'absent' } }, ['2026-12-22']);
+  assert.deepEqual(Object.keys(out), ['1'], 'هوية متغيرة فككت الكيان');
+  assert.equal(out['1'].id, 1, 'معرّف النتيجة غير مفتاحها');
+  let j = 0; const labels = displayLabels([{ get id() { return ++j; }, name: 'أحمد' }, { id: 2, name: 'أحمد' }]);
+  assert.equal(labels.size, 2, 'مشارك اختفى بتصادم getter');
+  assert.ok(labels.get('1').includes('(#1)'), 'مميز getter غلط');
+  // تاريخ صريح فاسد يرمي لا يسقط صامتًا
+  assert.throws(() => computeStreaks([{ id: 1, baseStreak: 5 }], {}, ['2026-12-22 ']), RangeError, 'تاريخ صريح فاسد سقط صامتًا');
+  // قص خطي: 20000 سطر رأس يخلص فورًا داخل الحد
+  const t0 = Date.now();
+  assert.ok(fitTelegramText(Array(20000).fill('x'.repeat(50)), [], []).length <= 4000, 'قص رأس ضخم كسر الحد');
+  assert.ok(Date.now() - t0 < 2000, 'قص fitTelegramText رجع تربيعيًا');
+  // تثبيت حد الاختبارات في سطح ثانٍ: إضعاف assert في ملف الاتفاق وحده
+  // كان يتسرب (طفرة 03:26)
+  const { readFileSync } = await import('node:fs');
+  const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  assert.match(pages, /FAJR_MIN_TESTS: "488"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
+  assert.match(agreement, /assert\.equal\(floor, 488,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+});

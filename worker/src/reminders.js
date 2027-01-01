@@ -8,7 +8,7 @@
 // ولو تسجيل النهاردة اكتمل قبل التذكير، ما بيتبعتش أصلًا — وبيقف نهائيًا
 // لليوم ده لأنه في كل مرة بيتفحص الاكتمال من جديد.
 
-import { INITIATIVE_START, SQL_WS, TG_RETRY_CAP_SECONDS, assertD1Read, cairoNowParts, displayLabels, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
+import { INITIATIVE_START, SQL_WS, TG_RETRY_CAP_SECONDS, assertD1Read, cairoNowParts, dbText, displayLabels, getBoardData, safeBoardUrl, safeName, sendMessage } from './bot.js';
 import { dayCompleteness } from '../../shared/streaks.js';
 
 export const REMINDER_WINDOWS = Object.freeze({
@@ -163,7 +163,7 @@ export async function reminderRecipients(env) {
     const id = row.telegram_id;
     // مالك قاعدة قديم بعد نقل env لا يبقى مستلمًا بصلاحية مالك
     // (تدريب 19:56): يدخل فقط لو admin فعليًا بـcan_edit.
-    const staleOwner = String(row.role ?? '').trim().toLowerCase() === 'owner' && id !== ownerId; // env فاسدة/غائبة لا تُحيي مالك قاعدة في التذكير (تدريب 21:56)
+    const staleOwner = (dbText(row.role) ?? '').trim().toLowerCase() === 'owner' && id !== ownerId; // دور BLOB أرسل التذكير لمالك قديم مقفول (مراجعة 03:26) // env فاسدة/غائبة لا تُحيي مالك قاعدة في التذكير (تدريب 21:56)
     // مالك قديم يسجّل كـadmin في البوت لكنه مستبعد من التذكير كليًا
     // فسطحا صلاحية متناقضان (مراجعة 22:26 منفذة): التخفيض كامل — يدخل
     // التذكير كـadmin بأعلامه، لا بصلاحية مالك.
@@ -274,8 +274,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
-  const normSlot = (v) => String(v ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase();
-  const normLogDate = (v) => String(v ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
+  const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase(); // سجل BLOB كرر التذكير (مراجعة 03:26)
+  const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت
@@ -377,10 +377,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     "SELECT key, value FROM settings WHERE key = 'tg_retry_until'",
   ).all(), 'tg-retry-until');
   // صفوف مكررة: أكبر قيمة صالحة ضمن السقف، لا أول صف (مراجعة 11:26)
-  const retryVals = retryRows.map((r) => Number(r?.value))
+  const retryVals = retryRows.map((r) => Number(dbText(r?.value) ?? NaN)) // مهلة BLOB (مراجعة 03:26)
     .filter((v) => Number.isFinite(v) && v <= now.getTime() + TG_RETRY_CAP_SECONDS * 1000);
   const retryUntil = retryVals.length ? Math.max(...retryVals) : NaN;
-  const retryRow = retryRows.find((r) => Number(r?.value) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000);
+  const retryRow = retryRows.find((r) => Number(dbText(r?.value) ?? NaN) > now.getTime() + TG_RETRY_CAP_SECONDS * 1000);
   // قيمة أبعد من سقف الحفظ فساد/قيمة شاذة قبل السقف: تجاهلها بدل قفل
   // التذكيرات لسنين (مراجعة 18:26).
   // قيمة فوق السقف تُتجاهل لكنها بقيت في settings فدخلت النطاق بعد
@@ -409,6 +409,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // بلا إشارة (مراجعة 18:26): خسارة السباق changes=0 وحدها already،
   // وsuccess:false/غياب meta فشل صريح يدخل رمي scheduled.
   if (!claim || claim.success === false || !claim.meta) {
+    return { sent: false, date, hour, slot, reason: 'claim-failed', ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
+  }
+  // changes نصية '0' truthy فأرسلت رغم خسارة الحجز (مراجعة 03:26)
+  if (!Number.isSafeInteger(claim.meta.changes) || claim.meta.changes < 0) {
     return { sent: false, date, hour, slot, reason: 'claim-failed', ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
   if (!claim.meta.changes) {
