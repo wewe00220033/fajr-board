@@ -409,3 +409,12 @@ test('حارس الخطة 16:56: دارجة المجيء وهاء التاء ا�
   assert.equal(normalizeStatus('ناقصه'), STATUS.MISSING, 'ناقصه بالهاء سقطت مجهولة');
   assert.equal(normalizeStatus('لسه جايه'), STATUS.FUTURE, 'لسه جايه بالهاء سقطت مجهولة');
 });
+
+test('حارس الخطة 17:26: دوائر ومربعات ملوّنة لا تسقط مجهولة', () => {
+  assert.equal(normalizeStatus('🟢'), STATUS.PRESENT, '🟢 سقطت مجهولة');
+  assert.equal(normalizeStatus('🟩'), STATUS.PRESENT, '🟩 سقطت مجهولة');
+  assert.equal(normalizeStatus('🔴'), STATUS.ABSENT, '🔴 بلا حماية غياب');
+  assert.equal(normalizeStatus('🟥'), STATUS.ABSENT, '🟥 بلا حماية غياب');
+  assert.equal(normalizeStatus('حاضر 🟢'), STATUS.PRESENT, 'مركّب حاضر 🟢 سقط مجهولًا');
+  assert.equal(computeStreak(10, ['🔴']).streak, 0, '🔴 لم تصفّر السلسلة');
+});

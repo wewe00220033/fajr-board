@@ -1,4 +1,4 @@
-/* fajr-ui v149
+/* fajr-ui v150
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -305,8 +305,8 @@ function normalizeBoard(data, demo = false) {
       // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
       // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
       // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
-      const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', 'حضرتا': 'present', '✓': 'present', '✔': 'present', '☑': 'present', '✅': 'present',
-        absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', 'غيرحاضر': 'absent', 'غيرحاضرة': 'absent', 'غيرحاضرا': 'absent', 'مشحاضر': 'absent', 'مشحاضرة': 'absent', 'لميحضر': 'absent', 'مش حاضرا': 'absent', 'مشحاضرا': 'absent', 'متغيبا': 'absent', 'لم يحضرا': 'absent', 'لم تحضرا': 'absent', 'ما حضرا': 'absent', 'لميحضرا': 'absent', 'غابتا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❎': 'absent', '❌': 'absent', 'موجود': 'present', 'موجودة': 'present', 'موجودا': 'present', 'مش موجود': 'absent', 'مش موجودة': 'absent', 'مش موجودا': 'absent', 'غير موجود': 'absent', 'غير موجودة': 'absent', 'غير موجودا': 'absent', 'غيرموجود': 'absent', 'غيرموجودة': 'absent', 'غيرموجودا': 'absent', 'مشموجود': 'absent', 'مشموجودة': 'absent', 'مشموجودا': 'absent', 'ليس حاضر': 'absent', 'ليست حاضرة': 'absent', 'ليس موجود': 'absent', 'ليست موجودة': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent', 'حاضرون': 'present', 'حاضرين': 'present', 'حاضرات': 'present', 'موجودون': 'present', 'موجودين': 'present', 'موجودات': 'present', 'حضروا': 'present', 'غائبون': 'absent', 'غائبين': 'absent', 'غائبات': 'absent', 'غايبون': 'absent', 'غايبين': 'absent', 'غايبات': 'absent', 'متغيبون': 'absent', 'متغيبين': 'absent', 'متغيبات': 'absent', 'غابوا': 'absent', 'غير حاضرون': 'absent', 'غير حاضرين': 'absent', 'غير حاضرات': 'absent', 'مش حاضرون': 'absent', 'مش حاضرين': 'absent', 'مش حاضرات': 'absent', 'مش موجودون': 'absent', 'مش موجودين': 'absent', 'مش موجودات': 'absent', 'غير موجودون': 'absent', 'غير موجودين': 'absent', 'غير موجودات': 'absent', 'ناقصا': 'missing', 'ناقصون': 'missing', 'ناقصين': 'missing', 'لسه جايين': 'future', 'حاضران': 'present', 'حاضرتان': 'present', 'حاضرتين': 'present', 'موجودان': 'present', 'موجودتان': 'present', 'موجودتين': 'present', 'غائبان': 'absent', 'غائبتان': 'absent', 'غائبتين': 'absent', 'متغيبان': 'absent', 'متغيبتان': 'absent', 'متغيبتين': 'absent', 'لم يحضروا': 'absent', 'لم يحضرن': 'absent', 'ما حضروش': 'absent', 'ما حضرنش': 'absent', 'محضروش': 'absent', 'محضرنش': 'absent', 'ناقصات': 'missing', 'ناقصان': 'missing', 'ناقصتان': 'missing', 'ناقصتين': 'missing', 'لسه جايتان': 'future', 'لسه جايتين': 'future', 'جه': 'present', 'جت': 'present', 'جاء': 'present', 'جاءت': 'present', 'مجاش': 'absent', 'ما جاش': 'absent', 'لسه مجاش': 'absent', 'لسه ما جاش': 'absent', 'مجاتش': 'absent', 'ما جاتش': 'absent', 'لسه مجاتش': 'absent', 'لسه ما جاتش': 'absent', 'حاضره': 'present', 'موجوده': 'present', 'غائبه': 'absent', 'غايبه': 'absent', 'متغيبه': 'absent', 'غير حاضره': 'absent', 'مش حاضره': 'absent', 'مش موجوده': 'absent', 'غير موجوده': 'absent', 'ليست حاضره': 'absent', 'ليست موجوده': 'absent', 'غيرحاضره': 'absent', 'مشحاضره': 'absent', 'غيرموجوده': 'absent', 'مشموجوده': 'absent', 'ناقصه': 'missing', 'لسه جايه': 'future' }); // نفس قائمة shared/streaks (مراجعة 15:26)
+      const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', 'حضرتا': 'present', '✓': 'present', '✔': 'present', '☑': 'present', '✅': 'present', '🟢': 'present', '🟩': 'present',
+        absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', 'غيرحاضر': 'absent', 'غيرحاضرة': 'absent', 'غيرحاضرا': 'absent', 'مشحاضر': 'absent', 'مشحاضرة': 'absent', 'لميحضر': 'absent', 'مش حاضرا': 'absent', 'مشحاضرا': 'absent', 'متغيبا': 'absent', 'لم يحضرا': 'absent', 'لم تحضرا': 'absent', 'ما حضرا': 'absent', 'لميحضرا': 'absent', 'غابتا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❎': 'absent', '❌': 'absent', '🔴': 'absent', '🟥': 'absent', 'موجود': 'present', 'موجودة': 'present', 'موجودا': 'present', 'مش موجود': 'absent', 'مش موجودة': 'absent', 'مش موجودا': 'absent', 'غير موجود': 'absent', 'غير موجودة': 'absent', 'غير موجودا': 'absent', 'غيرموجود': 'absent', 'غيرموجودة': 'absent', 'غيرموجودا': 'absent', 'مشموجود': 'absent', 'مشموجودة': 'absent', 'مشموجودا': 'absent', 'ليس حاضر': 'absent', 'ليست حاضرة': 'absent', 'ليس موجود': 'absent', 'ليست موجودة': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent', 'حاضرون': 'present', 'حاضرين': 'present', 'حاضرات': 'present', 'موجودون': 'present', 'موجودين': 'present', 'موجودات': 'present', 'حضروا': 'present', 'غائبون': 'absent', 'غائبين': 'absent', 'غائبات': 'absent', 'غايبون': 'absent', 'غايبين': 'absent', 'غايبات': 'absent', 'متغيبون': 'absent', 'متغيبين': 'absent', 'متغيبات': 'absent', 'غابوا': 'absent', 'غير حاضرون': 'absent', 'غير حاضرين': 'absent', 'غير حاضرات': 'absent', 'مش حاضرون': 'absent', 'مش حاضرين': 'absent', 'مش حاضرات': 'absent', 'مش موجودون': 'absent', 'مش موجودين': 'absent', 'مش موجودات': 'absent', 'غير موجودون': 'absent', 'غير موجودين': 'absent', 'غير موجودات': 'absent', 'ناقصا': 'missing', 'ناقصون': 'missing', 'ناقصين': 'missing', 'لسه جايين': 'future', 'حاضران': 'present', 'حاضرتان': 'present', 'حاضرتين': 'present', 'موجودان': 'present', 'موجودتان': 'present', 'موجودتين': 'present', 'غائبان': 'absent', 'غائبتان': 'absent', 'غائبتين': 'absent', 'متغيبان': 'absent', 'متغيبتان': 'absent', 'متغيبتين': 'absent', 'لم يحضروا': 'absent', 'لم يحضرن': 'absent', 'ما حضروش': 'absent', 'ما حضرنش': 'absent', 'محضروش': 'absent', 'محضرنش': 'absent', 'ناقصات': 'missing', 'ناقصان': 'missing', 'ناقصتان': 'missing', 'ناقصتين': 'missing', 'لسه جايتان': 'future', 'لسه جايتين': 'future', 'جه': 'present', 'جت': 'present', 'جاء': 'present', 'جاءت': 'present', 'مجاش': 'absent', 'ما جاش': 'absent', 'لسه مجاش': 'absent', 'لسه ما جاش': 'absent', 'مجاتش': 'absent', 'ما جاتش': 'absent', 'لسه مجاتش': 'absent', 'لسه ما جاتش': 'absent', 'حاضره': 'present', 'موجوده': 'present', 'غائبه': 'absent', 'غايبه': 'absent', 'متغيبه': 'absent', 'غير حاضره': 'absent', 'مش حاضره': 'absent', 'مش موجوده': 'absent', 'غير موجوده': 'absent', 'ليست حاضره': 'absent', 'ليست موجوده': 'absent', 'غيرحاضره': 'absent', 'مشحاضره': 'absent', 'غيرموجوده': 'absent', 'مشموجوده': 'absent', 'ناقصه': 'missing', 'لسه جايه': 'future' }); // نفس قائمة shared/streaks (مراجعة 15:26)
   if (data.records && typeof data.records === 'object') {
     for (const [date, day] of Object.entries(data.records)) {
       if (!isValidKey(date)) continue;
@@ -327,7 +327,7 @@ function normalizeBoard(data, demo = false) {
         const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
           const mid = (norm.length - 1) / 2; // نفي متعدد الكلمات مكرر: منتصف لا أول مسافة كـshared/SQL (مراجعة 15:26)
           if (Number.isInteger(mid) && norm[mid] === ' ' && norm.slice(0, mid) === norm.slice(mid + 1) && aliasTable[norm.slice(0, mid)]) return aliasTable[norm.slice(0, mid)];
-          for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['☑','present'],['❌','absent'],['❎','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent']]) {
+          for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['☑','present'],['🟢','present'],['🟩','present'],['❌','absent'],['❎','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent'],['🔴','absent'],['🟥','absent']]) {
             let word = norm; let stripped = 0; // رمز مضاعف غير إيموجي كـshared (مراجعة 12:26)
             while (stripped < 2 && word) {
               if (word.startsWith(sym)) word = word.slice(sym.length).trim();
@@ -338,7 +338,7 @@ function normalizeBoard(data, demo = false) {
             if (stripped && !word) return cls;
             // مختلط الترتيب وسقف رمزين كـshared/SQL (مراجعة 12:56)
             if (stripped && word && aliasTable[word] === cls
-              && stripped + [...word].filter((c) => '✅✓✔☑❌❎✗✕✖✘#'.includes(c)).length <= 2) return cls;
+              && stripped + [...word].filter((c) => '✅✓✔☑🟢🟩❌❎✗✕✖✘#🔴🟥'.includes(c)).length <= 2) return cls;
           }
           return undefined;
         })();
@@ -1037,6 +1037,7 @@ function renderRecord() {
       presentBtn.type = 'button';
       presentBtn.dataset.focusKey = 'present:' + p.id;
       presentBtn.setAttribute('aria-pressed', String(status === 'present'));
+      presentBtn.setAttribute('aria-label', 'حاضر ✓ — ' + p.name + ' — ' + formatDate(date)); // أزرار مكررة بلا اسم في قائمة قارئ الشاشة (مراجعة 17:26)
       presentBtn.disabled = future || state.busy || isBeforeStart(date); // قبل البداية الرفض حتمي والبوت مسح-فقط (مراجعة 10:56)
       presentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'present' }]));
 
@@ -1044,12 +1045,14 @@ function renderRecord() {
       absentBtn.type = 'button';
       absentBtn.dataset.focusKey = 'absent:' + p.id;
       absentBtn.setAttribute('aria-pressed', String(status === 'absent'));
+      absentBtn.setAttribute('aria-label', 'غائب # — ' + p.name + ' — ' + formatDate(date));
       absentBtn.disabled = future || state.busy || isBeforeStart(date);
       absentBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: 'absent' }]));
 
       const clearBtn = el('button', 'btn btn-clear', 'مسح');
       clearBtn.type = 'button';
       clearBtn.dataset.focusKey = 'clear:' + p.id;
+      clearBtn.setAttribute('aria-label', 'مسح — ' + p.name + ' — ' + formatDate(date));
       clearBtn.disabled = state.busy || !status; // مسح سجل مستقبلي تصحيحي مفعّل كالخادم والبوت (تدريب 09:56)
       clearBtn.addEventListener('click', () => recordMany([{ date, participantId: p.id, status: null }]));
 
@@ -1181,7 +1184,8 @@ function renderTable() {
     dateBtn.dataset.focusKey = 'date:' + date;
     dateBtn.append(formatDate(date, 'short'));
     dateBtn.appendChild(el('span', 'date-sub', date));
-    dateBtn.setAttribute('aria-label', 'اختيار ' + formatDate(date));
+    dateBtn.setAttribute('aria-label', 'اختيار ' + formatDate(date) + (date === state.selected ? ' — واقف هنا' : '') + (date === state.today ? ' — النهاردة' : ''));
+    if (date === state.selected) dateBtn.setAttribute('aria-current', 'date'); // المختار بصري فقط بلا حالة برمجية (مراجعة 17:26)
     dateBtn.disabled = state.busy;
     dateBtn.addEventListener('click', () => selectDate(date, true));
     th.appendChild(dateBtn);
