@@ -4672,6 +4672,12 @@
       "title": "لا فحص بناء Worker في CI وبوابة deploy لا ترفض BOT_USERNAME الفارغ",
       "state": "مفتوح",
       "why": "مراجعة 07:56: wrangler deploy --dry-run بإعدادات وهمية في CI وpreflight يرفض الفراغ قبل النشر؛ اختبار سلبي. مرتبط 489."
+    },
+    {
+      "id": 777,
+      "title": "فرز تنبيهات CodeQL الأولى: 7 عالية (5 polynomial-redos وmissing-regexp-anchor في bot.js وincomplete-sanitization في sw.js)",
+      "state": "مفتوح",
+      "why": "أول تشغيل CodeQL 07:56 نجح وطلع 7 تنبيهات high: js/polynomial-redos في worker/src/bot.js:60,2203,2218,2250,2260 وjs/regex/missing-regexp-anchor bot.js:2236 وjs/incomplete-multi-character-sanitization sw.js:96 (تجريد التعليقات الجديد). كل تنبيه يُصلح أو يُرفض بسبب مكتوب في واجهة Security، لا استبعاد استعلام."
     }
   ]
 }

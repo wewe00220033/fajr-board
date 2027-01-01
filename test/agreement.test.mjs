@@ -595,8 +595,8 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   const ids = tasks.tasks.map((task) => task.id);
   // الأرضيات = الفعلي كل فحص: تأخرها 12 مهمة خلّى حذف أحدث 12 يعدّي
   // أخضر (مراجعة 16:26 منفذة بحذف فعلي في نسخة مؤقتة).
-  assert.ok(tasks.tasks.length >= 776, `عدد المهام نقص: ${tasks.tasks.length} < 766`);
-  assert.ok(Math.max(...ids) >= 776, 'أعلى رقم مهمة نقص عن 766: السجل انكمش');
+  assert.ok(tasks.tasks.length >= 777, `عدد المهام نقص: ${tasks.tasks.length} < 766`);
+  assert.ok(Math.max(...ids) >= 777, 'أعلى رقم مهمة نقص عن 766: السجل انكمش');
   // قواعد الحارس كانت بره الريبو بلا تتبع: غيابها الكامل CI أخضر
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
@@ -2327,7 +2327,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 776, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 777, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -4476,7 +4476,7 @@ test('حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz م
   assert.match(progress, /^آخر تحديث: 2027-01-01 07:56\.$/m, 'ختم progress مش 07:56');
   const lastCheck = progress.trimEnd().split('\n').at(-1);
   for (const part of ['فحص 07:56', 'v131', 'حد أدنى 509', '201 اتفاق + 308 worker',
-    'قواعد مهارة 875–879', 'مهام 767–776']) {
+    'قواعد مهارة 875–879', 'مهام 767–777']) {
     assert.ok(lastCheck.includes(part), `سطر أحدث فحص ناقص: ${part}`);
   }
   assert.match(appJs, /fajr-ui v131/, 'نسخة واجهة app.js مش v131');
