@@ -569,3 +569,16 @@ test('حارس الخطة 23:56: حشو مصري وموقّع ملزوق وفا�
   assert.equal(normalizeStatus('۰'), STATUS.ABSENT, '۰ مجهولة');
   assert.equal(normalizeStatus('حاضر غائب النهارده'), null, 'متعارض بحشو مصري قُبل');
 });
+
+test('حارس الخطة 00:56: ضمير متكلم وكان وموقّع مغلَّف لا يسقطون', () => {
+  for (const s of ['أنا غايب', 'إحنا غايبين', 'كان غايب', 'كانت غائبة']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فلا تصفير');
+  }
+  for (const s of ['انا حاضر', 'احنا حاضرين', 'أنا حاضرة', 'نحن حاضرون']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  assert.equal(normalizeStatus('(-1)'), null, '(-1) انقلبت حاضرًا');
+  assert.equal(normalizeStatus('-1.'), null, '-1. انقلبت حاضرًا');
+  assert.equal(normalizeStatus('(+1)'), STATUS.PRESENT, '(+1) سقطت');
+  assert.equal(normalizeStatus('أنا حاضر غائب'), null, 'متعارض بضمير قُبل يقينًا');
+});

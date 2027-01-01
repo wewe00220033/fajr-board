@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "618"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "622"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 618,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 622,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8304,4 +8304,39 @@ test('حارس الخطة 23:56: سر مجمّع percent-encoded ومفتاح إ
   assert.throws(() => db.prepare('INSERT INTO settings VALUES (NULL, ?)').run('x'), /NOT NULL/,
     'مفتاح إعدادات NULL قُبل');
   db.close();
+});
+
+test('حارس الخطة 00:56: شك خفي الفاصل وتركيب حشو SQL وسر سالب ومُداخل خطوة 4', async () => {
+  const { statusNormSql } = await import('../src/bot.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const q = (v) => db.prepare(`SELECT ${statusNormSql('x')} AS n FROM (SELECT ? AS x)`).get(v).n;
+  // شك/موقّع مفصول بخفي أو مغلَّف: SQL يقين وJS مجهول كانا يعلقان CAS
+  for (const s of ['غائب.\u200B.', 'غائب.\u0640.', '-\u200B1', '-\u061C1', '(-1)', '-1.']) {
+    assert.notEqual(q(s), 'غائب', s + ' صارت غيابًا في SQL');
+    assert.notEqual(q(s), '1', s + ' صارت حاضرًا في SQL');
+  }
+  // تركيب حشو×لاحقة وضمير متكلم تركيبيًا في SQL كـJS
+  assert.equal(q('هو غائب اليوم'), 'غائب', 'تركيب حشو+لاحقة علق CAS');
+  assert.equal(q('الغائب اليوم'), 'غائب', 'تعريف+لاحقة علق CAS');
+  assert.equal(q('اليوم غائب اليوم'), 'غائب', 'حشو مزدوج علق CAS');
+  assert.equal(q('غائب عن الفجر'), 'غائب', 'لاحقة عن الفجر علقت CAS');
+  assert.equal(q('أنا غايب'), 'غايب', 'ضمير متكلم علق CAS');
+  assert.equal(q('حاضر في المسجد'), 'حاضر', 'لاحقة مسجد علقت CAS');
+  db.close();
+  const secret = 'AbCdEfGh12345678';
+  const neg = [...secret].map((c) => /[A-Za-z]/.test(c)
+    ? String.fromCodePoint(0x1F150 + c.toLowerCase().charCodeAt(0) - 97) : c).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, neg), '«محجوب»', 'سر سالب دائري اتبث مقروءًا');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret },
+    [[...neg].slice(0, 8).join(''), [...neg].slice(8).join('')]), true, 'سالب مقسوم عدّى المجمّع');
+  const step4 = [...secret].join('xyz');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, step4), '«محجوب»', 'مُداخل خطوة 4 اتبث');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'Ab/CdEfGh1234567' }, 'Ab&SOL;CdEfGh1234567'),
+    '«محجوب»', 'كيان HTML كبير اتبث');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret },
+    [...secret].map((c) => '\\U' + c.codePointAt(0).toString(16).padStart(8, '0')).join('')),
+    '«محجوب»', 'هروب بايثون \\U اتبث');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'Ab/CdEfGh1234567' },
+    ['Ab&SOL;CdEf', 'Gh1234567']), true, 'كيان مسمى مقسوم عدّى المجمّع');
 });

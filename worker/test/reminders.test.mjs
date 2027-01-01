@@ -1808,3 +1808,13 @@ test('حارس الخطة 23:56: خانة برقم وسيطة وفارسية و�
     assert.equal(normReminderSlot(s), 'evening', s + ' كررت المسائي');
   }
 });
+
+test('حارس الخطة 00:56: خانة بترتيب مصري ورقم كلمة لا تكرر التذكير', () => {
+  for (const s of ['أول تذكير', 'التذكير الاولاني', 'تذكير رقم واحد', 'slot 1', '1st', '#1']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' كررت الصباحي');
+  }
+  for (const s of ['تاني تذكير', 'تذكير تاني', 'تذكير رقم اتنين', 'رقم اثنين', '2nd']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' كررت المسائي');
+  }
+  assert.notEqual(normReminderSlot('مرة تانية'), 'evening', 'مرة تانية الملتبسة حُسمت مسائية');
+});

@@ -231,7 +231,24 @@ export const statusNormSql = (col) => {
   // قص النقطة الطرفية حوّل «غائب...» غائبًا في SQL ومجهولًا في JS فعلق
   // CAS (مراجعة 23:26): نقطتان فأكثر/… شك لا يطابق أي alias.
   // موقّع ملزوق (-1) مجهول كـJS لا حاضر بعد تجريد الشرطة (مراجعة 23:56)
-  return `(CASE WHEN ${col} LIKE '%..%' OR ${col} LIKE '%…%' OR trim(${col}, ${SQL_WS}) GLOB '-[0-9]' OR trim(${col}, ${SQL_WS}) GLOB '-[٠-٩]' OR trim(${col}, ${SQL_WS}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226))) END)`; // ترقيم طرفي كـnormalizeStatus، و؟/? علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
+  // شك/موقّع مفصول بمحرف خفي («غائب.\u200B.»/«-\u200B1») فحصه على الخام
+  // فاختلف SQL يقينًا عن JS مجهولًا، ومغلَّف «(-1)»/منقّط «-1.» فلتا
+  // (مراجعة 00:56): الفحص على المجرَّد نفسه في طبقة subquery واحدة حتى
+  // لا يتضخم التعبير بتكراره، وتركيب حشو×لاحقة («هو غائب اليوم»/
+  // «غائب عن الفجر») كان طبقة واحدة فعلق CAS: تجريد تركيبي بطبقات
+  // متداخلة كحلقة JS لا تعداد تركيبات في JSON المربوط (مراجعة 00:56).
+  const trimSet = `${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226)`;
+  let expr = `(SELECT CASE WHEN s LIKE '%..%' OR s LIKE '%…%' OR rtrim(s, ${trimSet}) GLOB '-[0-9]' OR rtrim(s, ${trimSet}) GLOB '-[٠-٩]' OR rtrim(s, ${trimSet}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(s, ${trimSet})) END FROM (SELECT ${unbracketed} AS s))`;
+  const fillers = ['النهارده ', 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا '];
+  const suffixes = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم'];
+  for (let layer = 0; layer < 3; layer += 1) {
+    const fillerCase = fillers.map((f) => `WHEN s LIKE '${f}%' THEN substr(s, ${[...f].length + 1})`).join(' ');
+    expr = `(SELECT CASE ${fillerCase} ELSE s END FROM (SELECT ${expr} AS s))`;
+    const suffixCase = suffixes.map((f) => `WHEN s LIKE '%${f}' AND length(s) > ${[...f].length} THEN substr(s, 1, length(s) - ${[...f].length})`).join(' ');
+    expr = `(SELECT CASE ${suffixCase} ELSE s END FROM (SELECT ${expr} AS s))`;
+    expr = `(SELECT CASE WHEN s LIKE 'ال%' AND length(s) > 2 THEN substr(s, 3) ELSE s END FROM (SELECT ${expr} AS s))`;
+  }
+  return expr; // ترقيم طرفي كـnormalizeStatus، و؟/? علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -409,6 +426,7 @@ export const scrubSecrets = (env, text) => {
         const n = code[0] === 'x' ? parseInt(code.slice(1), 16) : Number(code);
         return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
       })
+      .replace(/\\U([0-9a-fA-F]{8})/g, (m, code) => { const n = parseInt(code, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : m; }) // هروب بايثون \\U00000041 فلت (مراجعة 00:56)
       .replace(/\\u([0-9a-fA-F]{4})/g, (m, code) => String.fromCharCode(parseInt(code, 16)))
       .replace(/\\u\{([0-9a-fA-F]{1,6})\}/g, (m, code) => {
         const n = parseInt(code, 16);
@@ -418,7 +436,7 @@ export const scrubSecrets = (env, text) => {
       .replace(/\\([0-7]{3})/g, (m, code) => String.fromCharCode(parseInt(code, 8))) // هروب ثماني \101 فلت (مهمة 791)
       .replace(/\bU\+([0-9a-fA-F]{4,6})\b/g, (m, code) => { const n = parseInt(code, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : m; }) // U+0041 فلت (مهمة 791)
       .replace(/\\([0-9a-fA-F]{1,6}) ?/g, (m, code) => { const n = parseInt(code, 16); return n >= 1 && n <= 0x10ffff ? String.fromCodePoint(n) : m; }) // هروب CSS \53 فلت (مراجعة 21:26)
-      .replace(/&([a-zA-Z][a-zA-Z0-9]+);/g, (m, name) => NAMED_ENTITIES[name] ?? m); // كيانات HTML مسماة &sol; فلتت (مراجعة 21:26)
+      .replace(/&([a-zA-Z][a-zA-Z0-9]+);/g, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m); // كيانات مسماة &sol; وكبيرة &SOL; فلتتا بلا طي حالة (مراجعة 21:26+00:56)
     if (next === decoded) break;
     decoded = next;
   }
@@ -431,7 +449,7 @@ export const scrubSecrets = (env, text) => {
   // (تدريب 16:56): مقارنة بالمكافئ القانوني المطوي قبل عائلة الترميزات.
   // طي نظامين فقط فاتته الديوناكرية/البنغالية/التايلاندية فاتبث سر
   // قابل للفك (تدريب+مراجعة 01:56): foldNd الواحد لكل الأسطح.
-  const foldSecret = (s) => foldSmallCaps(foldHomoglyphs(foldNd(String(s).normalize('NFKC').toLowerCase().replace(/[\u{1F1E6}-\u{1F1FF}]/gu, (c) => String.fromCharCode(97 + c.codePointAt(0) - 0x1F1E6))))); // هجاء مؤشرات إقليمية 🇦🇧 فلت (مراجعة 21:56) // small-caps مرّ بلا حجب (مراجعة 18:26) // توأم سيريلي/يوناني بصري مرّ بلا حجب (تدريب 17:56)
+  const foldSecret = (s) => foldSmallCaps(foldHomoglyphs(foldNd(String(s).normalize('NFKC').toLowerCase().replace(/[\u{1F1E6}-\u{1F1FF}]/gu, (c) => String.fromCharCode(97 + c.codePointAt(0) - 0x1F1E6)).replace(/[\u{1F150}-\u{1F169}]/gu, (c) => String.fromCharCode(97 + c.codePointAt(0) - 0x1F150))))); // سالبة دائرية 🅐 لا تطويها NFKC فاتبث السر مقروءًا (تدريب 00:56) // هجاء مؤشرات إقليمية 🇦🇧 فلت (مراجعة 21:56) // small-caps مرّ بلا حجب (مراجعة 18:26) // توأم سيريلي/يوناني بصري مرّ بلا حجب (تدريب 17:56)
   const foldedForms = forms.map(foldSecret);
   for (const k of ['ADMIN_TOKEN','VIEW_TOKEN','WEBHOOK_SECRET','BOT_TOKEN']) {
     const raw = env?.[k];
@@ -502,7 +520,7 @@ export const scrubSecrets = (env, text) => {
     const coreV = coreSquash(v);
     if (coreV.length >= 8) {
       for (const f of coreForms) {
-        for (const step of [2, 3]) {
+        for (const step of [2, 3, 4, 5]) { // خطوة 4/5 فلتتا بسقف معلن (مراجعة 00:56)
           for (let off = 0; off < step; off += 1) {
             let subSeq = '';
             for (let i = off; i < f.length; i += step) subSeq += f[i];
@@ -524,13 +542,13 @@ export const scrubSecrets = (env, text) => {
 export const containsJoinedSecret = (env, fields) => {
   // فك percent/كيانات/هروب في المجمّع كالمفرد: «%41bCd…»+بقية السر مرّا
   // قابلين لإعادة البناء لأن core لم يفكّ (تدريب 23:56).
-  const decodeJoined = (s) => { let d = String(s ?? ''); for (let i = 0; i < 4; i += 1) { const n = d.replace(/%[0-9a-fA-F]{2}/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).replace(/&#(x[0-9a-fA-F]+|\d+);?/g, (m, c) => { const v = c[0] === 'x' ? parseInt(c.slice(1), 16) : Number(c); return v >= 0 && v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\u\{([0-9a-fA-F]{1,6})\}/g, (m, c) => { const v = parseInt(c, 16); return v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\u([0-9a-fA-F]{4})/g, (m, c) => String.fromCharCode(parseInt(c, 16))).replace(/\\x([0-9a-fA-F]{2})/g, (m, c) => String.fromCharCode(parseInt(c, 16))); if (n === d) break; d = n; } return d; };
-  const core = (s) => foldSmallCaps(foldHomoglyphs(foldNd(decodeJoined(s).normalize('NFKC').toLowerCase()))).replace(/[^\p{L}\p{N}]/gu, ''); // small-caps مجمّع كالمفرد (مراجعة 18:26) // توأم بصري مجمّع كالمفرد (تدريب 17:56)
+  const decodeJoined = (s) => { let d = String(s ?? ''); for (let i = 0; i < 4; i += 1) { const n = d.replace(/%[0-9a-fA-F]{2}/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).replace(/&#(x[0-9a-fA-F]+|\d+);?/g, (m, c) => { const v = c[0] === 'x' ? parseInt(c.slice(1), 16) : Number(c); return v >= 0 && v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\u\{([0-9a-fA-F]{1,6})\}/g, (m, c) => { const v = parseInt(c, 16); return v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\u([0-9a-fA-F]{4})/g, (m, c) => String.fromCharCode(parseInt(c, 16))).replace(/\\U([0-9a-fA-F]{8})/g, (m, c) => { const v = parseInt(c, 16); return v <= 0x10ffff ? String.fromCodePoint(v) : m; }).replace(/\\x([0-9a-fA-F]{2})/g, (m, c) => String.fromCharCode(parseInt(c, 16))).replace(/&([a-zA-Z][a-zA-Z0-9]+);/g, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m); if (n === d) break; d = n; } return d; };
+  const core = (s) => foldSmallCaps(foldHomoglyphs(foldNd(decodeJoined(s).normalize('NFKC').toLowerCase().replace(/[\u{1F1E6}-\u{1F1FF}]/gu, (c) => String.fromCharCode(97 + c.codePointAt(0) - 0x1F1E6)).replace(/[\u{1F150}-\u{1F169}]/gu, (c) => String.fromCharCode(97 + c.codePointAt(0) - 0x1F150))))).replace(/[^\p{L}\p{N}]/gu, ''); // مؤشرات/سالبة دائرية مجمّعة كالمفرد (تدريب 00:56) // small-caps مجمّع كالمفرد (مراجعة 18:26) // توأم بصري مجمّع كالمفرد (تدريب 17:56)
   const cores = fields.map(core).filter(Boolean);
   // مقسوم زوجي/فردي عدّى الفحص المجمّع (تدريب 22:56): فك تداخل
   // خطوة 2/3 لكل حقل يدخل الجوهر المجمّع كمان.
   for (const c of [...cores]) {
-    for (const step of [2, 3]) for (let off = 0; off < step; off += 1) {
+    for (const step of [2, 3, 4, 5]) for (let off = 0; off < step; off += 1) { // خطوة 4/5 مجمّعة كالمفرد (مراجعة 00:56)
       let s = ''; for (let i = off; i < c.length; i += step) s += c[i];
       if (s.length >= 4) cores.push(s);
     }
