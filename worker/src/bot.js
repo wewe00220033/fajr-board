@@ -194,7 +194,14 @@ export const statusNormSql = (col) => {
     0xFEFF, 0xFFF9, 0xFFFA, 0xFFFB];
   const stripMarks = [...new Set([1600, ...Array.from({ length: 21 }, (_, i) => 1611 + i), 1648, 1565, 847, 65038, 65039, ...cf])]
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), '')`, col);
-  return `lower(trim(${fullwidthFoldSql(stripMarks)}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
+  // بياض داخلي مزدوج/تاب في مركّب («غير  حاضر») لم يطوِه SQL فانقلب
+  // غياب معروض حاضرًا بلا تأكيد رغم preserveAbsent (تدريب 08:56):
+  // كل بياض JS لمسافة ثم طيّ المتتالي، كـ\\s+ في normalizeStatus.
+  const wsFold = [9,10,11,12,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279]
+    .reduce((expr, cp) => `replace(${expr}, char(${cp}), ' ')`, fullwidthFoldSql(stripMarks));
+  let collapsed = wsFold;
+  for (let i = 0; i < 8; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`;
+  return `lower(trim(${collapsed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -827,7 +834,7 @@ const aliasSql = (words, symbols, extra) => {
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
 const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت'], ['✅', '✓', '✔'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش'], ['❌', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا'], ['❌', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -1669,7 +1676,7 @@ function ownerHealthWarning(env, user) {
   if (!String(env.ALLOWED_ORIGIN ?? '').trim()) parts.push('ALLOWED_ORIGIN غير مضبوط فالموقع لا يقدر يكلم الـAPI من المتصفح');
   // BOT_USERNAME فارغ: كل أمر موجّه /start@bot يُرفض بلا إشارة في أي
   // سطح (مراجعة 21:56) — تحذير مالك صريح لا صمت.
-  if (!/^[A-Za-z][A-Za-z0-9_]{2,29}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
+  if (!/^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
   if (adminTok && /[^\x21-\x7E]/.test(adminTok)) parts.push('ADMIN_TOKEN فيه مسافات/محارف غير ASCII فرابط المشرف قد لا يقبله الموقع — بدّله بسر ASCII بلا مسافات');
   // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
   // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.
@@ -2123,9 +2130,11 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
         || Number(edited.chat?.id) !== Number(ctx.chatId)
         || Number(edited.message_id) !== Number(ctx.messageId)
         // هوية صحيحة بنص/أزرار قديمة اتحسبت تعديلًا ناجحًا (مراجعة 15:26)
-        || (typeof edited.text === 'string' && edited.text !== text)
+        || edited.text !== text // غياب النص عدّى تعديلًا ناجحًا فبقيت شاشة قديمة (تدريب 08:56): حضور كالإرسال
+        || (replyMarkup && edited.reply_markup === undefined) // أزرار مرسلة بلا أزرار في النتيجة كغياب النص
         || buttonsMismatch(replyMarkup, edited.reply_markup) // زر إضافي/مبدّل في نتيجة التعديل كالإرسال
-        || (edited.from !== undefined && botIdFromToken(env) !== null
+        || !edited.from || typeof edited.from !== 'object' // هوية فقط بلا مرسل عدّت (تدريب 08:56)
+        || (botIdFromToken(env) !== null
           && (Number(edited.from?.id) !== botIdFromToken(env) || edited.from?.is_bot !== true))) {
         throw new Error('Telegram editMessageText result contract mismatch');
       }

@@ -36,6 +36,7 @@ const STATUS_ALIASES = new Map([
   ['غير حاضر', STATUS.ABSENT], ['غير حاضرة', STATUS.ABSENT], ['مش حاضر', STATUS.ABSENT],
   ['مش حاضرة', STATUS.ABSENT], ['لم يحضر', STATUS.ABSENT], ['لم تحضر', STATUS.ABSENT],
   ['ما حضر', STATUS.ABSENT], ['ما حضرش', STATUS.ABSENT], ['ما حضرتش', STATUS.ABSENT],
+  ['محضرش', STATUS.ABSENT], ['محضرتش', STATUS.ABSENT], ['غير حاضرا', STATUS.ABSENT], // ملزوقة بلا مسافة وتنوين بعد تجريده (مراجعة 08:56)
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],
   ['✕', STATUS.ABSENT],

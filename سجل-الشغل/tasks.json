@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-01 08:26",
+  "updated": "2027-01-01 08:56",
   "states": [
     "مفتوح",
     "شغال",
@@ -1764,7 +1764,7 @@
       "title": "فحص letter-spacing على النص العربي في الترويسة (غير مؤكدة بصريًا)",
       "state": "مقفول",
       "why": "مراجعة 09:56: .kicker بتباعد 0.02em على عربي متصل قد يفك الحروف في بعض المتصفحات؛ غير فيض 216 ورجوع بصري 11؛ أُغلقت 05:26: بحث W3C CSS Text 3 §7.2.1 وMozilla 1342835 أكد كسر اتصال العربي في Safari، فحُذف التصريح وحُرس باختبار اتفاق",
-      "evidence": "حارس الخطة 05:26: لا letter-spacing على عربي وملخص 04:56 في السجل v132"
+      "evidence": "حارس الخطة 05:26: لا letter-spacing على عربي وملخص 04:56 في السجل v133"
     },
     {
       "id": 293,
@@ -2871,7 +2871,7 @@
       "title": "مصفوفة مناطق زمنية في CI لاختبارات الاتفاق والـworker",
       "state": "مقفول",
       "why": "بحث 21:26 بدليل Node TZ وGitHub matrix: المجموعة تعمل بمنطقة runner ضمنية واحدة فاعتماد ضمني على وقت الجهاز أخضر؛ أربع مناطق متباعدة مع تأكيد resolvedOptions وإثبات بطفرة حذف timeZone | أُغلقت 06:56: منفذة فعلًا وبقيت مفتوحة بوصف قديم (مراجعة 06:56).",
-      "evidence": "حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz مغلق وهوية حزمة SW وconfig فاسد v132"
+      "evidence": "حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz مغلق وهوية حزمة SW وconfig فاسد v133"
     },
     {
       "id": 477,
@@ -4017,7 +4017,7 @@
       "id": 667,
       "title": "اختبارات worker داخل runtime الحقيقي بـcreateTestHarness من node:test",
       "state": "مفتوح",
-      "why": "بحث 12:56: createTestHarness من Wrangler (أُعلنت 2026-07-27، توصية Cloudflare بدل unstable_dev المهجورة) تشغّل الـWorker بإعداد Wrangler داخل Miniflare/workerd من أي مشغّل Node ومثالها الرسمي node:test، مع server.fetch وscheduled وreset وتجاوز vars/secrets؛ النسخة المثبتة محليًا 4.177.0 تصدّرها فعلًا فلا اعتماد Vitest جديد. نفس معيار القبول: طفرة كسر عمود SQL تقع في الجديدة وتعدّي في fake. مشروطة بمهمة 34 (lockfile/تثبيت CI) وحظر شبكة أو MSW مهمة 645 حتى لا تلمس Telegram حقيقيًا (developers.cloudflare.com/workers/testing/test-harness/get-started)"
+      "why": "بحث 12:56: createTestHarness من Wrangler (أُعلنت 2026-07-27، توصية Cloudflare بدل unstable_dev المهجورة) تشغّل الـWorker بإعداد Wrangler داخل Miniflare/workerd من أي مشغّل Node ومثالها الرسمي node:test، مع server.fetch وscheduled وreset وتجاوز vars/secrets؛ النسخة المثبتة محليًا 4.177.0 تصدّرها فعلًا فلا اعتماد Vitest جديد. نفس معيار القبول: طفرة كسر عمود SQL تقع في الجديدة وتعدّي في fake. مشروطة بمهمة 34 (lockfile/تثبيت CI) وحظر شبكة أو MSW مهمة 645 حتى لا تلمس Telegram حقيقيًا (developers.cloudflare.com/workers/testing/test-harness/get-started) بحث 08:56: انحراف ICU/Unicode بين Node الاختبار وworkerd الإنتاج (V8 يتحدث خارج compatibility_date وICU من فرع Chromium)؛ معيار قبول إضافي: مدوّنة Unicode حساسة واحدة (GB9c وZWJ وİ وCf حديثة وNFKC وIntl القاهرة) بنفس التأكيدات في البيئتين وطباعة بصمة icu/unicode في CI، والإثبات سلوكي لعدم وجود API لرقم ICU في workerd."
     },
     {
       "id": 668,
@@ -4684,6 +4684,12 @@
       "title": "Workers Builds مشروط بقرار نشر آلي: لا ربط قبل حسم BOT_USERNAME/schema وتوكن أقل صلاحيات وwatch paths ولقطة إعدادات في الريبو",
       "state": "متأجل",
       "why": "بحث 08:26: الافتراضي نشر تلقائي عند كل push يكسر البوابة اليدوية، والإعدادات تعيش في dashboard بره الحارس، والتوكن التلقائي واسع (KV/R2/routes)، والمعاينة قد تمس موارد الإنتاج. dry-run في Actions يعطي إثبات الحزمة بلا سطح جديد. المصادر في بحث-المصادر.md."
+    },
+    {
+      "id": 779,
+      "title": "24 مهمة مفتوحة بلا why والحارس لا يطلب السبب إلا للمتأجلة",
+      "state": "مفتوح",
+      "why": "مراجعة 08:56: مهام 397–411 و413–416 و418–422 بلا حقل why فعناوينها بلا دليل اكتشاف؛ لا اختراع أسباب بأثر رجعي: استرجاع سياقها من progress/بحث المصادر أو تعليمها «بلا سياق مسجل — يعاد تقييمها قبل التنفيذ»، وتشديد الحارس why إلزامي لكل مهمة من رقم معين فصاعدًا."
     }
   ]
 }

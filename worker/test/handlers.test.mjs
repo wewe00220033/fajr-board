@@ -3159,7 +3159,8 @@ test('حارس الخطة: أمر محوّل لا يُنفذ ومالك بصفر
   }) };
   const fetchFn = async (url, init) => {
     sent.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: JSON.parse(init?.body ?? '{}').message_id ?? 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+    const b = JSON.parse(init?.body ?? '{}');
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: b.message_id ?? 1, text: b.text, chat: { id: b.chat_id ?? 999 }, ...(b.reply_markup ? { reply_markup: b.reply_markup } : {}) } }), { headers: { 'content-type': 'application/json' } });
   };
   const envF = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
   // تدريب 13:56: adduser محوّل من غريب منح admin
@@ -7038,9 +7039,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "512"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "516"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 512,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 516,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7432,4 +7433,40 @@ test('حارس الخطة 08:26: نتيجة sendMessage بلا from/date غام�
   assert.ok(Date.now() - t0 < 1000, 'فحص السر المقسوم تربيعي بلا سقف قطعة');
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'abcdefghijkl' }, ['abcdef', 'ghijkl']), true,
     'سقف القطعة كسر كشف السر المقسوم الحقيقي');
+});
+
+test('حارس الخطة 08:56: غياب ببياض مزدوج محفوظ وتعديل بهوية فقط له بديل', async () => {
+  // تدريب 08:56: «غير  حاضر» تُعرض غائبًا لكن SQL لم يطوِ البياض
+  // الداخلي فقلبها preserveAbsent حاضرًا؛ ونتيجة editMessageText
+  // بهوية فقط بلا text/from/reply_markup اتحسبت تعديلًا ناجحًا.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA ignore_check_constraints = ON'); // قاعدة قديمة قبل CHECK: حالة عربية يدوية
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('2026-12-28', 1, 'غير  حاضر'), ('2026-12-28', 2, 'مش\tحاضر'), ('2026-12-28', 3, 'محضرش')").run();
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  for (const pid of [1, 2, 3]) {
+    const out = await recordStatus(envBot, { date: '2026-12-28', participantId: pid, status: 'present', updatedBy: 'test', preserveAbsent: true });
+    assert.notEqual(out, true, `غياب مشارك ${pid} انقلب حاضرًا بلا تأكيد`);
+  }
+  assert.deepEqual(db.prepare("SELECT status FROM records WHERE date = '2026-12-28' ORDER BY participant_id").all().map((r) => r.status),
+    ['غير  حاضر', 'مش\tحاضر', 'محضرش'], 'حالة غياب اتكتبت فوقها');
+  const calls = [];
+  const fetchFn = async (url, init) => { const method = String(url).split('/').pop(); calls.push(method);
+    const body = JSON.parse(init.body);
+    const result = method === 'editMessageText' ? { message_id: 7, chat: { id: 999 } }
+      : method === 'sendMessage' ? { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 9, text: body.text, chat: { id: body.chat_id }, ...(body.reply_markup ? { reply_markup: body.reply_markup } : {}) }
+      : true;
+    return new Response(JSON.stringify({ ok: true, result }), { headers: { 'content-type': 'application/json' } }); };
+  const res = await handleUpdate({ callback_query: { id: 'cb856', from: { id: 999 }, data: 'menu',
+    message: { message_id: 7, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
+  assert.equal(res.handled, true);
+  assert.ok(calls.includes('sendMessage'), 'تعديل بهوية فقط اتحسب نجاحًا بلا بديل');
+  db.close();
 });

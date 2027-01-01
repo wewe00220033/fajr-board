@@ -1,4 +1,4 @@
-/* fajr-ui v132
+/* fajr-ui v133
   مبادرة رجال الفجر — هيكل ورقي: أبيض وحبر وخطوط فاصلة.
   من غير بطاقات، من غير ظلال، من غير زوايا دائرية. دفتر سجل مطبوع على الشاشة.
 */
@@ -316,6 +316,7 @@ input:focus-visible,
 .period-controls label { font-size: 0.93rem; color: var(--ink-soft); display: grid; gap: 3px; }
 .period-controls input[type="text"] {
   font: inherit;
+  font-size: 16px; /* تحت 16 يزوّم iOS Safari الصفحة عند التركيز (مراجعة 08:56) */
   width: 6.5em;
   padding: 5px 9px;
   border: 1px solid var(--ink);

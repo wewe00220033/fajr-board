@@ -263,8 +263,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   }
   // تاريخ بصفر-عرض داخلي أو أرقام fullwidth لم يُجلب أصلًا فتكرر التذكير
   // رغم تطبيع ما وصل (مراجعة 22:26 منفذة): الترشيح نفسه مطبَّع في SQL.
-  const normDateSql = (col) => [...'０１２３４５６７８９'].reduce(
-    (e, ch, i) => `replace(${e}, '${ch}', '${i}')`,
+  const normDateSql = (col) => [...'０１２３４５６７８９٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'].reduce( // عربية مشرقية/فارسية: تاريخ يدوي بها كرر التذكير (تدريب 08:56)
+    (e, ch, i) => `replace(${e}, '${ch}', '${i % 10}')`,
     // Cf إضافية (U+2061/U+202A/U+180E/U+0600) في تاريخ سجل كانت تمنع
     // الجلب فيتكرر التذكير (مراجعة 05:56)؛ العمق محدود ضد parser stack
     ['8203', '8204', '8205', '65279', '8288', '173', '8206', '8207', '1564',
@@ -278,7 +278,9 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
   const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase(); // سجل BLOB كرر التذكير (مراجعة 03:26)
-  const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
+  const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC')
+    .replace(/[٠-٩۰-۹]/g, (d) => String(d.codePointAt(0) % 16)) // أرقام عربية/فارسية كـnormDateSql (تدريب 08:56)
+    .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت

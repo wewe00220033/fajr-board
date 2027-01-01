@@ -313,3 +313,9 @@ test('حارس الخطة 08:26: نفي وأفعال عربية للحالة ل�
   assert.deepEqual(computeStreak(10, ['present', 'غير حاضر', 'present']),
     { streak: 1, provisional: false, provisionalDays: 0 }, 'نفي الحضور كمّل فوق غياب أكيد');
 });
+
+test('حارس الخطة 08:56: نفي ملزوق وتنوين غياب مؤكد', () => {
+  for (const v of ['محضرش', 'محضرتش', 'غير حاضرًا', 'غير  حاضر', 'مش\tحاضر']) {
+    assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
+  }
+});
