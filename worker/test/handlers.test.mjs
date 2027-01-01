@@ -7046,9 +7046,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "588"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "592"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 588,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 592,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8071,4 +8071,18 @@ test('حارس الخطة 19:26: crypt-base64 وDNA وثنائي غير مبطّ
   const bot = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
   assert.match(bot, /missingNames\.slice\(0, 20\)/, 'قص أسماء الناقصين تغير بلا قرار');
   assert.match(bot, /missingNames\.length - 20/, 'باقي أسماء الناقصين لا يُعلن');
+});
+
+test('حارس الخطة 19:56: base45/base62 ومعكوس base32 محجوبة ومجمّع مشتق وروابط SSH/codeload/tg عامة', () => {
+  const envS = { ADMIN_TOKEN: 'AbC123xYz9QwErTy', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', BOT_USERNAME: '@fajr_test_bot' };
+  assert.equal(scrubSecrets(envS, '/B8BM8QF6T9FEKFKDA3Z8PUA'), '«محجوب»', 'base45 اتبث');
+  assert.equal(scrubSecrets(envS, '1zNPFlhtcf6EV4p4zKlbgH'), '«محجوب»', 'base62 اتبث');
+  assert.equal(scrubSecrets(envS, 'EPUS4KU3FKZR6SF4NGSJMGERFI'), '«محجوب»', 'معكوس base32 اتبث');
+  const bytes = new TextEncoder().encode(envS.ADMIN_TOKEN);
+  const dna = [...bytes].map((b) => 'ACGT'[(b >> 6) & 3] + 'ACGT'[(b >> 4) & 3] + 'ACGT'[(b >> 2) & 3] + 'ACGT'[b & 3]).join('');
+  assert.equal(containsJoinedSecret(envS, [dna.slice(0, 32), dna.slice(32)]), true, 'DNA مقسوم على حقلين عدّى');
+  assert.equal(isPublicSecret(envS, 'git@github.com:wewe00220033/fajr-board.git'), true, 'رابط SSH أفلت');
+  assert.equal(isPublicSecret(envS, 'https://codeload.github.com/wewe00220033/fajr-board/zip/refs/heads/main'), true, 'codeload أفلت');
+  assert.equal(isPublicSecret(envS, 'tg://resolve?domain=fajr_test_bot'), true, 'tg resolve أفلت');
+  assert.equal(scrubSecrets(envS, 'سليم'), 'سليم', 'اسم سليم اتحجب كاذبًا');
 });

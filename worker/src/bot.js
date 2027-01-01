@@ -108,9 +108,13 @@ const canonPublic = (v) => {
   if (/^\+?\d+(\.0+)?$/.test(s)) return s.replace(/^\+/, '').replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
   // //host وhttps:host وhttps:/host ونقطة مضيف قبل المسار صيغ مكافئة
   // أفلتت (مراجعة 22:26): تُستكمل لمخطط كامل قبل التحليل.
-  const completed = s.startsWith('//') ? `https:${s}`
-    : /^[a-z][a-z0-9+.-]*:\/?(?=[a-z0-9-]+\.)/.test(s) && !/^[a-z][a-z0-9+.-]*:\/\//.test(s)
-      ? s.replace(/^([a-z][a-z0-9+.-]*:)\/?/, '$1//') : s;
+  // git@host:path وtg://resolve?domain=x صيغ عامة مكافئة أفلتت (مراجعة 19:56)
+  const scp = s.match(/^[^\s\/@]+@([^\s\/:]+):(.+)$/);
+  const normalized = scp ? `https://${scp[1]}/${scp[2]}`
+    : s.startsWith('tg://resolve?') ? `https://t.me/${(s.match(/[?&]domain=([\w]+)/) ?? [])[1] ?? ''}` : s;
+  const completed = normalized.startsWith('//') ? `https:${normalized}`
+    : /^[a-z][a-z0-9+.-]*:\/?(?=[a-z0-9-]+\.)/.test(normalized) && !/^[a-z][a-z0-9+.-]*:\/\//.test(normalized)
+      ? normalized.replace(/^([a-z][a-z0-9+.-]*:)\/?/, '$1//') : normalized;
   // مضيف عارٍ بمنفذ (host:443) أفلت تجريد المنفذ الافتراضي (مراجعة 21:56)
   const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(completed) ? completed
     : /^[^\s\/@]+(\.[^\s\/@.]+)+\.?(:\d+)?(\/|$)/.test(completed) ? `https://${completed}` : null; // مضيف عربي عارٍ قبل punycode أفلت (مراجعة 11:26)
@@ -123,7 +127,7 @@ const canonPublic = (v) => {
     let path = u.pathname.split('/').map((seg) => { try { return decodeURIComponent(seg); } catch { return seg; } }).join('/');
     path = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
     path = path.replace(/\/index\.html?$/, ''); // index.html على Pages نفس اللوحة (مراجعة 14:56)
-    if (host === 'raw.githubusercontent.com') host = 'github.com'; // خام المستودع المنشور نفسه (مراجعة 19:26)
+    if (host === 'raw.githubusercontent.com' || host === 'codeload.github.com') host = 'github.com'; // أرشيف codeload المستودع العام نفسه (مراجعة 19:56) // خام المستودع المنشور نفسه (مراجعة 19:26)
     if (host === 'github.com') path = '/' + path.replace(/^\/repos(?=\/)/, '').split('/').filter(Boolean).slice(0, 2).join('/').replace(/\.git$/, ''); // مسار فرعي tree/blob/raw لا يغيّر المستودع العام (مراجعة 19:26) و/repos/ و.git مكافئان (14:56)
     if (host === 't.me') path = path.replace(/^\/s(?=\/)/, '').replace(/^\/@/, '/'); // t.me/s/name معاينة القناة العامة نفسها (مراجعة 19:26) و/@name كـ/name (13:26)
     return host + port + path;
@@ -318,11 +322,15 @@ const derivedSecretForms = (k, v) => {
     const dna = [...bytes].map((b) => 'ACGT'[(b >> 6) & 3] + 'ACGT'[(b >> 4) & 3] + 'ACGT'[(b >> 2) & 3] + 'ACGT'[b & 3]).join('');
     const binUnpadded = [...bytes].map((b) => b.toString(2)).join(' ');
     const doubled = [...v].map((c) => c + c).join('');
+    // base45/base62 ومعكوس base32 قياسية قابلة للفك فلتت (مراجعة 19:56)
+    const b45 = (() => { const A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:'; let s = ''; for (let i = 0; i < bytes.length; i += 2) { const g = bytes.subarray(i, i + 2); let n = g.length === 2 ? (g[0] << 8) | g[1] : g[0]; const chars = g.length === 2 ? 3 : 2; for (let j = 0; j < chars; j += 1) { s += A[n % 45]; n = Math.floor(n / 45); } } return s; })();
+    const b62 = (() => { const A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'; let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % 62n)] + s; n /= 62n; } let z = 0; while (z < bytes.length && bytes[z] === 0) z += 1; return '0'.repeat(z) + s; })();
+    const b32Reversed = [...b32].reverse().join('');
     const octUnpadded = [...bytes].map((b) => '\\' + b.toString(8)).join(''); // أوكتال غير مبطّن فلت وإغلاق 14:56 غطى المبطّن فقط (تدريب 18:56)
     const derivedForms = derived && v.length >= 4
       ? [a85, b58, b32, b32.toLowerCase(), b32hex, b32hex.toLowerCase(), rot47, qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
-         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, cryptB64, dna, dna.toLowerCase(), binUnpadded, doubled, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
+         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, cryptB64, dna, dna.toLowerCase(), binUnpadded, doubled, b45, b62, b32Reversed, b32Reversed.toLowerCase(), dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
       : [];
     const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms, morse, braille };
     if (derivedFormsCache.size >= 8) derivedFormsCache.clear();
@@ -483,7 +491,10 @@ export const containsJoinedSecret = (env, fields) => {
     // نصفا base64/hex على حقلين مرّا لأن الهدف كان الخام بس (تدريب 14:56)
     const derivedJoined = derivedSecretForms(k, v);
     if (derivedJoined.braille && fields.join('').replace(/\s/g, '').includes(derivedJoined.braille)) return true; // برايل مقسوم على حقلين (تدريب 18:26)
-    const targets = [cv, core(derivedJoined.b64Forms[0] ?? ''), core(derivedJoined.hex)]
+    // نصفا DNA/base32 على حقلين مرّا لأن الأهداف خام/b64/hex فقط
+    // (مراجعة 19:56): جوهر كل صيغة مشتقة هدف مجمّع أيضًا.
+    const targets = [cv, core(derivedJoined.b64Forms[0] ?? ''), core(derivedJoined.hex),
+      ...derivedJoined.derivedForms.map(core)]
       .filter((t, idx, a) => t.length >= 12 && a.indexOf(t) === idx);
     for (const cv of targets) {
     const maxPiece = Math.max(0, ...cores.map((c) => c.length));
@@ -938,8 +949,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر', 'متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه', 'غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم'], ['❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر', 'متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب', 'متواجدتان', 'متواجدتين', 'متواجدا', 'حضرن الفجر', 'حاضرات الفجر', 'لم تغب', 'ما غابت', 'مش غائبات', 'متواجد الفجر'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه', 'غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم', 'مش متواجدون', 'غير متواجدات', 'غائبون الفجر', 'غائبات الفجر', 'فاتهن الفجر', 'نامن عن الفجر', 'راحت عليهن', 'مش حاضر الفجر', 'غير حاضر الفجر'], ['❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -3525,6 +3536,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     } else if (/^\/today(@\w+)?\s*$/i.test(text)) {
       if (!canEdit(user)) {
         await sendMessage(env, chatId, 'مش مسموح لك تسجّل.', undefined, fetchFn, threadId);
+      } else if (Number.isFinite(Number(update.message?.date)) && Number(update.message?.date) > 0
+        && (Math.floor(Date.now() / 1000) - Number(update.message.date) > 900
+          || Math.floor(Date.now() / 1000) - Number(update.message.date) < -300)) {
+        // /today قديم التوقيت فتح شاشة يوم التنفيذ لا يوم القصد (تدريب 19:56)
+        await sendMessage(env, chatId, 'أمر /today ده قديم التوقيت فما اتنفذش عشان ما تسجّلش على يوم غير قصدك — ابعته تاني دلوقتي لو عاوز تسجّل النهاردة.', undefined, fetchFn, threadId);
+        return { handled: true, reason: 'stale-command' };
       } else {
         const screen = await recordScreen(env, cairoNowParts().date);
         await sendMessage(env, chatId, screen.text, screen.replyMarkup, fetchFn, threadId);
