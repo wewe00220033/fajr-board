@@ -126,6 +126,8 @@ export function isPublicSecret(env, secret) {
 
 /** أجزاء التاريخ/الساعة الحالية بتوقيت Africa/Cairo. */
 export function cairoNowParts(now = new Date()) {
+  // null/[]/true كانت تُكره لصفر فيخرج 1970 كتاريخ شرعي (تدريب 05:56)
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError('cairoNowParts: invalid date');
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: TIME_ZONE,
     year: 'numeric',
@@ -413,7 +415,10 @@ const settingsKeyFoldCte = () => {
     reps.push([0xFF21 + i, String.fromCharCode(97 + i)]);
     reps.push([0xFF41 + i, String.fromCharCode(97 + i)]);
   }
-  for (const cp of [8203, 8204, 8205, 65279, 8288, 173, 8206, 8207, 1564, 8292, 847]) reps.push([cp, '']);
+  // قائمة Cf كاملة تقريبًا: U+2061/U+202A/U+180E في مفتاح إعدادات لا
+  // يُجلب ولا يُشخَّص فيُتجاهل قصد الإخفاء صامتًا (مراجعة 05:56)
+  for (const cp of [0x00AD,0x034F,0x061C,0x115F,0x1160,0x17B4,0x17B5,0x180B,0x180C,0x180D,0x180E,0x180F,0x200B,0x200C,0x200D,0x200E,0x200F,0x202A,0x202B,0x202C,0x202D,0x202E,0x2060,0x2061,0x2062,0x2063,0x2064,0x2066,0x2067,0x2068,0x2069,0x206A,0x206B,0x206C,0x206D,0x206E,0x206F,0x3164,0xFE00,0xFE01,0xFE02,0xFE03,0xFE04,0xFE05,0xFE06,0xFE07,0xFE08,0xFE09,0xFE0A,0xFE0B,0xFE0C,0xFE0D,0xFE0E,0xFE0F,0xFEFF,0xFFA0,0xFFF0,0xFFF1,0xFFF2,0xFFF3,0xFFF4,0xFFF5,0xFFF6,0xFFF7,0xFFF8,0xFFF9,0xFFFA,0xFFFB,0x0600,0x0601,0x0602,0x0603,0x0604,0x0605,0x06DD,0x070F,0x0890,0x0891,0x08E2,0x2065,0x13430,0x13431,0x13432,0x13433,0x13434,0x13435,0x13436,0x13437,0x13438,0x1BCA0,0x1BCA1,0x1BCA2,0x1BCA3,0x1D173,0x1D174,0x1D175,0x1D176,0x1D177,0x1D178,0x1D179,0x1D17A,0xE0001]) reps.push([cp, '']);
+  for (let cp = 0xE0020; cp <= 0xE007F; cp += 1) reps.push([cp, '']); // وسم U+E0061 في مفتاح إعدادات (مراجعة 05:56)
   let cte = 's0 AS (SELECT key, value, key AS k FROM settings)';
   let stage = 0;
   for (let i = 0; i < reps.length; i += 9) {
@@ -446,7 +451,7 @@ export async function getSettings(env) {
   // تفسير (مراجعة 17:56): علم نوع فاسد صريح يصل المشرف/المالك.
   const typeInvalidKeys = new Set(); const nearMatchKeys = new Set();
   for (const r of results) {
-    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\u200B-\u200F\u2060\u2064\u034F\u00AD\u061C\uFEFF]/g, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD اختفى بلا تشخيص (مراجعة 20:26)
+    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD/U+2061 اختفى أو شُخّص مشوّهًا (مراجعة 20:26 و05:56)
     if (typeof r.value !== 'string') {
       typeInvalidKeys.add(r.key);
       console.error('settings value non-text type:', r.key);
@@ -1181,6 +1186,9 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     {
       chat_id: chatId,
       text,
+      // رابط يفلت لأي نص (اسم/عنوان) كان Telegram يجلبه لمعاينة من طرف
+      // ثالث داخل محادثة خاصة (بحث 05:56): المعاينة مطفأة عند حد الإرسال.
+      link_preview_options: { is_disabled: true },
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       // رد بلا message_thread_id يهبط في General والمستخدم في موضوعه
       // (تدريب 05:56 منفذ): عنوان الرد جزء من سياق الطلب.
@@ -1196,6 +1204,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
     return checkResult(await tg(env, 'sendMessage', {
       chat_id: chatId,
       text,
+      link_preview_options: { is_disabled: true },
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     }, fetchFn), null); // بديل بلا موضوع عمدًا فلا يُشترط موضوع في نتيجته
   }
@@ -1377,6 +1386,7 @@ const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
   .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => HOMOGLYPHS[c])
   .toLowerCase()
+  .replace(/[\p{M}\p{Cf}]/gu, '') // İ تخفض لـi+U+0307 بعد التجريد الأول فتوأمها يفلت (تدريب 05:56)
   .replace(/rn/g, 'm').replace(/0/g, 'o').replace(/[1l]/g, 'i'); // ملتبسات ASCII اليومية 0/O وrn/m و1/l/I توائم بلا مميّز (تدريب 05:26)
 export const nameKeyOf = (name) => normalizeNameKey(safeName(name));
 // مفتاح التسمية النهائية بلا قصّ safeName: قصّ 64 حرفًا أخفى مميّز (#id)
@@ -2052,6 +2062,7 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
           chat_id: ctx.chatId,
           message_id: ctx.messageId,
           text,
+          link_preview_options: { is_disabled: true },
           ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         },
         fetchFn,
@@ -2708,7 +2719,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           (date > cairoNowParts().date && rawStatus !== 'none') || // مسح مستقبلي مسموم مسموح (مراجعة 01:26)
           (date < INITIATIVE_START && rawStatus !== 'none') || // مسح تصحيحي قبل البداية فقط (مراجعة 15:26)
           !/^\d+$/.test(pid ?? '') || // 0x2 و2.0 كانتا تكتبان مشارك 2
-          Number(pid) <= 0 ||
+          !Number.isSafeInteger(Number(pid)) || Number(pid) <= 0 || // pid أربعين خانة وصل الاستعلام قبل رفض الكتابة (مراجعة 05:56)
           !['present', 'absent', 'none'].includes(rawStatus)
         ) {
           await answerCallback('طلب غير صالح.');
@@ -3354,7 +3365,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       // جملة) كان يقع في القائمة العامة فيظن المالك إنه اتنفذ (تدريب
       // 08:26 منفذ): لا تنفيذ لمضمّن أبدًا، ورد صريح بسبب عدم التنفيذ.
       await sendMessage(env, chatId, 'النص ده شكله أمر لكنه ما اتنفذش — الأوامر لازم تتبعت لوحدها بصيغتها بالظبط (زي /today أو /adduser ...) من غير نسخ جوه جملة أو علامات ترقيم بعدها.', mainMenu(env, user), fetchFn, threadId);
-    } else if (/^\/[A-Za-z_]/.test(text)) {
+    } else if (/^\/\S/.test(text)) { // /تسجيل و/123 سقطا للقائمة بلا «ما اتنفذش» (مراجعة 05:56)
       // أمر مجهول رجع القائمة العامة بلا قول إنه ما اتنفذش (مراجعة
       // 18:26 منفذة): تنبيه صريح قبل القائمة.
       await sendMessage(env, chatId, 'الأمر ده غير معروف وما اتنفذش — الأوامر المعروفة في القائمة تحت.', mainMenu(env, user), fetchFn, threadId);

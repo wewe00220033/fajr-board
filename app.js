@@ -1,4 +1,4 @@
-/* fajr-ui v126
+/* fajr-ui v127
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1050,6 +1050,9 @@ function renderRecord() {
   const hint = $('recordHint');
   if (future) {
     hint.textContent = state.participants.some((p) => statusOn(date, p.id)) ? 'اليوم ده لسه جاي وفيه سجل مستقبلي شاذ — تقدر تمسحه مسحًا تصحيحيًا، والتسجيل بيفتح لما ييجي يومه.' : 'اليوم ده لسه جاي — التسجيل بيفتح لما ييجي يومه.';
+  } else if (isBeforeStart(date)) {
+    // يوم قبل بداية التسجيل المضبوطة: أزرار معطلة بلا تفسير (مراجعة 05:56)
+    hint.textContent = 'اليوم ده قبل بداية التسجيل (' + formatDate(knownStart()) + ') — التسجيل مقفول هنا، والمسح تصحيحي بس لو فيه سجل شاذ.';
   } else if (!admin) {
     hint.textContent = 'إنت في وضع المشاهدة: تقدر تتنقل بين الأيام' + (state.settings.showTable ? ' وتشوف الجدول' : '') + '، والتسجيل من دخول المشرف فوق.';
   } else if (isMissingDay(date)) {

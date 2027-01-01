@@ -265,7 +265,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // رغم تطبيع ما وصل (مراجعة 22:26 منفذة): الترشيح نفسه مطبَّع في SQL.
   const normDateSql = (col) => [...'０１２３４５６７８９'].reduce(
     (e, ch, i) => `replace(${e}, '${ch}', '${i}')`,
-    ['8203', '8204', '8205', '65279', '8288', '173', '8206', '8207', '1564']
+    // Cf إضافية (U+2061/U+202A/U+180E/U+0600) في تاريخ سجل كانت تمنع
+    // الجلب فيتكرر التذكير (مراجعة 05:56)؛ العمق محدود ضد parser stack
+    ['8203', '8204', '8205', '65279', '8288', '173', '8206', '8207', '1564',
+      '8289', '8290', '8291', '8298', '8300', '6158', '8234', '8235', '8236', '8237', '8238', '1536']
       .reduce((e, c) => `replace(${e}, char(${c}), '')`, col));
   const sentRows = assertD1Read(await env.DB.prepare(
     `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ? OR trim(${normDateSql('date')}, ${SQL_WS}) = ?`,

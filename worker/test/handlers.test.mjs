@@ -7037,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "498"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "500"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 498,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 500,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7181,4 +7181,46 @@ test('حارس الخطة 05:26: مشتقة سر عربي مفصولة بعرب�
     { id: 5, name: 'Karma1' }, { id: 6, name: 'Karmal' }, { id: 7, name: 'KarmaI' },
   ]);
   for (const [id, label] of labels) assert.match(label, new RegExp(`\\(#${id}\\)$`), `توأم ASCII بلا مميّز: ${label}`);
+});
+
+test('حارس الخطة 05:56: معاينة روابط مطفأة وتوأم İ وتاريخ فاسد وأمر عربي ومفتاح Cf', async () => {
+  const { cairoNowParts, getSettings, handleUpdate, nameKeyOf, sendMessage } = await import('../src/bot.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  // معاينة الروابط مطفأة سلوكيًا في الإرسال، ومثبتة في الأسطح الثلاثة
+  const bodies = [];
+  const fetchFn = async (url, init) => { bodies.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 }, text: JSON.parse(init.body).text } }), { headers: { 'content-type': 'application/json' } }); };
+  await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'شوف https://example.com/x', undefined, fetchFn);
+  assert.deepEqual(bodies[0].link_preview_options, { is_disabled: true }, 'معاينة رابط حية في sendMessage');
+  const botSrc = readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.equal((botSrc.match(/link_preview_options: \{ is_disabled: true \}/g) || []).length, 3, 'سطح إرسال/تعديل بلا إطفاء معاينة');
+  // توأم İ/i وترتيب التطبيع
+  assert.equal(nameKeyOf('İbrahim'), nameKeyOf('ibrahim'), 'توأم İ بلا مميّز');
+  const labels = displayLabels([{ id: 1, name: 'İbrahim' }, { id: 2, name: 'ibrahim' }]);
+  for (const [id, label] of labels) assert.match(label, new RegExp(`\\(#${id}\\)$`), 'توأم İ في التسميات بلا مميّز');
+  // تاريخ فاسد لا يتحول 1970
+  for (const bad of [null, [], true, new Date(NaN), '2027-01-01']) {
+    assert.throws(() => cairoNowParts(bad), /invalid date/, 'قيمة فاسدة صارت تاريخًا');
+  }
+  // قاعدة حقيقية: أمر عربي مجهول + مفتاح إعدادات بـCf يُجلب ويُشخَّص
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO settings (key, value) VALUES (?, '0')").run('showTable\u2061');
+  const mkDb = (d) => ({ prepare: (sql) => ({ bind(...a) { this.a = a; return this; },
+    async all() { return { results: d.prepare(sql).all(...(this.a ?? [])) }; },
+    async first() { return d.prepare(sql).get(...(this.a ?? [])) ?? null; },
+    async run() { const r = d.prepare(sql).run(...(this.a ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) });
+  const settings = await getSettings({ DB: mkDb(db) });
+  assert.ok((settings.settingsNearMatchKeys ?? []).includes('showTable') || settings.showTable === false,
+    'مفتاح إعدادات بـU+2061 لم يُجلب ولا شُخّص');
+  const sent = [];
+  const fetch2 = async (url, init) => { const b = JSON.parse(init.body); sent.push(b);
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: b.chat_id ?? 999 }, text: b.text } }), { headers: { 'content-type': 'application/json' } }); };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: mkDb(db) };
+  await handleUpdate({ update_id: 56001, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/تسجيل' } }, envBot, fetch2);
+  assert.match(sent.at(-1).text, /غير معروف وما اتنفذش/, 'أمر عربي سقط للقائمة بلا تنبيه');
+  await handleUpdate({ update_id: 56002, message: { message_id: 2, from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/123' } }, envBot, fetch2);
+  assert.match(sent.at(-1).text, /غير معروف وما اتنفذش/, 'أمر رقمي سقط للقائمة بلا تنبيه');
+  db.close();
 });
