@@ -37,7 +37,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "554"
+          FAJR_MIN_TESTS: "558"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -53,10 +53,10 @@ jobs:
       # وحده عدّى أخضر (طفرة M5 فحص 23:26 تسربت).
       - name: Minimum assertion floors
         env:
-          FAJR_MIN_ASSERTS_AGREEMENT: "1362"
-          FAJR_MIN_ASSERTS_HANDLERS: "1281"
+          FAJR_MIN_ASSERTS_AGREEMENT: "1366"
+          FAJR_MIN_ASSERTS_HANDLERS: "1288"
           FAJR_MIN_ASSERTS_REMINDERS: "210"
-          FAJR_MIN_ASSERTS_STREAKS: "141"
+          FAJR_MIN_ASSERTS_STREAKS: "146"
         run: |
           test "$(grep -o 'assert\.' test/agreement.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_AGREEMENT"
           test "$(grep -o 'assert\.' worker/test/handlers.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_HANDLERS"
@@ -64,7 +64,7 @@ jobs:
           test "$(grep -o 'assert\.' worker/test/streaks.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_STREAKS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "793"
+          FAJR_MIN_TASKS: "794"
         run: |
           test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 

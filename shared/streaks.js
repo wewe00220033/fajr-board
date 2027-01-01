@@ -86,9 +86,12 @@ export function normalizeStatus(value) {
   // كلمة مكررة حرفيًا («غائب غائب» لصق يدوي) سقطت مجهولة فلا حماية
   // غياب ولا تصفير سلسلة (تدريب 12:26): التكرار المطابق وحده يُطوى،
   // والمتعارض («حاضر غائب») يبقى مجهولًا.
-  const half = bare.indexOf(' ');
-  if (half > 0 && bare.slice(0, half) === bare.slice(half + 1)) {
-    const rep = STATUS_ALIASES.get(bare.slice(0, half));
+  // نفي متعدد الكلمات مكرر («غير حاضر غير حاضر») قطع عند أول مسافة
+  // فبقي مجهولًا هنا وغائبًا في SQL فخلية عالقة لا تُصحَّح (مراجعة
+  // 15:26): نقطة المنتصف لا أول مسافة، والنصفان متطابقان تمامًا.
+  const mid = (bare.length - 1) / 2;
+  if (Number.isInteger(mid) && bare[mid] === ' ' && bare.slice(0, mid) === bare.slice(mid + 1)) {
+    const rep = STATUS_ALIASES.get(bare.slice(0, mid));
     if (rep) return rep;
   }
   for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT], ['☑', STATUS.PRESENT],

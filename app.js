@@ -1,4 +1,4 @@
-/* fajr-ui v145
+/* fajr-ui v146
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -325,8 +325,8 @@ function normalizeBoard(data, demo = false) {
           ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').replace(/\s+/g, ' ').trim() : '';
         const norm = normRaw.replace(/[()[\]{}<>«»\x22\x27]/g, '').replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '') || normRaw; // أقواس كليًا+ترقيم طرفي كـshared (06:26+10:26)
         const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
-          const half = norm.indexOf(' '); // كلمة مكررة كـshared/SQL (تدريب 12:26)
-          if (half > 0 && norm.slice(0, half) === norm.slice(half + 1) && aliasTable[norm.slice(0, half)]) return aliasTable[norm.slice(0, half)];
+          const mid = (norm.length - 1) / 2; // نفي متعدد الكلمات مكرر: منتصف لا أول مسافة كـshared/SQL (مراجعة 15:26)
+          if (Number.isInteger(mid) && norm[mid] === ' ' && norm.slice(0, mid) === norm.slice(mid + 1) && aliasTable[norm.slice(0, mid)]) return aliasTable[norm.slice(0, mid)];
           for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['☑','present'],['❌','absent'],['❎','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent']]) {
             let word = norm; let stripped = 0; // رمز مضاعف غير إيموجي كـshared (مراجعة 12:26)
             while (stripped < 2 && word) {

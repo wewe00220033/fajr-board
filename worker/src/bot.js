@@ -275,8 +275,11 @@ const derivedSecretForms = (k, v) => {
     const decBytes = [...bytes].join(',');
     const binBytes = [...bytes].map((b) => b.toString(2).padStart(8, '0')).join(' ');
     const octEscapes = [...bytes].map((b) => '\\' + b.toString(8).padStart(3, '0')).join('');
+    // ROT47 وbase32hex قياسيان قابلان للفك فلتا من العائلة (مراجعة 15:26)
+    const rot47 = v.replace(/[!-~]/g, (c) => String.fromCharCode(33 + (c.charCodeAt(0) - 33 + 47) % 94));
+    const b32hex = (() => { const A = '0123456789ABCDEFGHIJKLMNOPQRSTUV'; let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; })();
     const derivedForms = derived && v.length >= 4
-      ? [a85, b58, b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
+      ? [a85, b58, b32, b32.toLowerCase(), b32hex, b32hex.toLowerCase(), rot47, qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
          rot13, atbash, dblB64, dblB64.replace(/=+$/, ''), ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
       : [];
@@ -305,7 +308,9 @@ export const scrubSecrets = (env, text) => {
   // NFD قبل التجريد: NFKC أولًا يركّب A+U+0301 في حرف واحد فتختفي
   // العلامة ويتغير الحرف فلا تطابق (فحص 07:56).
   const squash = (s) => s.normalize('NFD')
-    .replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}\u00AD]/gu, '')
+    // تطويل U+0640 حرف Lm لا علامة فبقي فاصلًا يخفي السر المقسوم به
+    // وحده بين كل الفواصل المجرّبة (تدريب 15:26): يُجرَّد كـnameKeyOf.
+    .replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}\u00AD\u0640]/gu, '')
     .normalize('NFKC');
   // ترميز percent مزدوج وكيانات HTML رقمية مرّت بفكّ واحد (مراجعة
   // 06:26 منفذة): فكّ متكرر بحدّ وكيانات عشرية/ست عشرية قبل المطابقة.
@@ -1138,7 +1143,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_TIMEOUT_MS) {
   // توكن مشوّه فيه ../ كان يحوّل sendMessage لـgetMe ويُحسب «وصل»
   // (مراجعة 01:26 منفذة): صيغة BotFather فقط، فشل مغلق قبل أي نداء.
-  if (!/^\d+:[A-Za-z0-9_-]+$/.test(String(env.BOT_TOKEN ?? '').trim())) {
+  if (!/^[1-9]\d*:[A-Za-z0-9_-]+$/.test(String(env.BOT_TOKEN ?? '').trim())) { // صفر بادئ معرّف بوت مستحيل كـreadiness (مراجعة 15:26)
     throw new Error('BOT_TOKEN صيغته غلط — لازم يكون بصيغة رقم:سر من BotFather.');
   }
   // خطأ تسلسل الحمولة (BigInt) صُنّف غامضًا كأنه قد وصل فحبس حجز
@@ -1357,16 +1362,18 @@ export function allowedOrigin(env) {
   if (!raw || !rawUrlIdentityOk(raw, ['', '/'])) return null;
   try {
     const url = new URL(raw);
+    // نقطة أخيرة في المضيف (example.com.) قيمة لصق معقولة كانت تكسر
+    // مطابقة Origin المتصفح صامتًا وزر اللوحة يخفي الكسر (مراجعة 13:26).
+    // القصّ قبل حساب local: localhost. رُفضت لأن local حُسبت قبل القصّ
+    // فبقي المضيف بلا نقطة وسقط في فحص DNS (مراجعة 15:26).
+    if (url.hostname.endsWith('.')) url.hostname = url.hostname.slice(0, -1);
+    if (url.hostname.endsWith('.')) return null; // نقطتان أخيرتان: البوت قبله والأصل كسر CORS (مراجعة 19:56)
     // http على 127.0.0.1 كان مرفوضًا وftp://localhost مقبولًا (مراجعة
     // 05:56 منفذة): مخططات صريحة، http للمحلي فقط بكل صيغه.
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname); // hostname يعيد [::1] بالأقواس (مراجعة 06:26 منفذة)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/' && url.pathname !== '') return null;
-    // نقطة أخيرة في المضيف (example.com.) قيمة لصق معقولة كانت تكسر
-    // مطابقة Origin المتصفح صامتًا وزر اللوحة يخفي الكسر (مراجعة 13:26).
-    if (url.hostname.endsWith('.')) url.hostname = url.hostname.slice(0, -1);
-    if (url.hostname.endsWith('.')) return null; // نقطتان أخيرتان: البوت قبله والأصل كسر CORS (مراجعة 19:56)
     // منفذ 0 ومضيف بنقطة بادئة/شرطة سفلية/بلا نقطة عدّوا صامتًا فالصحة
     // خضراء فوق رابط ميت (تدريب 07:26): new URL يثبت التحليل لا القانونية.
     if (url.port === '0') return null;

@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v145';
+const CACHE = 'fajr-board-v146';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=145',
-  'app.js?v=145',
+  'styles.css?v=146',
+  'app.js?v=146',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -109,10 +109,16 @@ const bundleVersionOk = (html, version) => {
   // هوية ميتة وتحذف السابق السليم (مراجعة 14:56): أي http-equiv refresh
   // أو CSP بـ'none' على script/default رفض.
   for (const mm of bare.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = mm[0].toLowerCase();
-    if (/http-equiv\s*=\s*["']?\s*refresh\b/.test(tag)) return false;
-    if (/http-equiv\s*=\s*["']?\s*content-security-policy\b/.test(tag)
-      && /(?:script-src|default-src)[^"']*'none'/.test(tag)) return false;
+    // كيانات في الوسم (ref&#114;esh) فكّها المتصفح وتجاهلها المسح،
+    // وCSP بلا 'self' قتلت app.js وعدّت لأن الفحص طلب 'none' بس
+    // (مراجعة 15:26): فكّ كيانات رقمية قبل الفحص، وأي refresh/CSP
+    // رفض كامل لحد ما مهمة 60 تعرّف CSP شرعية للوحة.
+    const tag = mm[0].toLowerCase()
+      .replace(/&#x([0-9a-f]+);?/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+      .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d)))
+      .replace(/&(tab|newline|colon|sol|equals|quot|apos|amp|lt|gt);/g,
+        (_, n) => ({ tab: '\t', newline: '\n', colon: ':', sol: '/', equals: '=', quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' })[n]);
+    if (/http-equiv\s*=\s*["']?\s*(?:refresh|content-security-policy)\b/.test(tag)) return false;
   }
   if (/<plaintext(?=[\s/>])/i.test(bare)) return false; // بقية المستند نص فالمراجع بعده لا تُجلب (مراجعة 12:56)
   const refs = [];

@@ -544,10 +544,13 @@ export default {
         // خضراء (مراجعة 20:56): صيغة قانونية ومختلف عن معرّف البوت.
         const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
         let ready = Boolean(env.DB && /^[1-9]\d{0,14}$/.test(ownerRaw)
-          && ownerRaw !== String(secrets[2] ?? '').split(':')[0]
+          // مقارنة نصية: توكن بصفر بادئ (0123:) جعل المالك 123 هو البوت
+          // نفسه وreadiness خضراء والمالك مقفول بره (مراجعة 15:26):
+          // مقارنة رقمية وصيغة معرّف بوت قانونية بلا صفر بادئ.
+          && Number(ownerRaw) !== Number(String(secrets[2] ?? '').split(':')[0])
           && secrets.every((s) => typeof s === 'string' && s)
           && new Set(secrets).size === secrets.length
-          && /^\d+:[A-Za-z0-9_-]+$/.test(secrets[2])
+          && /^[1-9]\d*:[A-Za-z0-9_-]+$/.test(secrets[2])
           && !secrets.some((s) => secretIsPublic(env, s))
           // روابط/أوامر موجهة مكسورة وreadiness خضراء (مراجعة 06:26):
           // BOARD_URL/ALLOWED_ORIGIN صالحان معًا وBOT_USERNAME بصيغة بوت.

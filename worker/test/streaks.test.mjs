@@ -375,3 +375,15 @@ test('حارس الخطة 14:56: مثنى مؤنث ونفي جمع الحالة 
   assert.equal(normalizeStatus('ناقصات'), STATUS.MISSING);
   assert.equal(normalizeStatus('لسه جايتين'), STATUS.FUTURE);
 });
+
+test('حارس الخطة 15:26: نفي متعدد الكلمات مكرر يطوى من المنتصف كـSQL', () => {
+  // «غير حاضر غير حاضر» كانت مجهولة هنا وغائبة في SQL فخلية عالقة
+  // لا تُصحَّح من أي سطح (مراجعة 15:26): الطيّ بنقطة المنتصف.
+  for (const w of ['غير حاضر غير حاضر', 'مش موجود مش موجود', 'لم يحضر لم يحضر', 'لسه جاي لسه جاي']) {
+    assert.notEqual(normalizeStatus(w), null, w);
+  }
+  assert.equal(normalizeStatus('غير حاضر غير حاضر'), STATUS.ABSENT);
+  assert.equal(normalizeStatus('لسه جاي لسه جاي'), STATUS.FUTURE);
+  assert.equal(normalizeStatus('غير حاضر غير حاضرة'), null, 'نصفان مختلفان لا يطويان');
+  assert.equal(normalizeStatus('حاضر غائب'), null, 'المتعارض يبقى مجهولًا');
+});

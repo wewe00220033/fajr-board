@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "554"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "558"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 554,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 558,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7890,4 +7890,35 @@ test('حارس الخطة 14:56: مفاتيح إعدادات underscore/camel ت
   assert.ok(settings.settingsNearMatchKeys.includes('start_date'), 'startDate ابتُلعت بلا تشخيص');
   assert.ok(settings.settingsNearMatchKeys.includes('title'), 'title. ابتُلعت بلا تشخيص');
   assert.equal(settings.showStreaks, true, 'قيمة مفتاح شبه مطابق طُبّقت صامتًا');
+});
+
+test('حارس الخطة 15:26: ROT47 وbase32hex وتطويل فاصل تُحجب وlocalhost. أصل صالح', () => {
+  const secret = 'Ab3-xY9_qW7zK2mN8pR4sT6v';
+  const envS = { ADMIN_TOKEN: secret };
+  const rot47 = secret.replace(/[!-~]/g, (c) => String.fromCharCode(33 + (c.charCodeAt(0) - 33 + 47) % 94));
+  assert.ok(scrubSecrets(envS, `x ${rot47} y`).includes('محجوب'), 'ROT47 مرّت قابلة للفك');
+  const bytes = new TextEncoder().encode(secret);
+  const b32hex = (() => { const A = '0123456789ABCDEFGHIJKLMNOPQRSTUV'; let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; })();
+  assert.ok(scrubSecrets(envS, `x ${b32hex} y`).includes('محجوب'), 'base32hex مرّت قابلة للفك');
+  assert.ok(scrubSecrets(envS, `x ${b32hex.toLowerCase()} y`).includes('محجوب'), 'base32hex صغيرة مرّت');
+  // تطويل U+0640 حرف لا علامة فكان الفاصل الوحيد الذي يخفي السر (تدريب 15:26)
+  assert.ok(scrubSecrets(envS, `x ${secret.slice(0, 8)}\u0640${secret.slice(8)} y`).includes('محجوب'), 'سر مقسوم بتطويل مرّ');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://localhost.:8787' }), 'http://localhost:8787');
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'https://localhost.' }), 'https://localhost');
+});
+
+test('حارس الخطة 15:26: مالك هو البوت بصفر بادئ في التوكن readiness حمراء', async () => {
+  const envR = {
+    DB: {},
+    VIEW_TOKEN: 'view-9f8e7d6c5b4a39281706f5e4d3c2b1a0',
+    ADMIN_TOKEN: 'admin-1a2b3c4d5e6f708192a3b4c5d6e7f809',
+    BOT_TOKEN: '0123:abcDEF123_-xyzABC456_-defGHI789',
+    WEBHOOK_SECRET: 'hook-0a1b2c3d4e5f60718293a4b5c6d7e8f9',
+    OWNER_TELEGRAM_ID: '123',
+    BOARD_URL: 'https://example.com/fajr-board/',
+    ALLOWED_ORIGIN: 'https://example.com',
+    BOT_USERNAME: 'fajr_board_bot',
+  };
+  const res = await worker.fetch(new Request('https://x.test/'), envR);
+  assert.equal(res.status, 503, 'مالك=بوت بصفر بادئ وreadiness خضراء');
 });
