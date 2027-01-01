@@ -858,7 +858,7 @@ test('حارس الخطة: أزرار تبديل صلاحيات مستخدم ا�
   // طفرة 08:56: can_edit = can_edit خلّى زرار سحب صلاحية التسجيل
   // بلا أثر والمستخدم يفضل يقدر يسجّل، والاختبارات خضراء.
   const { handleUpdate } = await import('../src/bot.js');
-  const fake = fakeDb();
+  const fake = fakeDb({ settingsRows: [{ key: 'ugen:555', value: '0' }] });
   const envT = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
@@ -998,7 +998,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
   // طفرة 10:56: حذف AND role != 'owner' من urole عدّى، ومالك DB كان
   // قابلًا للتخفيض لـviewer بضغطة زر.
   const { handleUpdate } = await import('../src/bot.js');
-  const fake = fakeDb();
+  const fake = fakeDb({ settingsRows: [{ key: 'ugen:555', value: '0' }] });
   const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
     headers: { 'content-type': 'application/json' },
   });
@@ -1595,6 +1595,7 @@ test('حارس الخطة: إعادة تشغيل المخطط لا تمسح تع
   const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '111:secret', DB };
   const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }),
     { headers: { 'content-type': 'application/json' } });
+  db.prepare("INSERT INTO settings (key, value) VALUES ('ugen:555', '0')").run(); // صف جيل صفر: بلا صف الزر قديم (11:26)
   let pressData = 'urole:555:admin:0';
   const press = (id) => handleUpdate(
     { callback_query: { id, from: { id: 999 }, data: pressData,
@@ -1958,7 +1959,7 @@ test('حارس الخطة: إعادة تسليم زر تعطيل لا تفعّل
   // تدريب/مراجعة 01:56 منفذة: uactive قلب أعمى، start_date=1026 سلسلة
   // 365269، و/board please ابتلع في القائمة العامة.
   const { handleUpdate } = await import('../src/bot.js');
-  const fake = fakeDb();
+  const fake = fakeDb({ settingsRows: [{ key: 'ugen:555', value: '0' }] });
   const envT = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
   const sent = [];
   const fetchFn = async (url, opts) => {
@@ -3642,7 +3643,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
   };
   const writes = [];
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
-    async all() { return { results: sql.includes('telegram_users') ? Object.values(users) : [] }; },
+    async all() { return { results: sql.includes('telegram_users') ? Object.values(users) : sql.includes('FROM settings') ? [{ key: this.args?.[0], value: '0' }] : [] }; },
     async first() { return sql.includes('telegram_users') ? (users[this.args?.[0]] ?? null) : null; },
     async run() { writes.push(sql);
       if (sql.includes('processed_updates')) return { success: true, meta: { changes: 1 } };
@@ -4342,6 +4343,7 @@ test('حارس الخطة: مرساة بوت ثابتة ودور ZWNJ ومكرر
     },
     async all() {
       if (sql.includes('FROM telegram_users')) return { results: [{ ...staleRow }] };
+      if (sql.includes('FROM settings')) return { results: [{ key: 'ugen:555', value: '0' }] };
       return { results: [] };
     },
     async run() {
@@ -4395,7 +4397,7 @@ test('حارس الخطة: ustale SQL صالح وغياب meta فشل وصلاح
   const DB = { prepare: (sql) => { sqls.push(sql); return {
     bind() { return this; },
     async first() { return sql.includes('FROM telegram_users') ? { ...row } : null; },
-    async all() { return { results: sql.includes('FROM telegram_users') ? [{ ...row }] : [] }; },
+    async all() { return { results: sql.includes('FROM telegram_users') ? [{ ...row }] : sql.includes('FROM settings') ? [{ key: 'ugen:555', value: '0' }] : [] }; },
     async run() { return { success: true, meta: { changes: 1 } }; },
   }; } };
   const sent = [];
@@ -4688,6 +4690,7 @@ test('حارس الخطة: مشاهد والكل حاضر وustale وهمي وme
   assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'ugen:424242'").get(), undefined,
     'ustale خلق صف جيل لهدف وهمي');
 
+  db.prepare("INSERT INTO settings (key, value) VALUES ('ugen:123', '0')").run(); // صف جيل صفر (11:26)
   casNoMeta = true;
   const ambiguous = await pressAs(999, 'uview:123:1:0');
   casNoMeta = false;
@@ -4823,8 +4826,8 @@ test('حارس الخطة: أنواع مغلّف Telegram كاملة وبياض 
   const staleRole = await handleUpdate({ callback_query: { id: 'v2', from: { id: 999 }, data: 'urole:55555:admin:0',
     message: { message_id: 1, chat: { id: 999, type: 'private' } } } }, envBot, fetchFn);
   assert.equal(staleRole.reason, 'unknown-role', 'زر دور قديم على مجهول اتشخّص غلط');
-  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'ugen:55555'").get(), undefined,
-    'زر دور ميت حرق الجيل');
+  assert.ok(Number(db.prepare("SELECT value FROM settings WHERE key = 'ugen:55555'").get()?.value) > 1,
+    'زر دور ميت حرق الجيل (البذرة الزمنية من الشاشة مش حجز)');
   assert.equal(db.prepare('SELECT role FROM telegram_users WHERE telegram_id = 55555').get().role, 'superuser');
   // مشرف تسجيل بلا مشاهدة يرى سبب اختفاء زر رابط المشرف.
   sent.length = 0;
@@ -6923,12 +6926,12 @@ test('حارس الخطة 01:26: عناصر fitTelegramText وتصادم تسم�
 test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأساس والترتيب وreadiness بأنواع أعمدة', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0), name TEXT, base_streak INTEGER DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
-    CREATE TABLE records (date TEXT CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER REFERENCES participants (id), status TEXT CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
-    CREATE TABLE reminder_log (date TEXT, slot TEXT CHECK (slot IN ('morning', 'evening')), sent_at TEXT, PRIMARY KEY (date, slot));
-    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT DEFAULT '', role TEXT DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
-    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, claim_token TEXT, done INTEGER DEFAULT 0 CHECK (done IN (0, 1)));
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0), name TEXT NOT NULL, base_streak INTEGER NOT NULL DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)));
+    CREATE TABLE records (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER NOT NULL REFERENCES participants (id), status TEXT NOT NULL CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
+    CREATE TABLE reminder_log (date TEXT NOT NULL, slot TEXT NOT NULL CHECK (slot IN ('morning', 'evening')), sent_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, slot));
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER NOT NULL DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER NOT NULL DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)));
+    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime('now')), claim_token TEXT, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)));
     INSERT INTO participants VALUES (1, 'سليم', '१७', '٢', 1), (2, 'أحمد', 0, 1, 1);
     INSERT INTO settings VALUES ('ｔｉｔｌｅ​', 'عنوان مقصود'), ('showStreaks', '१');`);
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
@@ -6997,7 +7000,7 @@ test('حارس الخطة 02:56: ملاحظة قص بلا بند معروض وع
   const reserved = fitTelegramText(['ر'.repeat(3400)], ['ب'.repeat(200)], [], 'ن'.repeat(500));
   assert.ok(reserved.includes('ن'.repeat(500)), 'حجز shown=0 غائب فالملاحظة اتقصت أو اختفت');
   const colsOf = (extra) => [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','claim_token','done']]]
-    .flatMap(([t,cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: 0, dflt_value: ({ 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0' })[t + '.' + name] ?? null })))
+    .flatMap(([t,cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: ['records.updated_by', 'processed_updates.claim_token'].includes(t + '.' + name) ? 0 : 1, dflt_value: ({ 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0', 'processed_updates.seen_at': "datetime('now')", 'records.updated_at': "datetime('now')", 'reminder_log.sent_at': "datetime('now')" })[t + '.' + name] ?? null })))
     .concat(extra ? [{ t: 'participants', name: 'tenant', type: 'TEXT', pk: 0, notnull: 1, dflt_value: extra === 'default' ? "''" : null }] : []);
   const envOf = (extra) => ({ BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-0256', ADMIN_TOKEN: 'a-0256', BOT_TOKEN: '424242424:b0256', WEBHOOK_SECRET: 'w-0256',
     DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? colsOf(extra) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
@@ -7039,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "530"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "532"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 530,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 532,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7503,10 +7506,10 @@ test('حارس الخطة 09:56: رمز ملزوق قبل الكلمة وبيا�
 
 test('حارس الخطة 09:56: افتراضيات readiness دلالية لا حرفية', async () => {
   const tables = [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','claim_token','done']]];
-  const dflts = { 'participants.base_streak': '(0)', 'participants.sort': '+0', 'participants.active': "'1'", 'processed_updates.done': '((0))', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''" };
+  const dflts = { 'participants.base_streak': '(0)', 'participants.sort': '+0', 'participants.active': "'1'", 'processed_updates.done': '((0))', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.seen_at': "datetime('now')", 'records.updated_at': "datetime('now')", 'reminder_log.sent_at': "datetime('now')" };
   const mkDb = (extra) => ({ prepare: (sql) => ({ bind() { return this; },
     all: async () => ({ success: true, results: sql.includes('pragma_table_info')
-      ? [...tables.flatMap(([t, cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: 0, dflt_value: dflts[t + '.' + name] ?? null }))), ...(extra ? [extra] : [])]
+      ? [...tables.flatMap(([t, cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: ['records.updated_by', 'processed_updates.claim_token'].includes(t + '.' + name) ? 0 : 1, dflt_value: dflts[t + '.' + name] ?? null }))), ...(extra ? [extra] : [])]
       : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }]
       : sql.includes('pragma_index_list') ? []
       : tables.map(([name]) => ({ name })) }),
@@ -7639,4 +7642,48 @@ test('حارس الخطة 10:56: مركّب رمز ثانٍ وCOLLATE/FK/AUTOINC
     INSERT INTO participants2 SELECT * FROM participants; DROP TABLE participants; ALTER TABLE participants2 RENAME TO participants;`));
   assert.equal((await worker.fetch(new Request('https://x.test/'), equiv.env)).status, 200, 'readiness حمراء كاذبة أمام CHECK مكافئ');
   equiv.d.close();
+});
+
+test('حارس الخطة 11:26: زر ugen صفر بعد حذف الصف وFK CASCADE وseen_at وسر عام مكافئ', async () => {
+  // تدريب 11:26: حذف صف ugen أحيا زر ترقية صفر فوق قرارات أحدث،
+  // وON DELETE CASCADE مرّ فوق readiness خضراء ومسح تاريخ مشارك.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  const mk = (mutate) => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(schema);
+    if (mutate) mutate(db);
+    const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+      async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.args ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+    return { db, DB };
+  };
+  const envOf = (DB) => ({ BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1126', ADMIN_TOKEN: 'a-1126', BOT_TOKEN: '424242424:b1126', WEBHOOK_SECRET: 'w-1126', DB });
+  assert.equal((await worker.fetch(new Request('https://x.test/'), envOf(mk(null).DB))).status, 200, 'readiness حمراء فوق مخطط سليم');
+  const cascade = mk((db) => {
+    db.exec("ALTER TABLE records RENAME TO records_old; CREATE TABLE records (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER NOT NULL REFERENCES participants (id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, participant_id)); DROP TABLE records_old;");
+  });
+  assert.equal((await worker.fetch(new Request('https://x.test/'), envOf(cascade.DB))).status, 503, 'ON DELETE CASCADE فوق readiness خضراء');
+  const noSeen = mk((db) => {
+    db.exec("ALTER TABLE processed_updates RENAME TO pu_old; CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, claim_token TEXT, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))); DROP TABLE pu_old;");
+  });
+  assert.equal((await worker.fetch(new Request('https://x.test/'), envOf(noSeen.DB))).status, 503, 'seen_at بلا NOT NULL/افتراضي فوق readiness خضراء');
+  // زر صفر بلا صف ugen: قديم لا أول استعمال
+  const { db, DB } = mk(null);
+  db.prepare("INSERT INTO telegram_users (telegram_id, display_name, role, can_view, can_edit, active) VALUES (555, 'مشاهد', 'viewer', 1, 0, 1)").run();
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+  const press = (data) => handleUpdate({ callback_query: { id: 'cb-' + data, from: { id: 999 }, data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } }, { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB }, fetchFn);
+  const stale = await press('urole:555:admin:0');
+  assert.equal(stale.reason, 'stale-user-button', 'زر ugen صفر بلا صف نُفّذ');
+  assert.equal(db.prepare('SELECT role FROM telegram_users WHERE telegram_id = 555').get().role, 'viewer', 'زر صفر رقّى مشاهدًا');
+  assert.ok(Number(db.prepare("SELECT value FROM settings WHERE key = 'ugen:555'").get()?.value) > 1, 'شاشة المستخدم لم تبذر جيلًا زمنيًا');
+  db.close();
+  // مراجعة 11:26: صيغ سر عام مكافئة أفلتت
+  const pubEnv = { OWNER_TELEGRAM_ID: '123456789', BOT_USERNAME: 'fajr_board_bot', BOARD_URL: 'https://xn--mgbh0fb.com/board' };
+  for (const form of ['telegram.dog/fajr_board_bot', '123 456 789', 'مثال.com']) {
+    assert.equal(isPublicSecret(pubEnv, form), true, `صيغة عامة أفلتت: ${form}`);
+  }
 });

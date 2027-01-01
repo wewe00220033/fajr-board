@@ -1,4 +1,4 @@
-/* fajr-ui v137
+/* fajr-ui v138
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1892,7 +1892,7 @@ async function init() {
         }
       } else adminLinkError = (adminLinkError ? adminLinkError + ' ' : '') + 'رابط المشرف فيه توكن بصيغة مرفوضة (مسافة أو عربي) فما اتفعّلش — اطلب رابطًا جديدًا أو غيّر التوكن.'; // رفض صامت كان يمسح الرابط بلا سبب (مراجعة 17:26)
     } else if (/[?;&]admin(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])admin(?:=|&|;|$)/i.test(location.hash)
-      || /[?;&](?:%61dmin|a%64min|ad%6din|adm%69n|admi%6e)(?:=|&|;|$)/i.test(location.search + location.hash)) { // مفتاح مرمّز percent بقى في العنوان بلا تنظيف (مراجعة 22:26)
+      || /(?:^#|[?;&=])(?:%61dmin|a%64min|ad%6din|adm%69n|admi%6e)(?:=|%3d|&|;|$)/i.test(location.search + location.hash) || /(?:^#|[#&;=])admin%3d/i.test(location.hash)) { // مفتاح مرمّز percent في أول الـfragment أو بـ%3d بقى في العنوان بلا تنظيف (مراجعة 11:26)
       // توكن مشرف في ?admin= (تحويل مشاركة/نسخ خاطئ) كان يبقى في العنوان
       // والسجل بلا استهلاك ولا تحذير، وقد سافر لخادم الاستضافة بخلاف
       // #admin= (تدريب 14:26 منفذ): نظّف ولا تستهلك وحذّر بالتدوير.
@@ -1903,7 +1903,7 @@ async function init() {
       }
       // صيغ #ADMIN= و#foo=admin= و#view= المرافق كانت تفضل في العنوان
       // (مراجعة 15:26): تنظيف كل مقطع يحمل admin/view بلا استهلاك.
-      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view|%61dmin|a%64min|ad%6din|adm%69n|admi%6e|%76iew|v%69ew|vi%65w|vie%77)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
+      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:admin|view|%61dmin|a%64min|ad%6din|adm%69n|admi%6e|%76iew|v%69ew|vi%65w|vie%77)(?:=|%3d)[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
         .replace(/^#&+/, '#').replace(/^#$/, ''); // مفتاح مرمّز بأي موضع كان يفلت (مراجعة 22:26)
       let cleaned = true;
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
@@ -1911,7 +1911,7 @@ async function init() {
       // ادعاء المسح عند فشل replaceState كذب يبقي التوكن في العنوان
       // والسجل (مراجعة 23:26): الرسالة شرطية بنجاح التنظيف فعلًا.
       adminLinkError = '⚠ توكن المشرف وصل في رابط بصيغة غير قياسية (?admin= أو #ADMIN=) فما اتفعّلش و' + (cleaned ? 'مسحناه من العنوان' : 'ما قدرناش نمسحه من العنوان — امسحه يدويًا وما تشاركش الرابط ده') + ' — صيغة Query قد تتسجل عند الاستضافة، فلو التوكن حقيقي ومشارك دوّره، واستخدم رابط #admin= من البوت.';
-    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|&|;|$)/i.test(location.hash)) {
+    } else if (/[?;&]view(?:=|&|;|$)/i.test(location.search) || /(?:^#|[#&;=])view(?:=|%3d|&|;|$)/i.test(location.hash) || /(?:^#|[#&;=])(?:%76iew|v%69ew|vi%65w|vie%77)(?:=|%3d|&|;|$)/i.test(location.hash)) { // view مرمّزة في أول الـfragment بلا تنظيف (مراجعة 11:26)
       // ?view=TOKEN بلا رابط مشرف كان يفضل في العنوان والسجل رغم إن
       // الواجهة لا تستهلكه أصلًا (مراجعة 20:26)، وصيغ VIEW/view بلا قيمة
       // أو بعد ; كانت تفلت (مراجعة 20:56).
@@ -1922,7 +1922,7 @@ async function init() {
       }
       // #view=TOKEN في الـfragment كان يفضل في العنوان والسجل (مراجعة 22:26)
       // #foo=view=TOKEN كان يفلت لأن view بعد = (مراجعة 22:56)
-      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:view|%76iew|v%69ew|vi%65w|vie%77)=[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
+      clean.hash = clean.hash.replace(/(^#|[#&;])[^#&;]*(?:view|%76iew|v%69ew|vi%65w|vie%77)(?:=|%3d)[^&;]*/gi, (m, p) => (p === '#' ? '#' : ''))
         .replace(/^#&+/, '#').replace(/^#$/, '');
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); }
       catch (e) { adminLinkError = 'ما قدرناش نمسح رابط المشاهدة من عنوان الصفحة — امسحه من الرابط يدويًا وما تشاركش الرابط ده.'; }

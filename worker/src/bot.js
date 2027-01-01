@@ -96,6 +96,7 @@ const canonPublic = (v) => {
   if (/^[0-9a-f]{32}$/.test(uuid) && (s.includes('-') || s.startsWith('{') || /^[0-9a-f]{32}$/.test(s))) return `uuid:${uuid}`;
   // صيغ عددية مكافئة لرقم عام: مجموعات/علمية/ست عشرية (مراجعة 00:26)
   if (/^\+?\d{1,3}(,\d{3})+$/.test(s)) return s.replace(/[,+]/g, '').replace(/^0+(?=\d)/, '');
+  if (/^\+?\d{1,3}([ \u00a0]\d{3})+$/.test(s)) return s.replace(/[+ \u00a0]/g, '').replace(/^0+(?=\d)/, ''); // رقم مجمّع بمسافات أفلت (مراجعة 11:26)
   if (/^(0x[0-9a-f]+|\+?\d+(\.\d+)?e\+?\d+)$/.test(s)) {
     const n = Number(s);
     if (Number.isSafeInteger(n) && n >= 0) return String(n);
@@ -109,11 +110,11 @@ const canonPublic = (v) => {
       ? s.replace(/^([a-z][a-z0-9+.-]*:)\/?/, '$1//') : s;
   // مضيف عارٍ بمنفذ (host:443) أفلت تجريد المنفذ الافتراضي (مراجعة 21:56)
   const urlLike = /^[a-z][a-z0-9+.-]*:\/\//.test(completed) ? completed
-    : /^[a-z0-9-]+(\.[a-z0-9-]+)+\.?(:\d+)?(\/|$)/.test(completed) ? `https://${completed}` : null;
+    : /^[^\s\/@]+(\.[^\s\/@.]+)+\.?(:\d+)?(\/|$)/.test(completed) ? `https://${completed}` : null; // مضيف عربي عارٍ قبل punycode أفلت (مراجعة 11:26)
   if (!urlLike) return s.replace(/\/+$/, '');
   try {
     const u = new URL(urlLike);
-    const host = u.hostname.replace(/\.$/, '');
+    const host = u.hostname.replace(/\.$/, '').replace(/^(?:telegram\.dog|telegram\.me)$/, 't.me'); // مرآة t.me الرسمية أفلتت (مراجعة 11:26)
     const port = u.port && !((u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80')) ? `:${u.port}` : '';
     let path = u.pathname.split('/').map((seg) => { try { return decodeURIComponent(seg); } catch { return seg; } }).join('/');
     path = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
@@ -2022,7 +2023,20 @@ async function userDetailScreen(env, telegramId) {
   // جيل حالة المستخدم في أزرار الكتابة (تدريب 18:26): زر ترقية قديم
   // بعد حذف وإعادة إضافة مشاهدًا رقّى admin صامتًا؛ القيمة المستهدفة
   // تحمي إعادة التسليم لا قِدَم القصد، والجيل يتبدل مع كل كتابة إدارية.
-  const gen = await userGen(env, telegramId);
+  let gen = await userGen(env, telegramId);
+  if (gen === 0) {
+    // شاشة المستخدم كانت تُصدر أزرار ugen بجیل صفر عند غياب الصف فحذف
+    // الصف أحيا أقدم زر ترقية فوق قرارات أحدث، وشاهد القبر طُبّق على
+    // visgen وحده (تدريب 11:26): تهيئة زمنية كالإظهار بالضبط.
+    const rows0 = await settingGenRows(env, `ugen:${telegramId}`).catch(() => null);
+    if (rows0 && rows0.length === 0) {
+      const seed = Math.floor(Date.now() / 1000);
+      const ins = await env.DB.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)')
+        .bind(`ugen:${telegramId}`, String(seed)).run().catch(() => null);
+      if (ins && ins.success !== false && ins.meta?.changes === 1) gen = seed;
+      else gen = await userGen(env, telegramId);
+    }
+  }
 
   const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
@@ -3082,6 +3096,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               await reply(env, ctx, 'المستخدم ده مش موجود أصلًا — ما اتغيّرش حاجة.', inline([[btn('⬅️ المستخدمين', 'users')]]), fetchFn);
               return { handled: true, reason: 'no-such-user' };
             }
+            if (Number(args[1]) === 0 && (await settingGenRows(env, `ugen:${targetId}`).catch(() => null))?.length === 0) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, `⚠️ الزر ده من شاشة قديمة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'stale-user-button' };
+            } // زر صفر بلا صف ugen قصد قديم لا أول استعمال (تدريب 11:26)
             const staleClaim = await claimSettingGen(env, `ugen:${targetId}`, Number(args[1]));
             if (staleClaim !== true) {
               const screen0 = await userDetailScreen(env, targetId);
@@ -3132,6 +3151,11 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             }
             // زر من شاشة أقدم من آخر قرار إداري (حذف/إعادة إضافة/تغيير)
             // كان يدهس القرار الأحدث صامتًا (تدريب 18:26 منفذ).
+            if (Number(args[2]) === 0 && (await settingGenRows(env, `ugen:${targetId}`).catch(() => null))?.length === 0) {
+              const screen0 = await userDetailScreen(env, targetId);
+              await reply(env, ctx, `⚠️ الزر ده من شاشة قديمة فما اتغيّرش حاجة — راجع الحالة الحالية.\n\n${screen0.text}`, screen0.replyMarkup, fetchFn);
+              return { handled: true, reason: 'stale-user-button' };
+            } // زر صفر بلا صف ugen قصد قديم لا أول استعمال (تدريب 11:26)
             const userClaim = await claimSettingGen(env, `ugen:${targetId}`, Number(args[2]));
             if (userClaim !== true) {
               const screen0 = await userDetailScreen(env, targetId);

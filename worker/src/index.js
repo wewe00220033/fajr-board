@@ -586,9 +586,13 @@ export default {
               // يولّد كل حجز متممًا وreadiness خضراء (تدريب 09:26): دلالة
               // الافتراضيات جزء من جرد البنية لا وجود الأعمدة فقط.
               const dfltOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, x.dflt_value === undefined ? undefined : x.dflt_value === null ? null : normDflt(x.dflt_value)])); // undefined غياب الحقل من موك، وnull الحقيقي من pragma بلا افتراضي
-              const wantDflt = { 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0' };
+              const wantDflt = { 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0', 'processed_updates.seen_at': "datetime('now')", 'records.updated_at': "datetime('now')", 'reminder_log.sent_at': "datetime('now')" }; // seen_at بلا افتراضي: حجز NULL مسحه التنظيف فتنفيذ مزدوج (مراجعة 11:26)
               const defaultsOk = Object.entries(wantDflt).every(([c, v]) => dfltOf.get(c) === undefined || dfltOf.get(c) === v);
-              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking && defaultsOk
+              // NOT NULL للأعمدة المعروفة ذات الدلالة لا الزائدة فقط (مراجعة 11:26)
+              const notnullOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, x.notnull]));
+              const wantNotNull = need.filter((c) => !['records.updated_by', 'processed_updates.claim_token'].includes(c));
+              const notNullOk = wantNotNull.every((c) => notnullOf.get(c) === undefined || Number(notnullOf.get(c)) === 1 || c.endsWith('.id') || c === 'settings.key' || c === 'telegram_users.telegram_id' || c === 'processed_updates.update_id');
+              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking && defaultsOk && notNullOk
                 && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }
             if (ready) {
@@ -666,10 +670,16 @@ export default {
                 // إعدادات) وغياب FK/AUTOINCREMENT مرّت خضراء فوق مخطط
                 // مختلف المعنى: دهس صامت ویتامى وإعادة استعمال معرّف
                 // (تدريب+مراجعة 10:56). الشكل المتطابق لا يعني المعنى.
+                // وجود كلمة FK/AUTOINCREMENT لا معناها: ON DELETE CASCADE
+                // مسح تاريخ مشارك فوق خضراء، وFK على عمود غلط انهار أول
+                // إدراج، وautoincrement كاسم عمود أعاد استعمال المعرّف
+                // (تدريب+مراجعة 11:26): الفعل والموضع جزء من العقد.
+                const recordsDdl = byName.get('records') ?? '';
                 const ddlOk = [...byName.values()].every((sql) => typeof sql !== 'string'
                   || !/\bcollate\s+(?!binary\b)/i.test(sql))
-                  && /\bautoincrement\b/i.test(byName.get('participants') ?? '')
-                  && /\breferences\s+participants\s*\(\s*id\s*\)/i.test(byName.get('records') ?? '');
+                  && /\bid\s+integer\s+primary\s+key\s+autoincrement\b/i.test(byName.get('participants') ?? '')
+                  && /\bparticipant_id\b[^,()]*\breferences\s+participants\s*\(\s*id\s*\)/i.test(recordsDdl)
+                  && !/\bon\s+(?:delete|update)\s+(?:cascade|set\s+(?:null|default))/i.test(recordsDdl);
                 ready = ddlOk && Object.entries(wantChecks).every(([t, want]) => typeof byName.get(t) === 'string'
                   && JSON.stringify(checksOf(byName.get(t))) === JSON.stringify([...want].sort()));
               }

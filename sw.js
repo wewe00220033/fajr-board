@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v137';
+const CACHE = 'fajr-board-v138';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=137',
-  'app.js?v=137',
+  'styles.css?v=138',
+  'app.js?v=138',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -96,7 +96,14 @@ const bundleVersionOk = (html, version) => {
   // كسب المرجع الحقيقي القديم (تدريب 10:56)، ومرجع من أصل خارجي بنفس
   // الاسم والنسخة عدّى هوية حزمة (مراجعة 10:56): محلل سمات واعٍ
   // بالاقتباس، وتكرار السمة أو <base> أو مرجع غير نسبي محلي رفض.
-  const bare = html.replace(/<!--[\s\S]*?-->/g, '');
+  // محتوى <template> الخامل لا يُجلب في المتصفح فمرجع v جديد داخله
+  // زوّر هوية حزمة قديمة، وكيان في المرجع الحقيقي (app&#46;js) فكّه
+  // المتصفح وتجاهله المسح (تدريب 11:26): الخامل يُحذف، والكيان رفض.
+  let bare = html.replace(/<!--[\s\S]*?-->/g, '');
+  for (let prev = ''; prev !== bare;) {
+    prev = bare;
+    bare = bare.replace(/<(template|textarea|title)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, '');
+  }
   if (/<base\b/i.test(bare)) return false;
   const refs = [];
   const tagRe = /<(script|link)(?=[\s/>])/gi;
@@ -110,7 +117,7 @@ const bundleVersionOk = (html, version) => {
       while (i < bare.length && /\s/.test(bare[i])) i += 1;
       if (bare[i] === '>') { closed = true; i += 1; break; }
       if (bare[i] === '/' && bare[i + 1] === '>') { closed = true; i += 2; break; }
-      const nameM = /^[a-zA-Z][a-zA-Z0-9-]*/.exec(bare.slice(i));
+      const nameM = /^[a-zA-Z_@:][a-zA-Z0-9_.:@-]*/.exec(bare.slice(i)); // data_x قانونية كانت تكسر المحلل فترفض حزمة سليمة (تدريب 11:26)
       if (!nameM) break;
       const name = nameM[0].toLowerCase();
       i += nameM[0].length;
@@ -136,6 +143,7 @@ const bundleVersionOk = (html, version) => {
     }
     if (!closed) return false;
     tagRe.lastIndex = i;
+    if (/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/i.test(attrs.get(want) ?? '')) return false; // كيان يفكّه المتصفح ولا يراه المسح (تدريب 11:26)
     const ref = (attrs.get(want) ?? '').match(/^(?:\.\/)?(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
     if (ref) refs.push(ref);
     else if (attrs.has(want) && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want))) return false;
