@@ -670,7 +670,7 @@ export default {
                   records: ["dateglob'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'anddate(date)isnotnullanddate(date)=date", "statusin('absent','present')"],
                   telegram_users: ['activein(0,1)', 'can_editin(0,1)', 'can_viewin(0,1)', "rolein('admin','owner','viewer')", 'telegram_id>0'],
                   settings: [],
-                  reminder_log: ["slotin('evening','morning')"],
+                  reminder_log: ["dateglob'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'anddate(date)isnotnullanddate(date)=date", "slotin('evening','morning')"], // تاريخ سجل التذكير بلا CHECK كرر الإرسال (تدريب 12:56)
                   processed_updates: ['donein(0,1)'],
                 };
                 const byName = new Map(ddlRows.map((x) => [x.name, x.sql]));

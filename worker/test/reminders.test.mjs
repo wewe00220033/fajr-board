@@ -1530,6 +1530,7 @@ test('حارس الخطة 08:56: سجل تذكير بتاريخ أرقام عر�
   const { readFileSync } = await import('node:fs');
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('DROP TABLE reminder_log; CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT)'); // جدول قديم بلا CHECK التاريخ (12:56)
   db.prepare("INSERT INTO reminder_log (date, slot) VALUES ('٢٠٢٦-١٢-٢٩', 'morning')").run();
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
     async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
@@ -1550,6 +1551,7 @@ test('حارس الخطة 09:26: سجل تذكير بلاحقة وقت لا يع
   const { readFileSync } = await import('node:fs');
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('DROP TABLE reminder_log; CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT)'); // جدول قديم بلا CHECK التاريخ (12:56)
   db.prepare("INSERT INTO reminder_log (date, slot) VALUES ('2026-12-29 09:00', 'morning')").run();
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
     async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
@@ -1656,4 +1658,33 @@ test('حارس الخطة 12:26: خانة مرسلة غير مطبعة وعقد 
   assert.equal(dueReminderSlot({ date: '2027-01-01', hour: morning.hour, complete: false, sentSlots: [' Morning '] }), null,
     'خانة Morning ببياض كررت التذكير');
   assert.throws(() => missingNames(null, {}), /participants لازم مصفوفة/, 'missingNames بلا عقد مدخلات');
+});
+
+test('حارس الخطة 12:56: تاريخ سجل تذكير غير مبطّن لا يكرر الإرسال', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  for (const storedDate of ['2026-12-31'.replace('-31', '-31'), '2026-1-1']) {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+      CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+      CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
+      CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
+      INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);`);
+    const target = storedDate === '2026-1-1' ? '2026-01-01' : storedDate;
+    db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(storedDate, 'morning');
+    const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+      async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+        return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+    let sends = 0;
+    const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+    const { morning } = reminderTimesForDate(target);
+    const [y, m, d] = target.split('-').map(Number);
+    const now = new Date(Date.UTC(y, m - 1, d, morning.hour - 2));
+    const r = await runReminders(env, now, async () => { sends += 1; throw new Error('ما يبعتش'); });
+    assert.equal(r.sent, false, `غير المبطّن ${storedDate} كرر التذكير`);
+    assert.equal(sends, 0);
+  }
 });

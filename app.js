@@ -1,4 +1,4 @@
-/* fajr-ui v140
+/* fajr-ui v141
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -117,6 +117,7 @@ const state = {
   refreshInFlight: 0,
   lastServerDate: null, // serverDate أحادي الاتجاه داخل الجلسة (تدريب 12:56)
   staleServerDate: false,
+  pollFailures: 0, // فشل استطلاع متكرر/عبر منتصف الليل كان صامتًا والبانر يدّعي الاتصال (تدريب 12:56)
   staleReason: '', // 'future' | 'old' — اتجاه الرفض يسمّى صح في الرسالة (تدريب 16:56)
   demoUnsaved: false, // تسجيل تجريبي في الذاكرة فقط لا يدهسه تحديث رجوع (مراجعة 12:56)
   demoQuarantineFailed: false, // حجر الخام الفاسد فشل (ممتلئ): الحفظ ممنوع فوقه لحد نجاح الحجر (تدريب 17:56)
@@ -247,7 +248,7 @@ function normalizeBoard(data, demo = false) {
   const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D18':'p','\uA7AF':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z','\u0251':'a','\u0261':'g' }; // توائم small-caps/ɑ وصلت البوت 03:56 ولم تصل الويب (مراجعة 04:26)
   const nameKey = (n) => n.normalize('NFKC')
     .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c])
-    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/gu, '') // علامات قرآنية وحشوات هانغول/برايل آخر الاسم توأم بلا مميّز (تدريب 14:26، مراجعة 12:56)
     .replace(/[\u06CC\u06D2\u06C7\u06D3]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ (09:56) وٷ/ۓ (تدريب 10:26)
     .replace(/[\u0672\u0673]/g, '\u0627') // ٲ/ٳ توأم آ/إ (تدريب 10:26)
     .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه (تدريب 17:26)
@@ -335,7 +336,9 @@ function normalizeBoard(data, demo = false) {
               stripped += 1;
             }
             if (stripped && !word) return cls;
-            if (stripped && word) return aliasTable[word] === cls ? cls : undefined;
+            // مختلط الترتيب وسقف رمزين كـshared/SQL (مراجعة 12:56)
+            if (stripped && word && aliasTable[word] === cls
+              && stripped + [...word].filter((c) => '✅✓✔☑❌❎✗✕✖✘#'.includes(c)).length <= 2) return cls;
           }
           return undefined;
         })();
@@ -916,7 +919,7 @@ function renderHeader() {
   banner.hidden = false;
   // المنطقة الحية ما تتعادش بنايتها كل دقيقة بنفس النص (مراجعة 14:56):
   // استبدال الأبناء قد يعيد إعلان الوضع لقارئ الشاشة من غير أي تغيير.
-  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.invalidParticipantFieldCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '');
+  const bannerSig = state.mode + '|' + (state.modeReason || '') + '|' + (state.settingsConflictKeys || []).join(',') + '|' + (state.settingsTypeInvalidKeys || []).join(',') + '|' + (state.settingsNearMatchKeys || []).join(',') + '|' + (state.settingsBoolInvalidKeys || []).join(',') + '|' + (state.orphanRecordCount || 0) + '|' + (state.orphanParticipantCount || 0) + '|' + (state.invalidRecordCount || 0) + '|' + (state.unknownStatusCount || 0) + '|' + (state.invalidParticipantFieldCount || 0) + '|' + (state.demoQuarantineFailed ? 'q' : '') + (state.pollFailures >= 2 || (state.pollFailures && state.mode === 'api' && todayLocalKey() !== state.today) ? '|stale' : '');
   if (banner.dataset.sig !== bannerSig) {
     banner.dataset.sig = bannerSig;
     banner.textContent = '';
@@ -932,9 +935,12 @@ function renderHeader() {
       (state.demoQuarantineFailed ? ' ⚠ البيانات التجريبية المحفوظة فاسدة وما قدرناش نحجر نسخة منها (التخزين ممتلئ غالبًا)، فالحفظ موقوف فوقها عشان ما تدهسش — فضّي مساحة في المتصفح وحدّث الصفحة.' : '')
     );
   } else {
+    const pollStale = state.pollFailures >= 2 || (state.pollFailures && todayLocalKey() !== state.today);
     banner.className = 'mode-banner api';
-    banner.appendChild(el('strong', '', 'متصل بالخادم'));
-    banner.append((state.modeReason || '') + 'البيانات جاية من الـAPI وبتتحدث لوحدها دوريًا (كل دقيقة، أو خمس دقائق مع توفير البيانات)، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.'
+    banner.appendChild(el('strong', '', pollStale ? '⚠ الاتصال بالخادم واقف — دي آخر نسخة وصلت' : 'متصل بالخادم'));
+    banner.append((state.modeReason || '') + (pollStale
+      ? ' التحديث الدوري فشل ' + state.pollFailures + ' مرة فالمعروض قديم' + (todayLocalKey() !== state.today ? ' وتاريخ جهازك عدّى «النهاردة» المعروض — ما تسجّلش لحد ما الاتصال يرجع' : '') + '، وزرار «تحديث» بيحاول دلوقتي.'
+      : 'البيانات جاية من الـAPI وبتتحدث لوحدها دوريًا (كل دقيقة، أو خمس دقائق مع توفير البيانات)، وزرار «تحديث» بيجيب أحدث نسخة دلوقتي.')
       + (state.settingsConflictKeys?.length ? ' ⚠ إعدادات متعارضة الصفوف (' + state.settingsConflictKeys.map((k) => k + (k.startsWith('show') ? ': مخفية' : k === 'title' ? ': العنوان الافتراضي' : ': بداية افتراضية')).join('، ') + ') لحد ما تتصلح في قاعدة البيانات.' : '')
       + (state.settingsTypeInvalidKeys?.length ? ' ⚠ إعدادات بقيم غير نصية (' + state.settingsTypeInvalidKeys.join('، ') + ') فشغالة بالافتراضي/مقفولة لحد ما يتصلح نوعها في قاعدة البيانات.' : '')
       + (state.settingsNearMatchKeys?.length ? ' ⚠ مفاتيح إعدادات شبه مطابقة بمحارف غير مرئية (' + state.settingsNearMatchKeys.join('، ') + ') متجاهلة.' : '')
@@ -1837,6 +1843,7 @@ async function refresh(manual) {
     const { board, reason } = await fetchBoardData();
     if (seq !== state.refreshSeq) return;
     state.modeReason = reason;
+    state.pollFailures = 0;
     applyBoard(board, true);
     if (state.selected === wasToday && state.today !== wasToday) state.selected = state.today;
     renderAll();
@@ -1849,7 +1856,12 @@ async function refresh(manual) {
   } catch (err) {
     if (seq !== state.refreshSeq) return; // فشل قديم لا يدهس نجاح أحدث (مراجعة 22:56)
     /* تحديث فاشل في النص: بنفضل على آخر بيانات حقيقية بدل ما نقلب تجريبي فجأة */
+    state.pollFailures += 1; // صمت الاستطلاع عبر منتصف الليل علّق «النهاردة» امبارح (تدريب 12:56)
     if (manual) showMessage('التحديث فشل (' + err.message + ') — لسه عارضين آخر نسخة وصلت من الخادم.', 'error');
+    else if (state.pollFailures === 2 || todayLocalKey() !== state.today) {
+      renderAll();
+      showMessage('الاتصال بالخادم واقف (' + err.message + ') — المعروض آخر نسخة وصلت' + (todayLocalKey() !== state.today ? ' وتاريخ جهازك عدّى «النهاردة» المعروض، ما تسجّلش لحد ما يرجع' : '') + '.', 'error');
+    }
   } finally {
     state.refreshInFlight -= 1;
   }

@@ -276,10 +276,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // أصلًا ويتكرر التذكير (مراجعة 10:26): مجموعة واحدة مطابقة حرفيًا
   // لJS، وتُستعمل لليوم وأمس معًا فلا يتخلف استعلام عن إصلاح أخيه.
   const logTrim = `${SQL_WS} || char(40,41,91,93,123,125,60,62,171,187,34,39,46,33,1567,63,1548,44,1563,59,58,8230)`;
-  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ?`;
+  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ? OR date LIKE substr(?, 1, 4) || '%'`; // غير المبطّن 2027-1-1 لا يطابق أي ترشيح فيتكرر (تدريب 12:56)
   const sentRows = assertD1Read(await env.DB.prepare(
     `SELECT date, slot FROM reminder_log WHERE ${logFetch}`,
-  ).bind(date, date, date).all(), 'reminder-log');
+  ).bind(date, date, date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
@@ -289,7 +289,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     .replace(/[٠-٩۰-۹]/g, (d) => String(d.codePointAt(0) % 16)) // أرقام عربية/فارسية كـnormDateSql (تدريب 08:56)
     .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim()
     .replace(/^[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+|[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+$/gu, '') // (2027-01-01) كرر التذكير (مراجعة 09:56)
-    .replace(/^(\d{4})\/(\d{2})\/(\d{2})/, '$1-$2-$3') // فاصل / كرره كمان (مراجعة 09:56)
+    .replace(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`) // فاصل / وغير مبطّن كررا التذكير (مراجعة 09:56، تدريب 12:56)
+    .replace(/^(\d{4})-(\d{1,2})-(\d{1,2})(?=$|[ T])/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`)
     .replace(/^(\d{4}-\d{2}-\d{2})[ T].*$/, '$1'); // substr في SQL يجلب لاحقة وقت ثم الترشيح كان يرفضها فيتكرر التذكير (مراجعة 09:26)
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
@@ -319,7 +320,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     if (yesterday >= INITIATIVE_START && !(startDate && yesterday < startDate) && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
         `SELECT date, slot FROM reminder_log WHERE ${logFetch}`, // أمس لم يصله إصلاح أقواس/شرطة اليوم فبلاغ فوات كاذب (مراجعة 10:26)
-      ).bind(yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
+      ).bind(yesterday, yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
       missedEveningFlag = !yRows.some((r) => (r.date === undefined || normLogDate(r.date) === yesterday) && normSlot(r.slot) === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد

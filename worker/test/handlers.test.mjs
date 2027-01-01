@@ -6929,7 +6929,7 @@ test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأس�
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0), name TEXT NOT NULL, base_streak INTEGER NOT NULL DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)));
     CREATE TABLE records (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER NOT NULL REFERENCES participants (id), status TEXT NOT NULL CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, participant_id));
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
-    CREATE TABLE reminder_log (date TEXT NOT NULL, slot TEXT NOT NULL CHECK (slot IN ('morning', 'evening')), sent_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, slot));
+    CREATE TABLE reminder_log (date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), slot TEXT NOT NULL CHECK (slot IN ('morning', 'evening')), sent_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (date, slot));
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER NOT NULL DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER NOT NULL DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)));
     CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL DEFAULT (datetime('now')), claim_token TEXT, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)));
     INSERT INTO participants VALUES (1, 'سليم', '१७', '٢', 1), (2, 'أحمد', 0, 1, 1);
@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "539"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "542"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 539,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 542,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7764,4 +7764,17 @@ test('حارس الخطة 12:26: FK خارج records وكل المشاركين �
   const off = mk((db) => db.exec('UPDATE participants SET active = 0;'));
   assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: off.DB })).status, 503, 'كل المشاركين معطلين بصحة خضراء');
   off.db.close();
+});
+
+test('حارس الخطة 12:56: رموز حالة مختلطة كـSQL والثلاثي مجهول وحشوة الاسم توأم', async () => {
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  assert.equal(normalizeStatus('✓ حاضر ✅'), 'present', 'مختلط الترتيب سقط بينما SQL يعرفه');
+  assert.equal(normalizeStatus('# غائب ❌'), 'absent', 'مختلط الترتيب سقط بينما SQL يعرفه');
+  assert.equal(normalizeStatus('✗ غائب ❌'), 'absent');
+  assert.equal(normalizeStatus('❌❌❌'), null, 'ثلاثي الرمز قُبل هنا ولا تعرفه SQL');
+  assert.equal(normalizeStatus('حاضر ✅ ✅ ✅'), null, 'ثلاثة رموز مع كلمة قُبلت هنا فقط');
+  assert.equal(normalizeStatus('حاضر ❌'), null, 'المتعارض لازم يفضل مجهولًا');
+  for (const filler of ['\u3164', '\u2800', '\uFFA0', '\u115F', '\u1160', '\uFFFC']) {
+    assert.equal(nameKeyOf('أحمد' + filler), nameKeyOf('أحمد'), `حشوة ${filler.codePointAt(0).toString(16)} هربت من مميّز التوأم`);
+  }
 });

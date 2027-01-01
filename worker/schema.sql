@@ -51,7 +51,7 @@ CREATE INDEX IF NOT EXISTS idx_settings_folded_key
 
 -- سجل التذكيرات المرسلة، عشان التذكير الواحد (صباحي/مسائي) لا يتكرر في نفس اليوم.
 CREATE TABLE IF NOT EXISTS reminder_log (
-  date    TEXT NOT NULL,  -- YYYY-MM-DD بتوقيت Africa/Cairo
+  date    TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date),  -- YYYY-MM-DD مبطّن كـrecords: غير المبطّن كرر التذكير (تدريب 12:56)
   slot    TEXT NOT NULL CHECK (slot IN ('morning', 'evening')),
   sent_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (date, slot)

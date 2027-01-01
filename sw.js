@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v140';
+const CACHE = 'fajr-board-v141';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=140',
-  'app.js?v=140',
+  'styles.css?v=141',
+  'app.js?v=141',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -105,6 +105,7 @@ const bundleVersionOk = (html, version) => {
     bare = bare.replace(/<(template|textarea|title|noscript|style|xmp|iframe|noembed|noframes)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, ''); // سياقات خاملة أخرى زوّرت الهوية (مراجعة 12:26)
   }
   if (/<base\b/i.test(bare)) return false;
+  if (/<plaintext(?=[\s/>])/i.test(bare)) return false; // بقية المستند نص فالمراجع بعده لا تُجلب (مراجعة 12:56)
   const refs = [];
   const tagRe = /<(script|link)(?=[\s/>])/gi;
   let tm;
@@ -147,8 +148,9 @@ const bundleVersionOk = (html, version) => {
     // سمات خاملة: type=text/plain وmedia=print وdisabled وalternate
     // stylesheet عدّت هوية حزمة بلا تنفيذ/تطبيق فعلي (تدريب 12:26).
     const inert = tm[1].toLowerCase() === 'script'
-      ? !['', 'text/javascript', 'application/javascript', 'module'].includes((attrs.get('type') ?? '').trim().toLowerCase())
-      : attrs.has('disabled')
+      ? attrs.has('nomodule') || attrs.has('integrity') // nomodule لا ينفذه داعم SW وintegrity غلط يمنع التنفيذ (مراجعة 12:56)
+        || !['', 'text/javascript', 'application/javascript', 'module'].includes((attrs.get('type') ?? '').trim().toLowerCase())
+      : attrs.has('disabled') || attrs.has('integrity')
         || (attrs.has('rel') && !/(?:^|\s)stylesheet(?:\s|$)/.test(attrs.get('rel').toLowerCase()))
         || /(?:^|\s)alternate(?:\s|$)/.test((attrs.get('rel') ?? '').toLowerCase())
         || (attrs.has('media') && !['', 'all', 'screen'].includes(attrs.get('media').trim().toLowerCase()));

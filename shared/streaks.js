@@ -98,7 +98,12 @@ export function normalizeStatus(value) {
       stripped += 1;
     }
     if (stripped && !word) return cls; // رمز مضاعف وحده ❌❌
-    if (stripped && word) return STATUS_ALIASES.get(word) === cls ? cls : null;
+    // رمز مختلط بترتيب يبدأ بغير الطرفي («✓ حاضر ✅»/«# غائب ❌») كان
+    // يرجع null عند أول رمز فلا يصل للثاني بينما SQL يعرفه (مراجعة
+    // 12:56): أكمل باقي الرموز، وسقف رمزين إجمالًا فالثلاثي مجهول
+    // كـSQL («❌❌❌»/«حاضر ✅ ✅ ✅» كانا يُقبلان هنا فقط).
+    if (stripped && word && STATUS_ALIASES.get(word) === cls
+      && stripped + [...word].filter((c) => '✅✓✔☑❌❎✗✕✖✘#'.includes(c)).length <= 2) return cls;
   }
   return null;
 }
