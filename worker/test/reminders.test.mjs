@@ -1493,3 +1493,32 @@ test('حارس الخطة 04:56: complete=1 أو نصية لا تكتم التذ
   assert.equal(dueReminderSlot({ ...base, complete: 1 }), 'morning');
   assert.equal(dueReminderSlot({ ...base, complete: '1' }), 'morning');
 });
+
+test('حارس الخطة 06:56: مستقبلو التذكير على SQLite حقيقي وما قبل 2025 بلا رمي', async () => {
+  // mock المستقبلين كان يفسّر SQL بنفسه فيخفي حذف شرط أهلية (مراجعة
+  // 06:56): الاستعلام الحقيقي على محرك حقيقي بصفوف غير مؤهلة.
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, role TEXT, can_edit INTEGER, can_view INTEGER, active INTEGER);
+    INSERT INTO telegram_users VALUES
+      (111, 'admin', 1, 1, 1), (666, 'admin', 1, 0, 1), (222, 'viewer', 1, 1, 1),
+      (333, 'admin', 0, 1, 1), (444, 'admin', 1, 1, 0), (555, 'owner', 0, 0, 1), (777, 'admin', 1, 1, 1);`);
+  const DB = { prepare: (sql) => { let args = []; return {
+    bind(...a) { args = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...args) }; },
+    async run() { return { success: true, meta: { changes: 1 } }; },
+  }; } };
+  const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB });
+  assert.deepEqual([...recipients].sort((a, b) => a - b), [111, 777, 999],
+    'شرط أهلية مستقبلين سقط أو زاد على SQLite الحقيقي');
+  db.close();
+  // ساعة/جدولة قبل 2025: not-started خضراء لا RangeError أحمر
+  const early = await runReminders(
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x',
+      DB: { prepare: () => ({ bind() { return this; },
+        async all() { return { success: true, results: [] }; },
+        async run() { return { success: true, meta: { changes: 1 } }; } }) } },
+    new Date('2024-12-31T10:00:00Z'), async () => { throw new Error('no send'); });
+  assert.equal(early.reason, 'not-started', 'ما قبل البداية رمى بدل تصنيف');
+  assert.equal(early.times, null, 'أوقات تذكير مخترعة قبل النطاق');
+});

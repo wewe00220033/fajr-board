@@ -1,4 +1,4 @@
-/* fajr-ui v128
+/* fajr-ui v129
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -616,6 +616,13 @@ function saveDemoData(data) {
     localStorage.setItem(DEMO_KEY, payload);
     const savedOk = localStorage.getItem(DEMO_KEY) === payload;
     if (savedOk) state.demoTombstones.clear(); // الشاهد يُستهلك بنجاح أي حفظ (بذرة/reset كمان) فلا يحذف كتابة لاحقة لتبويب آخر (مراجعة 08:26)
+    // خلية التبويب الآخر اتدمجت في التخزين وفضلت غير معروضة هنا
+    // وسلسلتها غلط (مراجعة 06:56): المدموج يبقى حالة الشاشة نفسها.
+    if (savedOk && !data && records !== state.records) {
+      state.records = records;
+      state.recordsVersion += 1;
+      if (state.mode === 'demo' && typeof renderAll === 'function') renderAll();
+    }
     return savedOk;
   } catch (e) { return false; }
 }
@@ -625,6 +632,7 @@ function saveDemoData(data) {
 // ردود API بعد تصحيح الساعة (مراجعة 03:26).
 function applyDemoBoard() {
   const savedServerDate = state.lastServerDate;
+  state.lastServerDate = null; // مرساة خادم أحدث من ساعة الجهاز رفضت البذرة (مراجعة 06:56)
   const ok = applyBoard(loadDemoData(), true);
   state.lastServerDate = savedServerDate;
   return ok;
@@ -639,6 +647,7 @@ function enterDemo(reason) {
   // الحقيقي ويُعلن نجاحه كذبًا (مراجعة 14:56 منفذة): التجريبي لا يكتب
   // في مرساة تاريخ الخادم أصلًا.
   const savedServerDate = state.lastServerDate;
+  state.lastServerDate = null; // كـapplyDemoBoard: العزل قبل التطبيق لا بعده (06:56)
   applyBoard(loadDemoData(), false);
   state.lastServerDate = savedServerDate;
   state.staleServerDate = false;
@@ -654,7 +663,7 @@ async function fetchBoardData() {
   try {
     // بناء الرابط بره try كان يرمي URIError على viewToken بـsurrogate
     // وحيد قبل بديل المشرف فينزّل اللوحة للتجريبي (مراجعة 09:56 منفذة).
-    const url = state.apiBase + '/api/board?view=' + encodeURIComponent(state.viewToken);
+    const url = state.apiBase + '/api/board' + (state.viewToken ? '?view=' + encodeURIComponent(state.viewToken) : ''); // بلا viewToken صالح مسار Bearer وحده (06:56)
     // جلب أساسي بلا Authorization حجب تشخيصات المشرف في جلسته
     // العادية (مراجعة 19:56): التوكن مع الجلب، وعلم viewTokenValid
     // من الخادم يمنع إخفاء رابط مشاهدة مكسور.
@@ -1732,7 +1741,7 @@ function wireEvents() {
 /* ================= التحديث والبدء ================= */
 
 async function refresh(manual) {
-  if (state.mode === 'demo' && state.apiBase && state.viewToken) {
+  if (state.mode === 'demo' && state.apiBase && (state.viewToken || apiAdminToken())) {
     const seq = ++state.refreshSeq;
     // فشل API لحظي عند الفتح كان بيعلّق الجلسة في التجريبي للأبد:
     // التحديث اليدوي والدوري لازم يجربا المصدر الحقيقي الأول (تدريب 11:56)
@@ -1785,6 +1794,7 @@ async function refresh(manual) {
     // تحديث تجريبي واحد كان يلوّث مرساة تاريخ الخادم بتاريخ جهاز متقدم
     // فيُرفض رجوع API (تدريب 00:26): نفس عزل enterDemo لكل مستدعٍ.
     const savedServerDate = state.lastServerDate;
+    state.lastServerDate = null;
     applyBoard(loadDemoData(), true);
     state.lastServerDate = savedServerDate;
     state.staleServerDate = false;
@@ -1937,6 +1947,9 @@ async function init() {
     ? 'إعداد viewToken غلط: فيه مسافة أو حرف تالف — صحّحه في config.js.' : '';
 
   if (!apiBase || !viewToken || viewTokenError) {
+    // apiBase صالح رُمي مع viewToken فاسد فلا رجوع أبدًا رغم توكن
+    // مشرف محفوظ (مراجعة 06:56): الصالح يُحفظ والفاسد وحده يسقط.
+    if (apiBase) { state.apiBase = apiBase; state.viewToken = viewTokenError ? '' : viewToken; }
     enterDemo(apiBaseError || viewTokenError || (config
       ? 'ملف config.js موجود بس ناقص apiBase أو viewToken، فشغالين تجريبي.'
       : 'ملف config.js مش موجود، فشغالين تجريبي.'));

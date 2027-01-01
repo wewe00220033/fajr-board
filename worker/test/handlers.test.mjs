@@ -6091,7 +6091,7 @@ test('حارس الخطة 17:56: سقف جسم chunked بلا Content-Length و4
     headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-cap-secret' },
     body: chunked(JSON.stringify({ update_id: 1, pad: 'y'.repeat(300 * 1024) })),
   }), envCap);
-  assert.equal(hook.status, 413, 'جسم ويبهوك chunked فوق 256KB ما اترفضش 413');
+  assert.equal(hook.status, 200, 'جسم ويبهوك فوق 256KB تحديث سام: إسقاط 200 لا إعادة تسليم (06:56)');
 
   // تحت السقف chunked يشتغل عادي: السقف مش كسر لمسار التدفق نفسه.
   const smallHook = await worker.fetch(new Request('https://x.test/telegram/webhook', {
@@ -6890,7 +6890,7 @@ test('حارس الخطة 01:26: عناصر fitTelegramText وتصادم تسم�
   const secret = 'abcdefghijklmnopqrstuv';
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['lmnopqrstuv', 'abcdefghijk']), true, 'سر مقسوم بترتيب معكوس مرّ معروضًا');
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['عنوان', 'أحمد']), false);
-  const pubEnv = { OWNER_TELEGRAM_ID: '123456789', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  const pubEnv = { OWNER_TELEGRAM_ID: '123456789', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://wewe00220033.github.io' };
   assert.equal(isPublicSecret(pubEnv, '१२३४५६७८९'), true, 'رقم مالك بالديوناكري أفلت حارس السر العام');
   assert.equal(isPublicSecret(pubEnv, 'fajr-board'), true, 'مقطع مسار منشور أفلت');
   assert.equal(isPublicSecret(pubEnv, 'wewe00220033'), true, 'تسمية مضيف منشورة أفلتت');
@@ -7037,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "501"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "504"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 501,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 504,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7232,7 +7232,7 @@ test('حارس الخطة 06:26: يوم فاسد وترقيم حالة واكت�
   assert.equal(normalizeStatus('غائب.'), 'absent'); assert.equal(normalizeStatus('حاضر!'), 'present');
   assert.equal(normalizeStatus('حاضر ✅'), 'present'); assert.equal(normalizeStatus('؟'), 'missing');
   assert.throws(() => dayCompleteness([{ id: 1 }, { id: '1' }], { 1: 'present' }), /duplicate/, 'اكتمال كاذب بهوية مكررة');
-  const envGh = { BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  const envGh = { BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://wewe00220033.github.io' };
   for (const s of ['github.com/wewe00220033/fajr-board', 'https://github.com/wewe00220033/fajr-board', 'wewe00220033/fajr-board'])
     assert.equal(isPublicSecret(envGh, s), true, 'سر يساوي رابط المستودع المشتق: ' + s);
   const { DatabaseSync } = await import('node:sqlite');
@@ -7248,5 +7248,93 @@ test('حارس الخطة 06:26: يوم فاسد وترقيم حالة واكت�
   const settings = await getSettings({ DB });
   assert.equal(settings.showStreaks, false, 'مفتاح إخفاء بمحدد تنويع ابتُلع');
   assert.equal(settings.showTable, false, 'مفتاح إخفاء بوسم U+E0000 ابتُلع');
+  db.close();
+});
+
+test('حارس الخطة 06:56: رد Telegram مشوّه غامض وصف D1 فارغ مسمّى وclaim-failed وغياب مركّب', async () => {
+  const envTg = { BOT_TOKEN: '424242424:x' };
+  for (const fetchFn of [
+    async () => null,
+    async () => ({}),
+    async () => ({ ok: true, status: 200, json: () => { throw new Error('sync boom'); } }),
+  ]) {
+    await assert.rejects(() => tg(envTg, 'sendMessage', { chat_id: 1, text: 'hi' }, fetchFn),
+      (e) => e.ambiguous === true, 'رد مشوّه بعد الإرسال صُنّف فشلًا مؤكدًا فتكرر الإرسال');
+  }
+  await assert.rejects(
+    () => tg(envTg, 'sendMessage', { chat_id: 1, text: 'hi' },
+      async () => new Response(JSON.stringify({ ok: false, error_code: 400, description: 'bad' }), { status: 400 })),
+    (e) => e.ambiguous !== true && e.errorCode === 400, 'رفض صريح صار غامضًا');
+  await assert.rejects(() => tg(envTg, 'sendMessage', { chat_id: 1n }, async () => { throw new Error('no'); }),
+    (e) => e.ambiguous !== true, 'خطأ تسلسل قبل الإرسال صار غامضًا');
+  // صف null داخل نتائج D1: رمي مسمّى بالسطح لا TypeError خام
+  await assert.rejects(
+    () => getSettings({ DB: { prepare: () => ({ bind() { return this; }, async all() { return { success: true, results: [null] }; } }) } }),
+    /D1 read failed: settings/, 'صف null قتل السطح بلا تشخيص');
+  // جسم ويبهوك أكبر من الحد: إسقاط 200 لا إعادة تسليم سامة
+  const big = await worker.fetch(new Request('https://x.test/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'hook-secret' },
+    body: JSON.stringify({ update_id: 1, pad: 'x'.repeat(300 * 1024) }),
+  }), { VIEW_TOKEN: 'view-secret', ADMIN_TOKEN: 'admin-secret', WEBHOOK_SECRET: 'hook-secret', BOT_TOKEN: '424242424:x', DB: fakeDb().DB });
+  assert.equal(big.status, 200, 'جسم أكبر من الحد أعاد تسليم نفسه بـ413');
+  // فشل حجز عابر (success:false) سبب صريح يحوّله الويبهوك 500
+  const claimDb = { prepare: (sql) => ({ bind() { return this; },
+    async all() { return { success: true, results: [] }; },
+    async first() { return null; },
+    async run() { return sql.includes('INSERT OR IGNORE INTO processed_updates')
+      ? { success: false, meta: { changes: 0 } } : { success: true, meta: { changes: 1 } }; } }) };
+  const claimRes = await handleUpdate(
+    { update_id: 66001, message: { message_id: 1, from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/menu' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: claimDb },
+    async () => new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }));
+  assert.equal(claimRes.reason, 'claim-failed', 'فشل الحجز العابر بلا سبب صريح');
+  // تعديل أمر + خطأ قراءة مستخدم + فشل الإشعار: لا ختم «تم»
+  const editedRes = await handleUpdate(
+    { update_id: 66002, edited_message: { message_id: 2, from: { id: 555 }, chat: { id: 555, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/menu' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x',
+      DB: { prepare: () => { throw new Error('d1 down'); } } },
+    async () => new Response(JSON.stringify({ ok: false, error_code: 400, description: 'bad' }), { status: 400 }));
+  assert.equal(editedRes.reason, 'edited-reply-failed', 'فشل إشعار التعديل خُتم كأنه تم');
+  // غياب مركّب «غائب ❌» يدخل تأكيد الكل حاضر كأي غياب
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { cairoNowParts } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  // قاعدة قديمة بلا CHECK الحالة: المركّب موجود فعلًا فيها (06:56)
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, role TEXT, can_edit INTEGER, can_view INTEGER, active INTEGER, display_name TEXT);
+    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, done INTEGER, seen_at TEXT, claim_token TEXT);
+    INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1), (2, 'أحمد', 0, 2, 1);`);
+  const date = cairoNowParts().date;
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES (?, 1, 'غائب ❌')").run(date);
+  const wrapDb = (database, failSeed) => ({ prepare: (sql) => { let args = []; return {
+    bind(...a) { args = a; return this; },
+    async all() { if (failSeed && sql.includes('participants_seeded')) return { success: false, results: [] };
+      return { success: true, results: database.prepare(sql).all(...args) }; },
+    async first() { return database.prepare(sql).get(...args) ?? null; },
+    async run() { const r = database.prepare(sql).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; },
+  }; } });
+  const sent = [];
+  const okFetch = async (url, init) => { sent.push(JSON.parse(init?.body ?? '{}'));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } }); };
+  const allRes = await handleUpdate(
+    { update_id: 66003, callback_query: { id: 'cb66003', from: { id: 999 }, data: `all:${date}`,
+      message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: wrapDb(db, false) }, okFetch);
+  assert.equal(allRes.reason, 'confirm-all', 'غياب مركّب بره تأكيد الكل حاضر فطريق مسدود');
+  // readiness: فشل استعلام شاهد البذرة وحده أحمر
+  const readyEnv = { VIEW_TOKEN: 'view-secret', ADMIN_TOKEN: 'admin-secret', WEBHOOK_SECRET: 'hook-secret',
+    BOT_TOKEN: '424242424:x', OWNER_TELEGRAM_ID: '999', BOT_USERNAME: 'fajr_test_bot',
+    BOARD_URL: 'https://wewe00220033.github.io/fajr-board/', ALLOWED_ORIGIN: 'https://wewe00220033.github.io' };
+  const db2 = new DatabaseSync(':memory:');
+  db2.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const readyOk = await worker.fetch(new Request('https://x.test/'), { ...readyEnv, DB: wrapDb(db2, false) });
+  assert.equal(readyOk.status, 200, 'readiness سليمة حمراء');
+  const readyBad = await worker.fetch(new Request('https://x.test/'), { ...readyEnv, DB: wrapDb(db2, true) });
+  db2.close();
+  assert.equal(readyBad.status, 503, 'فشل شاهد البذرة أبقى readiness خضراء');
   db.close();
 });

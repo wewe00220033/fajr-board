@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v128';
+const CACHE = 'fajr-board-v129';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=128',
-  'app.js?v=128',
+  'styles.css?v=129',
+  'app.js?v=129',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -88,8 +88,15 @@ const storable = (request, response) => {
 const bundleVersionOk = (html, version) => {
   // تعليق صيانة فيه السلسلتان بلا script/link عدّى كمطابقة نصية
   // فرعية (مراجعة 01:26): المراجع داخل وسوم script/link فعلية فقط.
-  const tags = [...html.matchAll(/<(?:script|link)\b[^>]*>/gi)].map((m) => m[0]).join(' ');
-  const refs = [...tags.matchAll(/(app\.js|styles\.css)\?v=(\d+)/g)];
+  // مرجع وهمي في data-note عدّى بينما src/href قديمان (تدريب 06:56):
+  // الحقول الدلالية اللي المتصفح يستهلكها بس (src للسكريبت، href للرابط).
+  const refs = [];
+  for (const m of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
+    const attr = m[1].toLowerCase() === 'script' ? 'src' : 'href';
+    const value = m[0].match(new RegExp('(?:^|\\s)' + attr + '\\s*=\\s*(?:"([^"]*)"|' + "'([^']*)'" + '|([^\\s>]+))', 'i'));
+    const ref = (value?.[1] ?? value?.[2] ?? value?.[3] ?? '').match(/(?:^|\/)(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
+    if (ref) refs.push(ref);
+  }
   return Boolean(version) && refs.some((m) => m[1] === 'app.js') && refs.some((m) => m[1] === 'styles.css')
     && refs.every((m) => m[2] === version);
 };
@@ -339,9 +346,10 @@ self.addEventListener('fetch', (event) => {
             // تنقّل لمسار غير اللوحة اتخزّن في كاش اللوحة (مراجعة
             // 18:26 منفذة): التخزين لتنقّل اللوحة والأصول المعروفة بس.
             const storablePath = isNavigate || request.mode !== 'navigate';
-            runtimeVersionOk(request, copy, isNavigate)
+            // كتابة عائمة قد يقطعها إنهاء SW قبل put (مراجعة 06:56)
+            event.waitUntil?.(runtimeVersionOk(request, copy, isNavigate)
               .then((ok) => ok && storablePath && storable(request, response) && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
-              .catch(() => {}); // رفض put (امتلاء/Vary) كان unhandled صامتًا (تدريب 12:56)
+              .catch(() => {})); // رفض put (امتلاء/Vary) كان unhandled صامتًا (تدريب 12:56)
             return response;
           }
           /* رد خطأ HTTP (404/500) مش نجاح: النسخة المخزنة السليمة أولى
@@ -406,9 +414,10 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok && storable(request, response) && typeMatches(request, response)) {
             const copy = response.clone();
-            runtimeVersionOk(request, copy, false)
+            // وعد waitUntil(network) لم يشمل put المتسلسل (مراجعة 06:56)
+            event.waitUntil?.(runtimeVersionOk(request, copy, false)
               .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(request, copy)))
-              .catch(() => {});
+              .catch(() => {}));
           }
           return response;
         })

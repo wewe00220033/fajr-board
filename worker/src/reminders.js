@@ -252,14 +252,14 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     }
   } catch (err) { console.error('tg_retry_until poison cleanup failed:', err); }
   if (date < INITIATIVE_START) {
-    return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
+    return { sent: false, date, hour, reason: 'not-started', times: date >= '2025-01-01' && date <= '2100-12-31' ? reminderTimesForDate(date) : null }; // قبل 2025 رمي بدل not-started (مراجعة 06:56)
   }
   const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
   // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
   // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
   // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
   if (startDate && startDate > date) {
-    return { sent: false, date, hour, reason: 'not-started', times: reminderTimesForDate(date) };
+    return { sent: false, date, hour, reason: 'not-started', times: date >= '2025-01-01' && date <= '2100-12-31' ? reminderTimesForDate(date) : null }; // قبل 2025 رمي بدل not-started (مراجعة 06:56)
   }
   // تاريخ بصفر-عرض داخلي أو أرقام fullwidth لم يُجلب أصلًا فتكرر التذكير
   // رغم تطبيع ما وصل (مراجعة 22:26 منفذة): الترشيح نفسه مطبَّع في SQL.

@@ -212,6 +212,11 @@ export function assertD1Read(res, what) {
   if (!res || res.success === false || !Array.isArray(res.results)) {
     throw new Error(`D1 read failed: ${what}`);
   }
+  // صف null/مصفوفة داخل النتائج عدّى بوابة الحاوية وقتل كل سطح
+  // بـTypeError خام بلا تسمية (تدريب 06:56): شكل العنصر عند الحد نفسه.
+  if (res.results.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) {
+    throw new Error(`D1 read failed: ${what}`);
+  }
   return res.results;
 }
 
@@ -1064,13 +1069,19 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
     if (err && typeof err === 'object') err.ambiguous = true;
     throw err;
   }
-  const data = await res.json().catch(() => null);
+  // رد مشوّه الشكل/رمي متزامن من json() بعد خروج الطلب صُنّف فشلًا
+  // مؤكدًا ففُك الحجز وتكرر التذكير (تدريب 06:56): أي فشل قراءة رد
+  // بعد الإرسال غامض، والرفض الصريح وحده مؤكد.
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  const resOk = res?.ok === true;
+  const resStatus = Number.isInteger(res?.status) ? res.status : 0;
   // مغلّف بأنواع مشوّهة (ok:"false" نصية) اتحسب توصيلًا ناجحًا واستهلك
   // حجز التذكير (تدريب 02:56 منفذ): العقد بالنوع لا بالحقيقة العامة.
-  if (!res.ok || data?.ok !== true) {
+  if (!resOk || data?.ok !== true) {
     // description غير نصية دخلت رسالة الخطأ [object Object] ففشلت
     // كشوفات chat not found (مراجعة 03:26): النوع قبل النص.
-    const err = new Error(`Telegram ${method} failed: ${typeof data?.description === 'string' ? data.description : res.status}`);
+    const err = new Error(`Telegram ${method} failed: ${typeof data?.description === 'string' ? data.description : resStatus || 'malformed-response'}`);
     // 429 إشارة إيقاف عالمية بمهلة retry_after صريحة؛ رمي الوصف بس
     // ضيّعها وكملت الحلقة تفاقم الحظر (تدريب 17:14 منفذ).
     // Number() على 429.5/true/[] حوّلها 429.5/1/0 فضاعت إشارة flood
@@ -1081,11 +1092,11 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
       : typeof data?.error_code === 'string' && /^\d+$/.test(data.error_code) ? Number(data.error_code) : NaN;
     // حالة HTTP حاسمة لـ429/403: جسم بجسم error_code مخالف (وسيط/WAF)
     // أخفى flood فكملت الحلقة ولم تُحفظ المهلة (مراجعة 14:56).
-    err.errorCode = (res.status === 429 || res.status === 403) ? res.status
-      : rawCode > 0 ? rawCode : res.status;
+    err.errorCode = (resStatus === 429 || resStatus === 403) ? resStatus
+      : rawCode > 0 ? rawCode : resStatus;
     // 200 بجسم غير مقروء: الرسالة قد تكون وصلت فعلًا، فالنتيجة غامضة
     // لا فشل مؤكد (تدريب 19:56 منفذ: فك الحجز كرّر التذكير).
-    if (res.ok && data?.ok !== true) err.ambiguous = true; // مغلّف مشوّه على 200: قد يكون وصل فعلًا
+    if ((resOk || !resStatus) && data?.ok !== true) err.ambiguous = true; // مغلّف/رد مشوّه: قد يكون وصل فعلًا (06:56)
     // retry_after:true/[] قُبلا 1/0 فحُفظت مهلة مخترعة (مراجعة 03:26).
     const rawRetry = data?.parameters?.retry_after;
     const retryAfter = typeof rawRetry === 'number' && Number.isInteger(rawRetry)
@@ -1093,7 +1104,7 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
       : typeof rawRetry === 'string' && /^\d+$/.test(rawRetry) ? Number(rawRetry) : NaN;
     if (retryAfter >= 0) err.retryAfter = retryAfter;
     else {
-      const hs = res.headers?.get?.('retry-after');
+      const hs = res?.headers?.get?.('retry-after');
       if (typeof hs === 'string' && /^\d+$/.test(hs.trim())) err.retryAfter = Number(hs.trim());
       // صيغة HTTP-date الثانية المشروعة لـRetry-After ضاعت مهلتها فلم
       // تُحفظ tg_retry_until وأُعيد الضرب داخل الحظر (تدريب 15:56).
@@ -2457,9 +2468,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       let editor = null;
       try { editor = await getBotUser(env, em.from.id); }
       catch {
-        await sendMessage(env, em.chat.id, 'حصل خطأ وأنا بتحقق من حسابك، فتعديل الرسالة ما اتنفذش — ابعت الأمر من جديد كرسالة جديدة.', undefined, fetchFn,
-          Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).catch(() => {});
-        return { handled: true, reason: 'edited-lookup-error' };
+        // فشل إشعار التعديل نفسه خُتم «تم» فلا إشارة ولا إعادة (مراجعة
+        // 06:56): كمسار الرد الرئيسي، الفشل يرجع 500 لإعادة التسليم.
+        const notified = await sendMessage(env, em.chat.id, 'حصل خطأ وأنا بتحقق من حسابك، فتعديل الرسالة ما اتنفذش — ابعت الأمر من جديد كرسالة جديدة.', undefined, fetchFn,
+          Number.isInteger(em.message_thread_id) ? em.message_thread_id : undefined).then(() => true).catch(() => false);
+        return notified ? { handled: true, reason: 'edited-lookup-error' }
+          : { handled: false, reason: 'edited-reply-failed' };
       }
       if (editor) {
         // التعديل كان بره حجز منع التكرار فإعادة تسليمه تكرر الرد
@@ -2825,7 +2839,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
+              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد

@@ -447,7 +447,8 @@ async function handleWebhook(request, env, url) {
   let update;
   try {
     const parsed = await readJsonBody(request, WEBHOOK_BODY_MAX_BYTES);
-    if (parsed.tooLarge) { console.error('webhook body too large dropped'); return new Response('payload too large', { status: 413 }); }
+    // جسم أكبر من الحد تحديث سام دائم: 413 أعاد تسليمه للأبد (مراجعة 06:56)؛ إسقاط بـ200 كالجسم الفاسد.
+    if (parsed.tooLarge) { console.error('webhook body too large dropped'); return new Response('ok', { status: 200 }); }
     // جسم فاسد/مكرر بعد مصادقة صحيحة: 400 يدعو Telegram لإعادة تسليم
     // تحديث سام للأبد (مراجعة 04:56)؛ يُسقَط بـ200 ولوج، لا تنفيذ.
     if (parsed.duplicate) { console.error('webhook duplicate keys dropped'); return new Response('ok', { status: 200 }); }
@@ -484,7 +485,7 @@ async function handleWebhook(request, env, url) {
     // فشل عابر غير ملتزم بـ200 منع إعادة تسليم Telegram فضاع الأمر
     // صامتًا رغم فك الحجز (مراجعة 03:56): 500 للعابر فقط، والتجاهل
     // الدائم (غير مدعوم/بوت/غريب) يفضل 200.
-    if (['edited-reply-failed', 'edited-claim-error', 'claim-error'].includes(result?.reason)
+    if (['edited-reply-failed', 'edited-claim-error', 'claim-error', 'claim-failed'].includes(result?.reason) // claim-failed عابر كرمي الحجز: 200 ضيّع الأمر (مراجعة 06:56)
       || (result?.reason === 'error' && !result?.committed)) return new Response('transient failure', { status: 500 });
   } catch (err) {
     console.error('webhook error:', err);
@@ -584,7 +585,8 @@ export default {
                 "SELECT (SELECT COUNT(*) FROM participants) AS p, (SELECT COUNT(*) FROM settings WHERE key = 'participants_seeded') AS s",
               ).all();
               const seed = seedRes?.results?.[0];
-              if (seed && seed.s > 0 && seed.p === 0) ready = false;
+              // فشل استعلام الشاهد نفسه أبقى readiness خضراء (مراجعة 06:56)
+              if (seedRes?.success === false || !seed || (seed.s > 0 && seed.p === 0)) ready = false;
             }
           } catch { ready = false; }
         }
