@@ -390,11 +390,14 @@ export const containsJoinedSecret = (env, fields) => {
     // ثلاثي B+A+C (تدريب+مراجعة 01:56): تقطيع DP على مواضع السر،
     // القطعة مقطع من حقل بحد أدنى 4 (حرف-بحرف من أسماء سليمة لا يحجب)،
     // وإعادة استعمال الحقل مسموحة لأن المشاهد ينسخ المقطع مرتين.
+    // بلا سقف طول قطعة: سر عبثي 16k حرف = 4.3 ثانية في كل جلب لوحة
+    // (مراجعة 08:26). قطعة أطول من أطول حقل لا تطابق أصلًا.
+    const maxPiece = Math.max(...cores.map((c) => c.length));
     const reach = new Array(cv.length + 1).fill(false);
     reach[0] = true;
     for (let pos = 0; pos < cv.length; pos += 1) {
       if (!reach[pos]) continue;
-      for (let end = pos + 4; end <= cv.length; end += 1) {
+      for (let end = pos + 4; end <= Math.min(cv.length, pos + maxPiece); end += 1) {
         if (end < cv.length && end - pos < 4) continue;
         const piece = cv.slice(pos, end);
         if (cores.some((c) => c.includes(piece))) reach[end] = true;
@@ -810,6 +813,22 @@ export async function getBoardData(env) {
   };
 }
 
+// قوائم أسماء الحالة في SQL مولّدة مرة واحدة على مستوى الوحدة: قائمة
+// تأكيد «الكل حاضر» اليدوية نقصت مركّبات (غائبة ✗) فلا تأكيد ولا force
+// لها أبدًا (مراجعة 08:26). كل مستهلك يستعمل المولّدة نفسها.
+const aliasSql = (words, symbols, extra) => {
+  const forms = new Set();
+  for (const w of words) forms.add(w);
+  for (const s of symbols) forms.add(s);
+  for (const w of words) for (const s of symbols) {
+    forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`);
+  }
+  for (const f of extra) forms.add(f);
+  return [...forms].map((f) => `'${f}'`).join(', ');
+};
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت'], ['✅', '✓', '✔'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش'], ['❌', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
+
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
  * يرجع false لو المشارك مش موجود/غير نشط.
@@ -892,18 +911,8 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // «غائبة ✗» يعرضها normalizeStatus غائبًا وغابت عن القائمة اليدوية
   // فقلبها سباق الكل حاضر حاضرًا صامتًا (تدريب 07:56). كل مركّب
   // كلمة×رمز بكل موضع يولّد هنا، وpreserveAbsent يستعمل القائمة نفسها.
-  const aliasSql = (words, symbols, extra) => {
-    const forms = new Set();
-    for (const w of words) forms.add(w);
-    for (const s of symbols) forms.add(s);
-    for (const w of words) for (const s of symbols) {
-      forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`);
-    }
-    for (const f of extra) forms.add(f);
-    return [...forms].map((f) => `'${f}'`).join(', ');
-  };
-  const PRESENT_ALIASES = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور'], ['✅', '✓', '✔'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ']);
-  const ABSENT_ALIASES = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب'], ['❌', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
+  const PRESENT_ALIASES = PRESENT_ALIASES_SQL;
+  const ABSENT_ALIASES = ABSENT_ALIASES_SQL;
   // غياب مشكَّل/مطوَّل («غَائِب»/«غــائب») يعرضه normalizeStatus غائبًا
   // لكن قوائم SQL الحرفية لا تراه: CAS يقلبه حاضرًا وpreserveAbsent
   // يخترق (تدريب 06:56 منفذ). تجريد التشكيل/التطويل داخل SQL نفسه
@@ -1199,10 +1208,13 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       || buttonsMismatch(replyMarkup, result.reply_markup)
       // نتيجة معادة من بوت آخر وبتاريخ 2020 قُبلت توصيلًا الآن (تدريب
       // 22:56 منفذ): هوية النتيجة مَن+متى+أين+ماذا، والحاضر منها يُفحص.
-      || (result.from !== undefined && botIdFromToken(env) !== null
+      // غياب from/date قُبل توصيلًا مؤكدًا: الحارس فحص اختلاف الهوية لا
+      // حضورها، وإصلاح text لم يمتد لباقي حقول العقد (تدريب 08:26)
+      || !result.from || typeof result.from !== 'object'
+      || (botIdFromToken(env) !== null
         && (Number(result.from?.id) !== botIdFromToken(env) || result.from?.is_bot !== true))
-      || (result.date !== undefined
-        && (!Number.isSafeInteger(result.date) || Math.abs(result.date - Math.floor(Date.now() / 1000)) > 300));
+      || !Number.isSafeInteger(result.date)
+      || Math.abs(result.date - Math.floor(Date.now() / 1000)) > 300;
     if (bad) {
       const err = new Error('Telegram sendMessage result contract mismatch');
       err.ambiguous = true;
@@ -1576,7 +1588,7 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
 // واختفاؤه بلا تفسير لغير المالك بدا عطل صلاحية (مراجعة 17:56).
 const adminDistributable = (env) => {
   const adminTok = String(env.ADMIN_TOKEN ?? '').trim();
-  if (!adminTok) return false;
+  if (!adminTok || !/^[\x21-\x7E]+$/.test(adminTok)) return false; // توكن بمسافة/غير ASCII زر مشرف ميت لا يقبله الموقع (مراجعة 08:26)
   if (['BOT_TOKEN', 'WEBHOOK_SECRET', 'VIEW_TOKEN'].some((k) => String(env[k] ?? '').trim() === adminTok)) return false;
   // صيغة مكافئة لقيمة عامة وُزّعت كمشرف (مراجعتا 18:56 و19:26):
   // نفس مصدر صيغ مصادقة الويب فلا ينحرف سطح عن سطح.
@@ -1657,7 +1669,7 @@ function ownerHealthWarning(env, user) {
   if (!String(env.ALLOWED_ORIGIN ?? '').trim()) parts.push('ALLOWED_ORIGIN غير مضبوط فالموقع لا يقدر يكلم الـAPI من المتصفح');
   // BOT_USERNAME فارغ: كل أمر موجّه /start@bot يُرفض بلا إشارة في أي
   // سطح (مراجعة 21:56) — تحذير مالك صريح لا صمت.
-  if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
+  if (!/^[A-Za-z][A-Za-z0-9_]{2,29}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, ''))) parts.push('BOT_USERNAME غير مضبوط أو صيغته غلط فالأوامر الموجهة للبوت (/start@...) تُرفض — اضبطه في [vars]');
   if (adminTok && /[^\x21-\x7E]/.test(adminTok)) parts.push('ADMIN_TOKEN فيه مسافات/محارف غير ASCII فرابط المشرف قد لا يقبله الموقع — بدّله بسر ASCII بلا مسافات');
   // سر قصير سهل الكتابة قُبل وعُرض في رابط المشرف بلا إشارة والتخمين
   // بلا سقف (تدريب 10:56 منفذ بـ4821): تحذير صحة لا رفض يقفل المالك.
@@ -2860,7 +2872,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', 'غائب ❌', 'غائبة ❌', 'absent ❌', 'غايب ❌', 'غايبة ❌', 'غياب ❌', 'غائب ✗', 'غايب ✗', 'غياب ✗', '❌ غائب', '❌ غايب', '❌ غياب', '❌ absent', 'غائب❌', 'غايب❌', 'غياب❌', 'absent❌') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
+              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN (${ABSENT_ALIASES_SQL}) AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد

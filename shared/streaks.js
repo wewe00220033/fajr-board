@@ -21,6 +21,7 @@ const STATUS_ALIASES = new Map([
   ['حاضر', STATUS.PRESENT],
   ['حاضرة', STATUS.PRESENT], // مؤنث كارما سقط ناقصًا فضخّم السلسلة (تدريب 14:56)
   ['حضور', STATUS.PRESENT],
+  ['حضر', STATUS.PRESENT], ['حضرت', STATUS.PRESENT], // أفعال لا أسماء فقط (تدريب 08:26)
   ['✓', STATUS.PRESENT],
   ['✔', STATUS.PRESENT],
   ['✅', STATUS.PRESENT], // إيموجي لوحة مفاتيح الهاتف أطبيع صيغة يدوية (تدريب 00:26)
@@ -30,6 +31,11 @@ const STATUS_ALIASES = new Map([
   ['غائبة', STATUS.ABSENT],
   ['غايبة', STATUS.ABSENT],
   ['غياب', STATUS.ABSENT],
+  ['غاب', STATUS.ABSENT], ['غابت', STATUS.ABSENT], ['متغيب', STATUS.ABSENT], ['متغيبة', STATUS.ABSENT],
+  // نفي صريح «غير حاضر» سقط مجهولًا فكمّلت السلسلة فوق غياب أكيد (تدريب 08:26)
+  ['غير حاضر', STATUS.ABSENT], ['غير حاضرة', STATUS.ABSENT], ['مش حاضر', STATUS.ABSENT],
+  ['مش حاضرة', STATUS.ABSENT], ['لم يحضر', STATUS.ABSENT], ['لم تحضر', STATUS.ABSENT],
+  ['ما حضر', STATUS.ABSENT], ['ما حضرش', STATUS.ABSENT], ['ما حضرتش', STATUS.ABSENT],
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],
   ['✕', STATUS.ABSENT],

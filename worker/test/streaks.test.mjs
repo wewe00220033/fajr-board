@@ -304,3 +304,12 @@ test('حارس الخطة 05:26: خفي-فقط في over-cap فجوة كالمس
   assert.equal(out['1'].streak, 54788, 'خفي-فقط فوق السقف عومل مجهولًا فنقصت السلسلة');
   assert.equal(out['1'].provisionalDays, 54787);
 });
+
+test('حارس الخطة 08:26: نفي وأفعال عربية للحالة لا تضخّم السلسلة', () => {
+  for (const v of ['غير حاضر', 'مش حاضر', 'لم يحضر', 'متغيب', 'غاب', 'ما حضرش']) {
+    assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
+  }
+  for (const v of ['حضر', 'حضرت']) assert.equal(normalizeStatus(v), 'present', `${v} ليست حضورًا`);
+  assert.deepEqual(computeStreak(10, ['present', 'غير حاضر', 'present']),
+    { streak: 1, provisional: false, provisionalDays: 0 }, 'نفي الحضور كمّل فوق غياب أكيد');
+});
