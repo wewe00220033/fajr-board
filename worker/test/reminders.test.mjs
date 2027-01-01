@@ -1607,3 +1607,46 @@ test('حارس الخطة 09:56: انتقالا التوقيت الصيفي ال
     }
   }
 });
+
+test('حارس الخطة 10:26: سجل تذكير «»/؛ اليوم وأقواس أمس لا يكرر ولا يبلّغ فواتًا كاذبًا', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const mk = (storedToday, storedYesterday) => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+      CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+      CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
+      CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
+      INSERT INTO participants VALUES (1, 'سليم', 0, 1, 1);
+      INSERT INTO records VALUES ('2026-12-31', 1, 'present', 't', 'x');`);
+    if (storedToday) db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(storedToday, 'morning');
+    if (storedYesterday) db.prepare('INSERT INTO reminder_log (date, slot) VALUES (?, ?)').run(storedYesterday, 'evening');
+    const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+      async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+        return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+    return { db, DB };
+  };
+  // اليوم ناقص فعليًا بلا سجل اكتمال: مشارك ثانٍ غير مسجل يجعل الصباحي مستحقًا
+  for (const stored of ['«2026-12-31»', '؛2026-12-31', '(2026-12-31)', '2026/12/31']) {
+    const { db, DB } = mk(stored, '2026-12-30');
+    db.exec("INSERT INTO participants VALUES (2, 'أحمد', 0, 2, 1); DELETE FROM records;");
+    let sends = 0;
+    const { morning } = reminderTimesForDate('2026-12-31');
+    const r = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+      new Date(Date.UTC(2026, 11, 31, morning.hour - 2)), async () => { sends += 1; throw new Error('ما يبعتش'); });
+    assert.equal(sends, 0, `سجل صباحي ${stored} كرر التذكير`);
+    assert.equal(r.sent, false, `سجل صباحي ${stored} لم يُقرأ مسجلًا`);
+    db.close();
+  }
+  // أمس ناقص وخانة مسائه مسجلة بأقواس/شرطة: لا بلاغ فوات كاذب
+  for (const stored of ['(2026-12-30)', '2026/12/30', '«2026-12-30»']) {
+    const { db, DB } = mk('2026-12-31', stored);
+    const r = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+      new Date('2026-12-31T08:00:00Z'), async () => { throw new Error('ما يبعتش'); });
+    assert.notEqual(r.missedEvening, true, `سجل مساء أمس ${stored} بلّغ فواتًا كاذبًا`);
+    db.close();
+  }
+});

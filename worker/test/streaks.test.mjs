@@ -324,3 +324,14 @@ test('حارس الخطة 09:26: تنوين أساسي لا يسقط مجهول�
   for (const v of ['حاضرًا', 'حاضرا', 'حضورًا', 'حضورا']) assert.equal(normalizeStatus(v), 'present', `${v} ليست حضورًا`);
   for (const v of ['غائبًا', 'غائبا', 'غايبًا', 'غيابًا', 'غيابا', 'غائبًا ❌']) assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
 });
+
+test('حارس الخطة 10:26: حالة مقوّسة ونفي ملزوق و☑/❎ ورمز مضاعف', () => {
+  for (const v of ['(غائب)', '«غائب»', '[absent]', '"absent"', 'غيرحاضر', 'غيرحاضرة', 'مشحاضر', 'مشحاضرة', 'لميحضر', '❎', '❌❌', '##', '❎❎']) {
+    assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
+  }
+  for (const v of ['«حاضر»', '(حاضر) ✅', '☑', '✅✅', '✓✓', '☑☑']) {
+    assert.equal(normalizeStatus(v), 'present', `${v} ليست حضورًا`);
+  }
+  assert.deepEqual(computeStreak(5, ['present', '(غائب)']),
+    { streak: 0, provisional: false, provisionalDays: 0 }, 'غياب مقوّس لم يصفّر السلسلة');
+});

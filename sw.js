@@ -9,16 +9,16 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v135';
-// علامة v135 طابقت v1350 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
+const CACHE = 'fajr-board-v136';
+// علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=135',
-  'app.js?v=135',
+  'styles.css?v=136',
+  'app.js?v=136',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',

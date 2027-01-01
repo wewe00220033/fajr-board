@@ -24,6 +24,7 @@ const STATUS_ALIASES = new Map([
   ['حضر', STATUS.PRESENT], ['حضرت', STATUS.PRESENT], // أفعال لا أسماء فقط (تدريب 08:26)
   ['✓', STATUS.PRESENT],
   ['✔', STATUS.PRESENT],
+  ['☑', STATUS.PRESENT], // ☑/❎ نظائر ✅/❌ سقطتا مجهولتين (مراجعة 10:26)
   ['✅', STATUS.PRESENT], // إيموجي لوحة مفاتيح الهاتف أطبيع صيغة يدوية (تدريب 00:26)
   ['absent', STATUS.ABSENT],
   ['غائب', STATUS.ABSENT],
@@ -37,12 +38,14 @@ const STATUS_ALIASES = new Map([
   ['مش حاضرة', STATUS.ABSENT], ['لم يحضر', STATUS.ABSENT], ['لم تحضر', STATUS.ABSENT],
   ['ما حضر', STATUS.ABSENT], ['ما حضرش', STATUS.ABSENT], ['ما حضرتش', STATUS.ABSENT],
   ['محضرش', STATUS.ABSENT], ['محضرتش', STATUS.ABSENT], ['غير حاضرا', STATUS.ABSENT], // ملزوقة بلا مسافة وتنوين بعد تجريده (مراجعة 08:56)
+  ['غيرحاضر', STATUS.ABSENT], ['غيرحاضرة', STATUS.ABSENT], ['غيرحاضرا', STATUS.ABSENT], ['مشحاضر', STATUS.ABSENT], ['مشحاضرة', STATUS.ABSENT], ['لميحضر', STATUS.ABSENT], // نفي ملزوق بلا مسافة كمحضرش (مراجعة 10:26)
   ['#', STATUS.ABSENT],
   ['✗', STATUS.ABSENT],
   ['✕', STATUS.ABSENT],
   ['✖', STATUS.ABSENT], // بعد تجريد FE0F يبقى U+2716 وحده (تدريب 13:56)
   ['✘', STATUS.ABSENT],
   ['❌', STATUS.ABSENT], // كـ✅ (تدريب 00:26)
+  ['❎', STATUS.ABSENT], // كـ☑ (مراجعة 10:26)
   ['missing', STATUS.MISSING],
   ['ناقص', STATUS.MISSING],
   ['؟', STATUS.MISSING],
@@ -66,15 +69,15 @@ export function normalizeStatus(value) {
   // ترقيم طرفي ملصق من إدخال يدوي/استيراد («غائب.»/«حاضر!») قلب غيابًا
   // حقيقيًا مجهولًا مضخّمًا (تدريب 06:26): يُجرَّد الطرفان كـSQL توأمه.
   if (STATUS_ALIASES.has(key)) return STATUS_ALIASES.get(key); // ؟/? alias نفسه لا يُجرَّد
-  const bare = key.replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '');
+  const bare = key.replace(/[()[\]{}<>«»\x22\x27]/g, '').replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, ''); // حالة مقوّسة/مقتبسة (غائب)/«حاضر»/(حاضر) ✅ مجهولة (تدريب 10:26): الأقواس تُحذف كليًا كSQL
   if (!bare) return null;
   const direct = STATUS_ALIASES.get(bare);
   if (direct) return direct;
   // مركّب كلمة+رمز بكل الإملاءات («غايب ❌»/«حضور ✅»/«حاضر✓»/«✅ حاضر»)
   // سقط مجهولًا فانقلب غياب مصري حاضرًا بلا تسمية (مراجعة 07:26): رمز
   // طرفي واحد يُفكّ ويُشترط تطابق معناه مع الكلمة، والمتعارض مجهول.
-  for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT],
-    ['❌', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT]]) {
+  for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT], ['☑', STATUS.PRESENT],
+    ['❌', STATUS.ABSENT], ['❎', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT]]) {
     const word = bare.startsWith(sym) ? bare.slice(sym.length).trim()
       : bare.endsWith(sym) ? bare.slice(0, -sym.length).trim() : null;
     if (word) return STATUS_ALIASES.get(word) === cls ? cls : null;

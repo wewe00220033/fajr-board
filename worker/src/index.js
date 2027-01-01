@@ -603,6 +603,51 @@ export default {
                 || idx.results.some((x) => x.kind === 'trigger' || (Number(x.uq) === 1 && x.origin !== 'pk'))) ready = false;
             }
             if (ready) {
+              // قيد CHECK زائد/أضيق من استعادة (active = 1) أبقى الصحة
+              // خضراء وتعطيل مستخدم مستحيل لحد ضغط الزر (تدريب 10:26):
+              // قيود CHECK لكل جدول جرد مطبّع مقابل المخطط الحالي،
+              // والزائد أو الناقص أو المختلف أحمر. غياب sql كله من موك
+              // اختبار لا يُحسب (كافتراضيات undefined أعلاه)؛ الحقيقي
+              // من sqlite_master يحمل sql دائمًا.
+              const ddl = await env.DB.prepare(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('participants','records','telegram_users','settings','reminder_log','processed_updates')",
+              ).all();
+              const ddlRows = ddl?.results ?? [];
+              if (ddl?.success === false || !Array.isArray(ddl?.results)) ready = false;
+              else if (ddlRows.some((x) => typeof x.sql === 'string')) {
+                const checksOf = (sql) => {
+                  const out = [];
+                  const re = /check\s*\(/gi;
+                  let m;
+                  while ((m = re.exec(sql))) {
+                    let i = m.index + m[0].length; let depth = 1; let inStr = false;
+                    const start = i;
+                    while (i < sql.length && depth > 0) {
+                      const c = sql[i];
+                      if (inStr) { if (c === "'") { if (sql[i + 1] === "'") i += 1; else inStr = false; } }
+                      else if (c === "'") inStr = true;
+                      else if (c === '(') depth += 1;
+                      else if (c === ')') depth -= 1;
+                      i += 1;
+                    }
+                    out.push(sql.slice(start, i - 1).replace(/\s+/g, '').toLowerCase());
+                  }
+                  return out.sort();
+                };
+                const wantChecks = {
+                  participants: ['activein(0,1)', 'base_streak>=0', 'id>0'],
+                  records: ["dateglob'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'anddate(date)isnotnullanddate(date)=date", "statusin('present','absent')"],
+                  telegram_users: ['activein(0,1)', 'can_editin(0,1)', 'can_viewin(0,1)', "rolein('owner','admin','viewer')", 'telegram_id>0'],
+                  settings: [],
+                  reminder_log: ["slotin('morning','evening')"],
+                  processed_updates: ['donein(0,1)'],
+                };
+                const byName = new Map(ddlRows.map((x) => [x.name, x.sql]));
+                ready = Object.entries(wantChecks).every(([t, want]) => typeof byName.get(t) === 'string'
+                  && JSON.stringify(checksOf(byName.get(t))) === JSON.stringify([...want].sort()));
+              }
+            }
+            if (ready) {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
               // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).
               const seedRes = await env.DB.prepare(

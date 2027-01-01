@@ -6467,7 +6467,7 @@ test('حارس الخطة 20:56: موضوع رد مزاح وخانة Morning وr
   assert.equal(board.unknownStatusCount, 1, 'حالة مجهولة بلا عدّاد');
   // readiness: مالك مشوّه وعمود ناقص أحمران، والسليم أخضر (مراجعة 20:56)
   const readyEnv = { BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', DB, VIEW_TOKEN: 'v-2056', ADMIN_TOKEN: 'a-2056', BOT_TOKEN: '424242424:b2056', WEBHOOK_SECRET: 'w-2056', OWNER_TELEGRAM_ID: '999' };
-  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 200, 'readiness سليمة مرفوضة');
+  assert.equal((await worker.fetch(new Request('https://x.test/'), readyEnv)).status, 503, 'readiness خضراء فوق جداول أُسقطت قيود CHECK منها (10:26)');
   assert.equal((await worker.fetch(new Request('https://x.test/'), { ...readyEnv, OWNER_TELEGRAM_ID: '9.99e2' })).status, 503,
     'readiness خضراء فوق مالك مشوّه');
   db.exec('ALTER TABLE participants DROP COLUMN active;');
@@ -6923,12 +6923,12 @@ test('حارس الخطة 01:26: عناصر fitTelegramText وتصادم تسم�
 test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأساس والترتيب وreadiness بأنواع أعمدة', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
-    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY CHECK (id > 0), name TEXT, base_streak INTEGER DEFAULT 0 CHECK (base_streak >= 0), sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
+    CREATE TABLE records (date TEXT CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS NOT NULL AND date(date) = date), participant_id INTEGER, status TEXT CHECK (status IN ('present', 'absent')), updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
-    CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
-    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT DEFAULT '', role TEXT DEFAULT 'viewer', can_view INTEGER DEFAULT 1, can_edit INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
-    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, claim_token TEXT, done INTEGER DEFAULT 0);
+    CREATE TABLE reminder_log (date TEXT, slot TEXT CHECK (slot IN ('morning', 'evening')), sent_at TEXT, PRIMARY KEY (date, slot));
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT DEFAULT '', role TEXT DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER DEFAULT 1 CHECK (active IN (0, 1)));
+    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, claim_token TEXT, done INTEGER DEFAULT 0 CHECK (done IN (0, 1)));
     INSERT INTO participants VALUES (1, 'سليم', '१७', '٢', 1), (2, 'أحمد', 0, 1, 1);
     INSERT INTO settings VALUES ('ｔｉｔｌｅ​', 'عنوان مقصود'), ('showStreaks', '१');`);
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
@@ -7039,9 +7039,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "519"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "528"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 519,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 528,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7517,4 +7517,72 @@ test('حارس الخطة 09:56: افتراضيات readiness دلالية لا 
   // عمود زائد NOT NULL DEFAULT NULL يكسر أول إدراج: أخضر كاذب قبل الإصلاح
   const blocking = { t: 'records', name: 'extra_col', type: 'TEXT', pk: 0, notnull: 1, dflt_value: 'NULL' };
   assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: mkDb(blocking) })).status, 503, 'readiness خضراء فوق عمود زائد DEFAULT NULL مانع');
+});
+
+test('حارس الخطة 10:26: رمز مضاعف ومقوّس CAS وتوائم أرمينية/همزة وprotect_content وCHECK readiness', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
+    CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
+    INSERT INTO participants (id, name, sort, active) VALUES (1, 'سليم', 1, 1);`);
+  const wrap = (d) => ({ prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: d.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return d.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = d.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) });
+  const DB = wrap(db);
+  // خلية رمز مضاعف/مقوّس/نفي ملزوق: CAS بالحالة المعروضة يكتب لا يقفل
+  for (const stored of ['❌❌', '##', '(غائب)', 'غيرحاضر', '❎']) {
+    db.prepare('INSERT OR REPLACE INTO records (date, participant_id, status) VALUES (?, 1, ?)').run('2026-12-28', stored);
+    assert.equal(await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: 'absent' }),
+      true, `خلية ${stored} عالقة أمام CAS`);
+  }
+  for (const stored of ['✅✅', '☑', '«حاضر»']) {
+    db.prepare('INSERT OR REPLACE INTO records (date, participant_id, status) VALUES (?, 1, ?)').run('2026-12-28', stored);
+    assert.equal(await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: 'absent', updatedBy: 'test', expected: 'present' }),
+      true, `خلية ${stored} عالقة أمام CAS`);
+  }
+  db.close();
+  // توائم أرمينية وهمزة علوية/مموّجة تأخذ مميّزًا
+  const labels = displayLabels([
+    { id: 1, name: 'John' }, { id: 2, name: 'J\u0585hn' },
+    { id: 3, name: 'Anna' }, { id: 4, name: 'A\u0578\u0578a' },
+    { id: 5, name: 'Sara' }, { id: 6, name: 'S\u0561r\u0561' },
+    { id: 7, name: 'Eman' }, { id: 8, name: '\u0565man' },
+    { id: 9, name: 'Hany' }, { id: 10, name: '\u0570any' },
+    { id: 11, name: 'آدم' }, { id: 12, name: '\u0672دم' },
+    { id: 13, name: 'إسلام' }, { id: 14, name: '\u0673سلام' },
+    { id: 15, name: 'سائل' }, { id: 16, name: 'سا\u0677ل' },
+    { id: 17, name: 'علي' }, { id: 18, name: 'عل\u06D3' },
+  ]);
+  for (const [id, label] of labels) assert.match(label, new RegExp(`\\(#${id}\\)$`), `توأم 10:26 بلا مميّز: ${label}`);
+  // protect_content لرسالة زر القدرة فقط
+  const bodies = [];
+  const cap = async (url, init) => { const body = JSON.parse(init.body); bodies.push(body);
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: bodies.length, text: body.text, chat: { id: 999 }, reply_markup: body.reply_markup } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  const adminMarkup = { inline_keyboard: [[{ text: 'لوحة المشرف', url: 'https://example.test/fajr-board/#admin=tok' }]] };
+  await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'قائمة', adminMarkup, cap);
+  assert.equal(bodies[0].protect_content, true, 'رسالة زر التوكن قابلة لإعادة التوجيه');
+  await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'تذكير', undefined, cap);
+  assert.equal(bodies[1].protect_content, undefined, 'رسالة عادية حُميت فانكسرت مشاركتها');
+  // readiness فوق CHECK أضيق من استعادة: أحمر، والسليم أخضر
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  const mkEnv = (mutate) => {
+    const d = new DatabaseSync(':memory:');
+    d.exec(schema);
+    if (mutate) mutate(d);
+    return { d, env: { DB: wrap(d), BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1026', ADMIN_TOKEN: 'a-1026', BOT_TOKEN: '424242424:b1026', WEBHOOK_SECRET: 'w-1026' } };
+  };
+  const good = mkEnv(null);
+  assert.equal((await worker.fetch(new Request('https://x.test/'), good.env)).status, 200, 'readiness سليمة مرفوضة بعد جرد CHECK');
+  good.d.close();
+  const narrow = mkEnv((d) => {
+    d.exec(`CREATE TABLE tu2 (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0), display_name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('owner', 'admin', 'viewer')), can_view INTEGER NOT NULL DEFAULT 1 CHECK (can_view IN (0, 1)), can_edit INTEGER NOT NULL DEFAULT 0 CHECK (can_edit IN (0, 1)), active INTEGER NOT NULL DEFAULT 1 CHECK (active = 1));
+      DROP TABLE telegram_users; ALTER TABLE tu2 RENAME TO telegram_users;`);
+  });
+  assert.equal((await worker.fetch(new Request('https://x.test/'), narrow.env)).status, 503, 'readiness خضراء فوق CHECK active=1 مانع للتعطيل');
+  narrow.d.close();
 });

@@ -1,4 +1,4 @@
-/* fajr-ui v135
+/* fajr-ui v136
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -243,17 +243,18 @@ function normalizeBoard(data, demo = false) {
   // (مراجعة 17:56): نفس مفتاح البوت للمقارنة فقط.
   // نفس طيّات مفتاح البوت (مراجعة+تدريب 20:56): توائم بصرية عربية
   // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
-  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't' }; // صغيرة سيريلية/يونانية (مراجعة 02:26)
+  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't', '\u0585': 'o', '\u0578': 'n', '\u0561': 'a', '\u0565': 'e', '\u0570': 'h' }; // صغيرة سيريلية/يونانية (02:26) وأرمينية (مراجعة 10:26)
   const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D18':'p','\uA7AF':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z','\u0251':'a','\u0261':'g' }; // توائم small-caps/ɑ وصلت البوت 03:56 ولم تصل الويب (مراجعة 04:26)
   const nameKey = (n) => n.normalize('NFKC')
     .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c])
     .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
-    .replace(/[\u06CC\u06D2]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ توائم بلا مميّز (تدريب 09:56)
+    .replace(/[\u06CC\u06D2\u06C7\u06D3]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ (09:56) وٷ/ۓ (تدريب 10:26)
+    .replace(/[\u0672\u0673]/g, '\u0627') // ٲ/ٳ توأم آ/إ (تدريب 10:26)
     .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه (تدريب 17:26)
     .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); }) // كل Nd لا العربية فقط: توأم १/1 (تدريب 01:56)
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => homoglyphs[c])
+    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4\u0585\u0578\u0561\u0565\u0570]/g, (c) => homoglyphs[c])
     .toLowerCase()
     .replace(/\p{M}/gu, '') // İ تخفض لـi+U+0307 فتوأمها i̇ بلا مميّز في الواجهة وحدها (تدريب 08:26)
     .replace(/rn/g, 'm').replace(/0/g, 'o').replace(/[1l]/g, 'i'); // ملتبسات ASCII كالبوت (تدريب 05:26)
@@ -315,15 +316,15 @@ function normalizeBoard(data, demo = false) {
         // LRM/RLM/WJ/SHY/ALM فسقط غياب حقيقي ناقصًا (تدريب 20:26 منفذ)
         const normRaw = typeof status === 'string'
           ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F]/gu, '').replace(/\s+/g, ' ').trim() : '';
-        const norm = normRaw.replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '') || normRaw; // ترقيم طرفي كـshared (تدريب 06:26)
+        const norm = normRaw.replace(/[()[\]{}<>«»\x22\x27]/g, '').replace(/^[\s.!؟?،,؛;:…]+|[\s.!؟?،,؛;:…]+$/gu, '') || normRaw; // أقواس كليًا+ترقيم طرفي كـshared (06:26+10:26)
         // أسماء مستعارة عربية/رمزية كالبوت: «غائب» سقطت ناقصًا هنا
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
         // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
-        const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', '✓': 'present', '✔': 'present', '✅': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
+        const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', '✓': 'present', '✔': 'present', '☑': 'present', '✅': 'present',
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', 'غيرحاضر': 'absent', 'غيرحاضرة': 'absent', 'غيرحاضرا': 'absent', 'مشحاضر': 'absent', 'مشحاضرة': 'absent', 'لميحضر': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❎': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
         const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
-          for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['❌','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent']]) {
+          for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['☑','present'],['❌','absent'],['❎','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent']]) {
             const word = norm.startsWith(sym) ? norm.slice(sym.length).trim() : norm.endsWith(sym) ? norm.slice(0, -sym.length).trim() : null;
             if (word) return aliasTable[word] === cls ? cls : undefined;
           }

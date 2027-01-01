@@ -201,7 +201,8 @@ export const statusNormSql = (col) => {
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), ' ')`, fullwidthFoldSql(stripMarks));
   let collapsed = wsFold;
   for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
-  return `lower(trim(${collapsed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
+  const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39].reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed); // أقواس/اقتباس تُحذف كليًا كJS: (حاضر) ✅ (تدريب 10:26)
+  return `lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -830,11 +831,14 @@ const aliasSql = (words, symbols, extra) => {
   for (const w of words) for (const s of symbols) {
     forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`); forms.add(`${s}${w}`); // رمز ملزوق قبل الكلمة (❌غائب) JS يقبله وSQL لا فانقلب حاضرًا (مراجعة 09:56)
   }
+  // رمز مضاعف وحده (❌❌/##) يعرفه JS بفك الرمز الطرفي ولا تعرفه SQL
+  // فخلية عالقة لا تُكتب ولا تُمسح بـCAS (مراجعة 10:26): رمز×رمز مولّد.
+  for (const a of symbols) for (const b of symbols) { forms.add(`${a}${b}`); forms.add(`${a} ${b}`); }
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حاضرا', 'حضورا'], ['✅', '✓', '✔'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا'], ['❌', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حاضرا', 'حضورا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -1195,7 +1199,14 @@ function buttonsMismatch(expectedMarkup, gotMarkup) {
   return JSON.stringify(norm(gotMarkup)) !== JSON.stringify(exp);
 }
 
+// رسالة تحمل زر قدرة (#admin=) قابلة لإعادة التوجيه بالتوكن لأي محادثة
+// بلا فحص صلاحية (بحث 10:26): protect_content يمنع التوجيه/الحفظ داخل
+// Telegram (لا لقطة شاشة ولا نسخ رابط)، ولرسائل القدرة فقط فالتذكير
+// واللوحة تفضل قابلة للمشاركة العادية بين الأربعة.
+const hasAdminCapability = (markup) => JSON.stringify(markup ?? '').includes('#admin=');
+
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
+  const protect = hasAdminCapability(replyMarkup) ? { protect_content: true } : {};
   const checkResult = (result, expectedThread = threadId) => {
     // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
     // اتحسبت توصيلًا واستهلكت حجز التذكير (تدريب 06:56 منفذ): عقد
@@ -1239,6 +1250,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       // رابط يفلت لأي نص (اسم/عنوان) كان Telegram يجلبه لمعاينة من طرف
       // ثالث داخل محادثة خاصة (بحث 05:56): المعاينة مطفأة عند حد الإرسال.
       link_preview_options: { is_disabled: true },
+      ...protect,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       // رد بلا message_thread_id يهبط في General والمستخدم في موضوعه
       // (تدريب 05:56 منفذ): عنوان الرد جزء من سياق الطلب.
@@ -1255,6 +1267,7 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       chat_id: chatId,
       text,
       link_preview_options: { is_disabled: true },
+      ...protect,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     }, fetchFn), null); // بديل بلا موضوع عمدًا فلا يُشترط موضوع في نتيجته
   }
@@ -1430,17 +1443,18 @@ export const safeName = (name) => {
 // توائم بصرية بلا مميّز (مراجعة+تدريب 20:56 منفذان): ZWNJ/ZWJ/واصلة
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
-const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't' }; // صغيرة سيريلية/يونانية توائم بلا مميّز (مراجعة 02:26)
+const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't', '\u0585': 'o', '\u0578': 'n', '\u0561': 'a', '\u0565': 'e', '\u0570': 'h' }; // صغيرة سيريلية/يونانية (02:26) وأرمينية ո/ա/ե/հ (مراجعة 10:26)
 const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D18':'p','\uA7AF':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z','\u0251':'a','\u0261':'g' }; // عائلة small-caps وɑ توائم بلا مميّز (تدريب 03:56)
 const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
   .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c]) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
   .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
-  .replace(/[\u06CC\u06D2]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ توائم بلا مميّز (تدريب 09:56)
+  .replace(/[\u06CC\u06D2\u06C7\u06D3]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ (09:56) وٷ/ۓ همزة مموّجة (تدريب 10:26)
+  .replace(/[\u0672\u0673]/g, '\u0627') // ٲ/ٳ همزة علوية بلا تفكيك NFKC توأم آ/إ بلا مميّز (تدريب 10:26)
   .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه بلا مميّز (تدريب 17:26)
   .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية في الاسم كاللاتينية (تدريب 17:26)
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => HOMOGLYPHS[c])
+  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4\u0585\u0578\u0561\u0565\u0570]/g, (c) => HOMOGLYPHS[c])
   .toLowerCase()
   .replace(/[\p{M}\p{Cf}]/gu, '') // İ تخفض لـi+U+0307 بعد التجريد الأول فتوأمها يفلت (تدريب 05:56)
   .replace(/rn/g, 'm').replace(/0/g, 'o').replace(/[1l]/g, 'i'); // ملتبسات ASCII اليومية 0/O وrn/m و1/l/I توائم بلا مميّز (تدريب 05:26)
@@ -2110,7 +2124,10 @@ const REFUSAL_TEXT =
 
 async function reply(env, ctx, text, replyMarkup, fetchFn) {
   // في ضغطة زر نعدّل نفس الرسالة، ولو فشل التعديل (مثلًا الرسالة اتمسحت) نبعت جديدة.
-  if (ctx.messageId) {
+  // تعديل رسالة غير محمية لقائمة فيها زر توكن يُبقيها قابلة للتوجيه
+  // (protect_content بارامتر إرسال لا تحرير، بحث 10:26): قائمة القدرة
+  // تُرسل جديدة محمية دائمًا ولا تُحرَّر في مكانها.
+  if (ctx.messageId && !hasAdminCapability(replyMarkup)) {
     try {
       const edited = await tg(
         env,

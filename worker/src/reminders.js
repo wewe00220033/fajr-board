@@ -270,8 +270,13 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     ['8203', '8204', '8205', '65279', '8288', '173', '8206', '8207', '1564',
       '8289', '8290', '8291', '8298', '8300', '6158', '8234', '8235', '8236', '8237', '8238', '1536']
       .reduce((e, c) => `replace(${e}, char(${c}), '')`, col));
+  // مجموعة تجريد SQL أضيق من normLogDate («»/؛ بادئة) فالصف لا يُجلب
+  // أصلًا ويتكرر التذكير (مراجعة 10:26): مجموعة واحدة مطابقة حرفيًا
+  // لJS، وتُستعمل لليوم وأمس معًا فلا يتخلف استعلام عن إصلاح أخيه.
+  const logTrim = `${SQL_WS} || char(40,41,91,93,123,125,60,62,171,187,34,39,46,33,1567,63,1548,44,1563,59,58,8230)`;
+  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ?`;
   const sentRows = assertD1Read(await env.DB.prepare(
-    `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS} || char(40,41,91,93,123,125,60,62,34,39,46)) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${SQL_WS} || char(40,41,91,93,123,125,60,62,34,39,46)) = ?` // أقواس/شرطة مائلة في السجل منعت الجلب أصلًا (مراجعة 09:56),
+    `SELECT date, slot FROM reminder_log WHERE ${logFetch}`,
   ).bind(date, date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
@@ -311,7 +316,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // كاذب وcron أحمر عن يوم غير قابل للتسجيل (مراجعة 11:26)
     if (yesterday >= INITIATIVE_START && !(startDate && yesterday < startDate) && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
-        `SELECT date, slot FROM reminder_log WHERE substr(date, 1, 10) = ? OR trim(date, ${SQL_WS}) = ? OR trim(${normDateSql('date')}, ${SQL_WS}) = ?`,
+        `SELECT date, slot FROM reminder_log WHERE ${logFetch}`, // أمس لم يصله إصلاح أقواس/شرطة اليوم فبلاغ فوات كاذب (مراجعة 10:26)
       ).bind(yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
       missedEveningFlag = !yRows.some((r) => (r.date === undefined || normLogDate(r.date) === yesterday) && normSlot(r.slot) === 'evening');
       if (missedEveningFlag) {
