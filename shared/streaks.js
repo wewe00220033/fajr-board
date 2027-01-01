@@ -73,7 +73,8 @@ export function computeStreak(baseStreak, statuses) {
   // نص مكان مصفوفة اتفكك حروفًا «أيام مجهولة» وسلسلة واثقة (تدريب 23:56)
   if (statuses != null && !Array.isArray(statuses)) throw new TypeError('statuses لازم مصفوفة');
   let streak = Number.isFinite(baseStreak) ? Math.trunc(baseStreak) : 0;
-  if (streak < 0) streak = 0;
+  // أساس فوق سقف قرن (خطأ أصفار/2^53) سلسلة واثقة عبثية لا تتحرك بالحاضر (تدريب 02:26)
+  if (streak < 0 || streak > 36600) streak = 0;
   let provisionalDays = 0;
 
   for (const raw of statuses ?? []) {
@@ -84,7 +85,7 @@ export function computeStreak(baseStreak, statuses) {
       provisionalDays = 0;
     } else if (status === STATUS.PRESENT) {
       streak += 1;
-    } else if (raw !== null && raw !== undefined && String(raw).trim() !== '' && status === null) {
+    } else if (raw !== null && raw !== undefined && String(raw).replace(/[\p{Cf}\u061D\u034F\uFE0E\uFE0F]/gu, '').trim() !== '' && status === null) { // خفي-فقط فجوة كالمسافة لا مجهول (مراجعة 02:26)
       // قيمة غير معروفة غير فارغة (غلطة/فساد مصدر) مش فجوة: ما تضخّمش
       // السلسلة كحاضر مؤقت، وتتعلم مؤقتة لحد ما تتصلح (مراجعة 13:26).
       provisionalDays += 1;

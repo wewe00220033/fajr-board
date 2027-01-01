@@ -1,4 +1,4 @@
-/* fajr-ui v119
+/* fajr-ui v120
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -243,7 +243,7 @@ function normalizeBoard(data, demo = false) {
   // (مراجعة 17:56): نفس مفتاح البوت للمقارنة فقط.
   // نفس طيّات مفتاح البوت (مراجعة+تدريب 20:56): توائم بصرية عربية
   // وغير مرئية ومتشابهات سيريلية تأخذ مميّزًا في الواجهة كالبوت.
-  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي (تدريب 12:56)
+  const homoglyphs = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't' }; // صغيرة سيريلية/يونانية (مراجعة 02:26)
   const nameKey = (n) => n.normalize('NFKC')
     .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
     .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
@@ -251,7 +251,7 @@ function normalizeBoard(data, demo = false) {
     .replace(/\p{Nd}/gu, (c) => { const cp = c.codePointAt(0); const z = ND_ZERO.find((b) => cp >= b && cp <= b + 9); return z === undefined ? c : String(cp - z); }) // كل Nd لا العربية فقط: توأم १/1 (تدريب 01:56)
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4]/g, (c) => homoglyphs[c])
+    .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => homoglyphs[c])
     .toLowerCase();
   // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
   // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
@@ -644,7 +644,7 @@ async function fetchBoardData() {
     // من الخادم يمنع إخفاء رابط مشاهدة مكسور.
     const primaryHeaders = { Accept: 'application/json' };
     if (apiAdminToken()) primaryHeaders.Authorization = 'Bearer ' + apiAdminToken();
-    const res = await fetch(url, { signal: controller.signal, headers: primaryHeaders });
+    const res = await fetch(url, { signal: controller.signal, headers: primaryHeaders, redirect: 'error' }); // تحويل لا يعيد إرسال التوكن (بحث 02:26)
     if (!res.ok) throw Object.assign(new Error('الخادم رد بـ ' + res.status), { status: res.status });
     const board = normalizeBoard(await res.json());
     return { board, reason: (board.viewTokenValid === false && apiAdminToken()
@@ -666,6 +666,7 @@ async function fetchBoardData() {
     try {
       const res = await fetch(state.apiBase + '/api/board', {
         signal: fallback.signal,
+        redirect: 'error',
         headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiAdminToken() },
       });
       if (!res.ok) throw new Error('الخادم رد بـ ' + res.status);
@@ -696,6 +697,7 @@ async function postRecord(date, participantId, status, token = apiAdminToken(), 
   try {
     res = await fetch(state.apiBase + '/api/record', {
     signal: controller.signal,
+    redirect: 'error',
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -921,7 +923,7 @@ function renderStreaks() {
     const row = el('div', 'streak-row');
     row.appendChild(el('bdi', 'streak-name', p.name));
     row.appendChild(el('span', 'streak-count', String(streak.count)));
-    row.appendChild(el('span', 'streak-unit', streak.count === 1 ? 'يوم' : streak.count === 2 ? 'يومين ورا بعض' : dayUnit(streak.count) + ' ورا بعض'));
+    row.appendChild(el('span', 'streak-unit', streak.count === 0 ? 'يوم' : streak.count === 1 ? 'يوم' : streak.count === 2 ? 'يومين ورا بعض' : dayUnit(streak.count) + ' ورا بعض'));
     if (streak.provisional) row.appendChild(badge('provisional', '✓ مؤقت'));
     if (streak.note) row.appendChild(el('span', 'streak-detail', streak.note));
     list.appendChild(row);

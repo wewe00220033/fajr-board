@@ -266,3 +266,10 @@ test('حارس الخطة 00:56: حالة بمحارف Cf/U+061D/U+034F معرو
   assert.equal(normalizeStatus('حاضر\u034F'), STATUS.PRESENT);
   assert.equal(normalizeStatus('Ａｂｓｅｎｔ'), STATUS.ABSENT);
 });
+
+test('حارس الخطة 02:26: أساس فوق سقف قرن يصفّر وخفي-فقط فجوة كالمسافة', () => {
+  assert.equal(computeStreak(2 ** 53, ['present', 'present']).streak, 2, 'أساس 2^53 سلسلة واثقة عبثية');
+  assert.equal(computeStreak(36601, []).streak, 0);
+  assert.equal(computeStreak(17.5, []).streak, 17, 'قص الكسر المقصود اتكسر');
+  assert.deepEqual(computeStreak(0, ['\u200b']), computeStreak(0, [' ']), 'خفي-فقط مش فجوة كالمسافة');
+});

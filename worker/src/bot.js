@@ -379,15 +379,35 @@ export const containsJoinedSecret = (env, fields) => {
   return false;
 };
 
+// طيّ مفتاح إعدادات بمراحل CTE: تعبير replace متداخل واحد (52 كامل عرض
+// + تجريد) رمى parser stack overflow على SQLite 3.45 فكل جلب لوحة يقع
+// لو حد D1 قريب منه (مراجعة 02:26)؛ كل مرحلة 9 استبدالات بس.
+const settingsKeyFoldCte = () => {
+  const reps = [];
+  for (let i = 0; i < 26; i += 1) {
+    reps.push([0xFF21 + i, String.fromCharCode(97 + i)]);
+    reps.push([0xFF41 + i, String.fromCharCode(97 + i)]);
+  }
+  for (const cp of [8203, 8204, 8205, 65279, 8288, 173, 8206, 8207, 1564, 8292, 847]) reps.push([cp, '']);
+  let cte = 's0 AS (SELECT key, value, key AS k FROM settings)';
+  let stage = 0;
+  for (let i = 0; i < reps.length; i += 9) {
+    stage += 1;
+    let expr = 'k';
+    for (const [cp, to] of reps.slice(i, i + 9)) expr = `replace(${expr}, char(${cp}), '${to}')`;
+    cte += `, s${stage} AS (SELECT key, value, ${expr} AS k FROM s${stage - 1})`;
+  }
+  return { cte, last: `s${stage}` };
+};
+
 export async function getSettings(env) {
   // قراءة كل الصفوف كانت تجلب مفاتيح ugen:* المتراكمة بلا حذف في كل جلب
   // لوحة (مراجعة 21:26 منفذة بـ504 صفوف): المفاتيح المعروفة بس.
   // مفتاح بمسافة أخيرة/حالة مختلفة ابتُلع قصد إخفائه (تدريب 18:56):
   // الترشيح نفسه متسامح والمفتاح يُطبَّع لقانوني قبل أي تشخيص.
+  const fold = settingsKeyFoldCte();
   const results = assertD1Read(await env.DB.prepare(
-    // trim(key) وحده يقصّ المسافة فقط فمفتاح بتاب/NBSP ابتُلع قصد
-    // إخفائه رغم SQL_WS الجاهزة (مراجعة 19:26): نفس مجموعة البياض.
-    `SELECT key, value FROM settings WHERE lower(trim(key, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(${fullwidthFoldSql('key')}, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date') OR lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(${fullwidthFoldSql('key')}, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')` // مركّب كامل عرض+خفي اختفى بلا تشخيص لأن الفروع لا تركّب الطيّات (مراجعة 01:26), // مفتاح كامل العرض ابتُلع بلا تشخيص (تدريب 00:56)؛ مفتاح بصفر-عرض تجاهل صامتًا (مراجعة 19:56): يُجلب للتشخيص لا للتطبيق
+    `WITH ${fold.cte} SELECT key, value FROM ${fold.last} WHERE lower(trim(k, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')` // كامل عرض/خفي/مركّب يُجلب للتشخيص أو التطبيق (00:56/01:26/02:26)
   ).all(), 'settings').map((r) => ({
     ...r,
     key: ({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[String(r.key).normalize('NFKC').trim().toLowerCase()] ?? r.key, // كامل العرض لقانوني كالمسافة/الحالة (تدريب 00:56)
@@ -400,7 +420,7 @@ export async function getSettings(env) {
   // تفسير (مراجعة 17:56): علم نوع فاسد صريح يصل المشرف/المالك.
   const typeInvalidKeys = new Set(); const nearMatchKeys = new Set();
   for (const r of results) {
-    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\u200B-\u200F\u2060\u00AD\u061C\uFEFF]/g, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD اختفى بلا تشخيص (مراجعة 20:26)
+    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\u200B-\u200F\u2060\u2064\u034F\u00AD\u061C\uFEFF]/g, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD اختفى بلا تشخيص (مراجعة 20:26)
     if (typeof r.value !== 'string') {
       typeInvalidKeys.add(r.key);
       console.error('settings value non-text type:', r.key);
@@ -692,8 +712,8 @@ export async function getBoardData(env) {
         // كسر نصي «17.5» كان يصفّر بينما الرقمي 17.5 يقصّ لـ17، وفارسي
         // «۱۷» يصفّر معلنًا (مراجعة 04:26): نفس القاعدة لكل صيغة.
         const n = typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
-        if (Number.isSafeInteger(n) && n >= 0) return n;
-        if (typeof n === 'number' && Number.isFinite(n) && n > 0) { console.error('board base_streak fractional truncated:', p.id); return Math.trunc(n); }
+        if (Number.isSafeInteger(n) && n >= 0 && n <= 36600) return n;
+        if (typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 36600) { console.error('board base_streak fractional truncated:', p.id); return Math.trunc(n); } // فوق سقف قرن فساد إدخال لا سلسلة (تدريب 02:26)
         if (p.base_streak !== 0 && p.base_streak != null) console.error('board base_streak invalid, zeroed:', p.id);
         return 0;
       })(),
@@ -963,6 +983,7 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
     // بلا مهلة تعليق أول مستقبِل يجمّد الحلقة والحجز يمنع التعويض
     // (تدريب 09:56 منفذ): التعليق فشل محسوب لا انتظار أبدي.
     signal: AbortSignal.timeout(timeoutMs),
+    redirect: 'error', // تحويل يعيد إرسال التوكن/الجسم لوجهة أخرى (بحث 02:26، مهمة 412)
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body,
@@ -1286,7 +1307,7 @@ export const safeName = (name) => {
 // توائم بصرية بلا مميّز (مراجعة+تدريب 20:56 منفذان): ZWNJ/ZWJ/واصلة
 // ناعمة أخيرة، وفروق إملاء عربية (أ/ا، ة/ه، ى/ي، ؤ/و، ئ/ي)، وعرض
 // كامل ومتشابهات سيريلية — المفتاح يطابق عين الإنسان لا النص.
-const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y' }; // يوناني/أرمني/شيروكي توائم بلا مميّز (تدريب 12:56)
+const HOMOGLYPHS = { '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041A': 'K', '\u041C': 'M', '\u041D': 'H', '\u041E': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0397': 'H', '\u0399': 'I', '\u039A': 'K', '\u039C': 'M', '\u039D': 'N', '\u039F': 'O', '\u03A1': 'P', '\u03A4': 'T', '\u03A7': 'X', '\u03B1': 'a', '\u03BF': 'o', '\u0555': 'O', '\u13AA': 'A', '\u13B3': 'W', '\u13F4': 'Y', '\u03C1': 'p', '\u0455': 's', '\u0456': 'i', '\u04BB': 'h', '\u0458': 'j', '\u03BA': 'k', '\u03C4': 't' }; // صغيرة سيريلية/يونانية توائم بلا مميّز (مراجعة 02:26)
 const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC')) // توأم أحمد१/أحمد1 بلا مميّز (تدريب 01:56)
   .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED]/gu, '') // علامات قرآنية U+06D6 توأم بلا مميّز (تدريب 14:26)
   .replace(/\u06CC/g, '\u064A').replace(/\u06A9/g, '\u0643')
@@ -1294,7 +1315,7 @@ const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC')) // توأم 
   .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.codePointAt(0) - (c.codePointAt(0) >= 0x06F0 ? 0x06F0 : 0x0660))) // أرقام عربية في الاسم كاللاتينية (تدريب 17:26)
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
-  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4]/g, (c) => HOMOGLYPHS[c])
+  .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => HOMOGLYPHS[c])
   .toLowerCase();
 export const nameKeyOf = (name) => normalizeNameKey(safeName(name));
 // مفتاح التسمية النهائية بلا قصّ safeName: قصّ 64 حرفًا أخفى مميّز (#id)
@@ -1405,7 +1426,7 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
   for (const line of itemLines) {
     // علامة القصّ أُلحقت بعد الحلقة خارج الميزانية فبقي الهامش ضمنيًا
     // 19 حرفًا (تدريب 11:56 منفذ): احجز طولها ما دام فيه بنود بعد.
-    const reserve = shown < itemLines.length - 1 ? 96 : 0;
+    const reserve = shown < itemLines.length - 1 ? 96 + String(cutNote ?? '').length : 0; // ملاحظة قص طويلة كسرت حد 4096 (مراجعة 02:26)
     if (used + line.length + 1 > budget - reserve) break;
     lines.push(line); used += line.length + 1; shown++;
   }
@@ -2824,10 +2845,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           // تنظّف صيغ مفتاحها في نفس العملية.
           const visClean = visWrite && visWrite.success !== false
             ? await env.DB.prepare(
-              // مفتاح بمحرف خفي (showTable\u200b) يُشخَّص ولا يُنظَّف فالتحذير
-              // يبقى للأبد رغم إصلاح المالك من البوت (مراجعة 22:56): نفس
-              // تجريد الجلب هنا.
-              `DELETE FROM settings WHERE key != ? AND lower(trim(replace(replace(replace(replace(replace(replace(replace(replace(replace(key, char(8203), ''), char(8204), ''), char(8205), ''), char(65279), ''), char(8288), ''), char(173), ''), char(8206), ''), char(8207), ''), char(1564), ''), ${SQL_WS})) = lower(?)`,
+              // صيغ المفتاح كلها (مسافة/خفي/كامل عرض) تُنظَّف بنفس طيّ
+              // الجلب فلا تعارض أبدي بعد إصلاح المالك (19:26/22:56/02:26).
+              `DELETE FROM settings WHERE key != ? AND key IN (WITH ${settingsKeyFoldCte().cte} SELECT key FROM ${settingsKeyFoldCte().last} WHERE lower(trim(k, ${SQL_WS})) = lower(?))`,
             ).bind(key, key).run().catch(() => null)
             : null;
           const screen = await visibilityScreen(env);

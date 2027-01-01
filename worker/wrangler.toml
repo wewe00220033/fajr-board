@@ -5,6 +5,9 @@
 name = "fajr-board"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
+# redirect:"error" في tg() بلا العلم يرفض قبل الإرسال عند توافقنا القديم؛
+# الكود والعلم ينزلان معًا في نفس النشر (بحث 02:26، مهمة 412)
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = true
 # روابط نسخ عامة على موارد الإنتاج مفعّلة افتراضيًا مع workers_dev:
 # إغلاق صريح، التجربة من بيئة معاينة معزولة لا رابط نسخة (بحث 21:56)

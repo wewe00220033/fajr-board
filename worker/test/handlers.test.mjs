@@ -6965,3 +6965,23 @@ test('حارس الخطة 01:56: حجب Nd كامل وسر مقسوم بتبدي
   const labels = displayLabels([{ id: 1, name: 'أحمد१' }, { id: 2, name: 'أحمد1' }]);
   assert.notEqual(labels.get('1'), labels.get('2'), 'توأم Nd بلا مميّز');
 });
+
+test('حارس الخطة 02:26: ملاحظة قص طويلة داخل حد Telegram وتوائم صغيرة تتميز', () => {
+  const items = Array.from({ length: 100 }, (_, i) => `بند ${i} ${'x'.repeat(60)}`);
+  const out = fitTelegramText(['رأس'], items, [], 'ن'.repeat(500));
+  assert.ok(out.length <= 4096, `مخرج fitTelegramText تجاوز الحد: ${out.length}`);
+  for (const [a, b] of [['paul', '\u03C1aul'], ['sara', '\u0455ara'], ['ivan', '\u0456van'], ['hassan', '\u04BBassan'], ['julia', '\u0458ulia'], ['karim', '\u03BAarim'], ['tarek', '\u03C4arek']]) {
+    const labels = displayLabels([{ id: 1, name: a }, { id: 2, name: b }]);
+    assert.notEqual(labels.get('1'), labels.get('2'), `توأم صغير بلا مميز: ${a}/${b}`);
+  }
+});
+
+test('حارس الخطة 02:26: جسم JSON متداخل 30 ألف مستوى يرفض 400 لا 500 (تدريب صمد)', async () => {
+  const deep = '['.repeat(30000) + ']'.repeat(30000);
+  const res = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer adm' },
+    body: deep,
+  }), { ADMIN_TOKEN: 'adm', VIEW_TOKEN: 'view' });
+  assert.equal(res.status, 400, 'تداخل عميق وقع 500 أو علق');
+});
