@@ -277,10 +277,11 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
-  const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase(); // سجل BLOB كرر التذكير (مراجعة 03:26)
+  const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…]+|[.!؟?،,؛;:…]+$/gu, ''); // سجل BLOB كرر التذكير (مراجعة 03:26)؛ ترقيم طرفي morning. كرره (مراجعة 09:26)
   const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC')
     .replace(/[٠-٩۰-۹]/g, (d) => String(d.codePointAt(0) % 16)) // أرقام عربية/فارسية كـnormDateSql (تدريب 08:56)
-    .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim();
+    .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim()
+    .replace(/^(\d{4}-\d{2}-\d{2})[ T].*$/, '$1'); // substr في SQL يجلب لاحقة وقت ثم الترشيح كان يرفضها فيتكرر التذكير (مراجعة 09:26)
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
     .map((r) => normSlot(r.slot)).filter((s) => s === 'morning' || s === 'evening');
   // صفر مشاركين اكتمال فراغي (every على []) كان يوقف التذكير بصمت

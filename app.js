@@ -1,4 +1,4 @@
-/* fajr-ui v133
+/* fajr-ui v134
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -320,8 +320,8 @@ function normalizeBoard(data, demo = false) {
         // وغائبًا هناك لنفس البيانات (مراجعة 05:56)
         // جدول بلا بروتوتايب: حالة constructor/__proto__ ورثت قيمة truthy
         // فاكتمل اليوم كذبًا (تدريب 12:26 منفذ)، و«غايب» المصري غياب.
-        const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حضر': 'present', 'حضرت': 'present', '✓': 'present', '✔': 'present', '✅': 'present',
-          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
+        const aliasTable = Object.assign(Object.create(null), { present: 'present', 'حاضر': 'present', 'حاضرة': 'present', 'حضور': 'present', 'حاضرا': 'present', 'حضورا': 'present', 'حضر': 'present', 'حضرت': 'present', '✓': 'present', '✔': 'present', '✅': 'present',
+          absent: 'absent', 'غائب': 'absent', 'غايب': 'absent', 'غائبة': 'absent', 'غايبة': 'absent', 'غياب': 'absent', 'غائبا': 'absent', 'غايبا': 'absent', 'غيابا': 'absent', 'غاب': 'absent', 'غابت': 'absent', 'متغيب': 'absent', 'متغيبة': 'absent', 'غير حاضر': 'absent', 'غير حاضرة': 'absent', 'مش حاضر': 'absent', 'مش حاضرة': 'absent', 'لم يحضر': 'absent', 'لم تحضر': 'absent', 'ما حضر': 'absent', 'ما حضرش': 'absent', 'ما حضرتش': 'absent', 'محضرش': 'absent', 'محضرتش': 'absent', 'غير حاضرا': 'absent', '#': 'absent', '✗': 'absent', '✕': 'absent', '✖': 'absent', '✘': 'absent', '❌': 'absent', 'حاضر ✅': 'present', 'حاضرة ✅': 'present', 'present ✅': 'present', 'غائب ❌': 'absent', 'غائبة ❌': 'absent', 'absent ❌': 'absent' }); // نفس قائمة shared/streaks (مراجعة 15:26)
         const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
           for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['❌','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent']]) {
             const word = norm.startsWith(sym) ? norm.slice(sym.length).trim() : norm.endsWith(sym) ? norm.slice(0, -sym.length).trim() : null;

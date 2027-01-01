@@ -9,14 +9,14 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v133';
+const CACHE = 'fajr-board-v134';
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
 // للأبد لأن addAll يرفض الكل (تدريب 11:26 منفذ).
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=133',
-  'app.js?v=133',
+  'styles.css?v=134',
+  'app.js?v=134',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -173,7 +173,14 @@ const previousCacheMatch = async (req, opts = {}) => {
       .filter((k) => /^fajr-board-v\d+$/.test(k) && Number(k.match(/v(\d+)$/)[1]) < Number(CACHE.match(/v(\d+)$/)[1]))
       .sort((a, b) => Number(b.match(/v(\d+)$/)[1]) - Number(a.match(/v(\d+)$/)[1])); // القص عند 11 رجّع v89 فالمقارن NaN والفرز لا-عملية (تدريب 16:56)
     for (const k of keys) {
-      const hit = await withTimeout(caches.open(k).then((c) => c.match(req, { ...opts, ignoreVary: true })).catch(() => undefined), 1500, undefined);
+      const hit = await withTimeout(caches.open(k).then(async (c) => {
+        // كاش سابق ناقص (تثبيت فشل في المنتصف) قدّم HTML منه وJS من
+        // أقدم فحزمة مختلطة أوفلاين (تدريب 09:26): لا يُقدَّم إلا كاش
+        // مكتمل الأصول الحرجة كلها، والناقص يُتخطى للأقدم الكامل.
+        const bundle = await Promise.all(ASSETS.map((a) => c.match(a, { ignoreSearch: true, ignoreVary: true }).catch(() => undefined)));
+        if (bundle.some((r) => !r)) return undefined;
+        return c.match(req, { ...opts, ignoreVary: true });
+      }).catch(() => undefined), 1500, undefined);
       if (hit) return hit;
     }
   } catch { /* ملاذ أخير: فشله كغيابه */ }

@@ -319,3 +319,8 @@ test('حارس الخطة 08:56: نفي ملزوق وتنوين غياب مؤك�
     assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
   }
 });
+
+test('حارس الخطة 09:26: تنوين أساسي لا يسقط مجهولًا', () => {
+  for (const v of ['حاضرًا', 'حاضرا', 'حضورًا', 'حضورا']) assert.equal(normalizeStatus(v), 'present', `${v} ليست حضورًا`);
+  for (const v of ['غائبًا', 'غائبا', 'غايبًا', 'غيابًا', 'غيابا', 'غائبًا ❌']) assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
+});

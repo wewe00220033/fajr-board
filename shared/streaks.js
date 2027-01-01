@@ -20,7 +20,7 @@ const STATUS_ALIASES = new Map([
   ['present', STATUS.PRESENT],
   ['حاضر', STATUS.PRESENT],
   ['حاضرة', STATUS.PRESENT], // مؤنث كارما سقط ناقصًا فضخّم السلسلة (تدريب 14:56)
-  ['حضور', STATUS.PRESENT],
+  ['حضور', STATUS.PRESENT], ['حاضرا', STATUS.PRESENT], ['حضورا', STATUS.PRESENT], // تنوين بعد تجريده ينتج هذه الصيغة فلا بد في القائمة (مراجعة 09:26)
   ['حضر', STATUS.PRESENT], ['حضرت', STATUS.PRESENT], // أفعال لا أسماء فقط (تدريب 08:26)
   ['✓', STATUS.PRESENT],
   ['✔', STATUS.PRESENT],
@@ -30,7 +30,7 @@ const STATUS_ALIASES = new Map([
   ['غايب', STATUS.ABSENT], // إملاء مصري بلا همزة سقط ناقصًا فضخّم السلسلة (تدريب 12:26)
   ['غائبة', STATUS.ABSENT],
   ['غايبة', STATUS.ABSENT],
-  ['غياب', STATUS.ABSENT],
+  ['غياب', STATUS.ABSENT], ['غائبا', STATUS.ABSENT], ['غايبا', STATUS.ABSENT], ['غيابا', STATUS.ABSENT], // كحاضرا (مراجعة 09:26)
   ['غاب', STATUS.ABSENT], ['غابت', STATUS.ABSENT], ['متغيب', STATUS.ABSENT], ['متغيبة', STATUS.ABSENT],
   // نفي صريح «غير حاضر» سقط مجهولًا فكمّلت السلسلة فوق غياب أكيد (تدريب 08:26)
   ['غير حاضر', STATUS.ABSENT], ['غير حاضرة', STATUS.ABSENT], ['مش حاضر', STATUS.ABSENT],

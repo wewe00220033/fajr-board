@@ -1544,3 +1544,22 @@ test('حارس الخطة 08:56: سجل تذكير بتاريخ أرقام عر�
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reminder_log').get().n, 1, 'صف خانة مكرر انكتب');
   db.close();
 });
+
+test('حارس الخطة 09:26: سجل تذكير بلاحقة وقت لا يعيد الإرسال', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO reminder_log (date, slot) VALUES ('2026-12-29 09:00', 'morning')").run();
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? []));
+      return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  let fetches = 0;
+  const out = await runReminders({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB },
+    new Date('2026-12-29T09:00:00Z'), async () => { fetches += 1; throw new Error('no send'); });
+  assert.equal(out.sent, false, 'تذكير مكرر فوق سجل بلاحقة وقت');
+  assert.equal(fetches, 0, 'إرسال فعلي رغم سجل الخانة بلاحقة وقت');
+  db.close();
+});

@@ -5181,7 +5181,7 @@ test('حارس الخطة: غياب مشكَّل/مطوَّل يحرسه CAS وp
   // قاعدة مستوردة/قديمة بلا CHECK الحالة: ده أصل السيناريو نفسه.
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
     INSERT INTO participants (id, name, sort, active) VALUES (1, 'سليم', 1, 1);`);
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
     async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
@@ -5257,7 +5257,7 @@ test('حارس الخطة: سر مركّب الترميز وحقول startDate/s
 test('حارس الخطة: غياب مشكَّل يدخل تأكيد الكل حاضر في البوت (07:26)', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, role TEXT, can_edit INTEGER, can_view INTEGER, active INTEGER, display_name TEXT);
@@ -6656,7 +6656,7 @@ test('حارس الخطة 22:26: توكن جار ببت واحد وحافة جس
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id, status));
-    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT DEFAULT '', role TEXT DEFAULT 'viewer', can_view INTEGER DEFAULT 1, can_edit INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE settings (key TEXT, value TEXT, PRIMARY KEY (key, value));
     CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
     CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, done INTEGER);
@@ -6923,12 +6923,12 @@ test('حارس الخطة 01:26: عناصر fitTelegramText وتصادم تسم�
 test('حارس الخطة 01:26: إعدادات مركّبة وNd في الأساس والترتيب وreadiness بأنواع أعمدة', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER, sort INTEGER, active INTEGER);
+  db.exec(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, base_streak INTEGER DEFAULT 0, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id));
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');
     CREATE TABLE reminder_log (date TEXT, slot TEXT, sent_at TEXT, PRIMARY KEY (date, slot));
-    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER);
-    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, claim_token TEXT, done INTEGER);
+    CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY, display_name TEXT DEFAULT '', role TEXT DEFAULT 'viewer', can_view INTEGER DEFAULT 1, can_edit INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
+    CREATE TABLE processed_updates (update_id INTEGER PRIMARY KEY, seen_at TEXT, claim_token TEXT, done INTEGER DEFAULT 0);
     INSERT INTO participants VALUES (1, 'سليم', '१७', '٢', 1), (2, 'أحمد', 0, 1, 1);
     INSERT INTO settings VALUES ('ｔｉｔｌｅ​', 'عنوان مقصود'), ('showStreaks', '१');`);
   const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
@@ -6997,7 +6997,7 @@ test('حارس الخطة 02:56: ملاحظة قص بلا بند معروض وع
   const reserved = fitTelegramText(['ر'.repeat(3400)], ['ب'.repeat(200)], [], 'ن'.repeat(500));
   assert.ok(reserved.includes('ن'.repeat(500)), 'حجز shown=0 غائب فالملاحظة اتقصت أو اختفت');
   const colsOf = (extra) => [['participants',['id','name','base_streak','sort','active']],['records',['date','participant_id','status','updated_by','updated_at']],['telegram_users',['telegram_id','display_name','role','can_view','can_edit','active']],['settings',['key','value']],['reminder_log',['date','slot','sent_at']],['processed_updates',['update_id','seen_at','claim_token','done']]]
-    .flatMap(([t,cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: 0, dflt_value: null })))
+    .flatMap(([t,cs]) => cs.map((name) => ({ t, name, type: ['id','base_streak','sort','active','participant_id','telegram_id','can_view','can_edit','update_id','done'].includes(name) ? 'INTEGER' : 'TEXT', pk: ['participants.id','records.date','records.participant_id','telegram_users.telegram_id','settings.key','reminder_log.date','reminder_log.slot','processed_updates.update_id'].includes(t + '.' + name) ? 1 : 0, notnull: 0, dflt_value: ({ 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0' })[t + '.' + name] ?? null })))
     .concat(extra ? [{ t: 'participants', name: 'tenant', type: 'TEXT', pk: 0, notnull: 1, dflt_value: extra === 'default' ? "''" : null }] : []);
   const envOf = (extra) => ({ BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-0256', ADMIN_TOKEN: 'a-0256', BOT_TOKEN: '424242424:b0256', WEBHOOK_SECRET: 'w-0256',
     DB: { prepare: (sql) => ({ all: async () => ({ success: true, results: sql.includes('pragma_table_info') ? colsOf(extra) : sql.includes('COUNT(*)') ? [{ p: 3, s: 1 }] : ['participants','records','telegram_users','settings','reminder_log','processed_updates'].map((name) => ({ name })) }) }) } });
@@ -7039,9 +7039,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "516"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "519"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 516,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 519,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {

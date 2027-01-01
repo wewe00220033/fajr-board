@@ -575,7 +575,13 @@ export default {
               // للفراغ ترحيل مشروع يعدّي.
               const extraBlocking = (cols?.results ?? []).some((x) => !need.includes(`${x.t}.${x.name}`)
                 && Number(x.notnull) === 1 && (x.dflt_value === null || x.dflt_value === undefined));
-              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking
+              // افتراضي عمود حالة بقيمة نهائية (done DEFAULT 1 من استعادة)
+              // يولّد كل حجز متممًا وreadiness خضراء (تدريب 09:26): دلالة
+              // الافتراضيات جزء من جرد البنية لا وجود الأعمدة فقط.
+              const dfltOf = new Map((cols?.results ?? []).map((x) => [`${x.t}.${x.name}`, x.dflt_value === undefined ? undefined : x.dflt_value === null ? null : String(x.dflt_value).trim()])); // undefined غياب الحقل من موك، وnull الحقيقي من pragma بلا افتراضي
+              const wantDflt = { 'participants.base_streak': '0', 'participants.sort': '0', 'participants.active': '1', 'telegram_users.display_name': "''", 'telegram_users.role': "'viewer'", 'telegram_users.can_view': '1', 'telegram_users.can_edit': '0', 'telegram_users.active': '1', 'settings.value': "''", 'processed_updates.done': '0' };
+              const defaultsOk = Object.entries(wantDflt).every(([c, v]) => dfltOf.get(c) === undefined || dfltOf.get(c) === v);
+              ready = cols?.success !== false && need.every((c) => have.has(c)) && typesOk && !extraBlocking && defaultsOk
                 && needPk.every((c) => pkHave.has(c)) && pkHave.size === needPk.length;
             }
             if (ready) {
