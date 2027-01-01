@@ -232,7 +232,7 @@ async function handleBoard(request, env, url) {
   if (!authorized) {
     return json(request, env, { error: 'رابط المشاهدة غير صالح.' }, 401);
   }
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, settingsBoolInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount, unknownStatusCount } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, settingsConflictKeys, settingsTypeInvalidKeys, settingsNearMatchKeys, settingsBoolInvalidKeys, isolatedParticipantIds, isolatedCount, isolatedDiagnostics, orphanParticipantCount, orphanRecordCount, invalidRecordCount, unknownStatusCount, invalidParticipantFieldCount } = await getBoardData(env);
   const isAdmin = !adminBad && safeEqual(bearerToken(request), envSecret(env.ADMIN_TOKEN));
   return json(request, env, {
     participants,
@@ -245,7 +245,7 @@ async function handleBoard(request, env, url) {
     isolatedCount,
     // تحذيرا start_date للبوت بس فالويب بلا تفسير (مراجعة 15:26):
     // للمشرف فقط لا لكل مشاهد.
-    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], settingsBoolInvalidKeys: settingsBoolInvalidKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0, unknownStatusCount: unknownStatusCount ?? 0 } : {}),
+    ...(isAdmin ? { startDateInvalid: !!startDateInvalid, startDateOutOfRange: startDateOutOfRange ?? null, settingsConflictKeys: settingsConflictKeys ?? [], settingsTypeInvalidKeys: settingsTypeInvalidKeys ?? [], settingsNearMatchKeys: settingsNearMatchKeys ?? [], settingsBoolInvalidKeys: settingsBoolInvalidKeys ?? [], viewTokenValid: !viewBad && safeEqual(viewToken, envSecret(env.VIEW_TOKEN)), isolatedDiagnostics: isolatedDiagnostics ?? [], orphanParticipantCount: orphanParticipantCount ?? 0, orphanRecordCount: orphanRecordCount ?? 0, invalidRecordCount: invalidRecordCount ?? 0, unknownStatusCount: unknownStatusCount ?? 0, invalidParticipantFieldCount: invalidParticipantFieldCount ?? 0 } : {}), // عدّاد حقول فاسدة سقط من الحمولة (مراجعة 04:26)
     // توكن مشرف غلط صامت طول ما رابط المشاهدة سليم (مراجعة 20:56):
     // علم صريح لحامل الهيدر وحده، بلا مسح تلقائي عند العميل.
     ...(bearerToken(request) ? { adminTokenValid: isAdmin } : {}),

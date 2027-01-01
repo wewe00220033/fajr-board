@@ -63,7 +63,11 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
             ? ['absent','غائب','#','✗','✕'].includes(String(s).replace(/[\u0640\u064B-\u065F\u0670]/g, '').trim().toLowerCase()) : s === 'absent')
           .map(([pid]) => ({ id: Number(pid), name: names[pid] })) };
       }
-      if (sql.includes('FROM records WHERE date = ? AND participant_id = ?')) {
+      if (sql.includes('typeof(date) AS dt')) {
+        const [date, pid] = this.args ?? [];
+        return { results: records[date]?.[pid] === undefined ? [] : [{ dt: 'text', st: 'text' }] };
+      }
+      if (sql.includes('FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')) {
         const [date, pid] = this.args ?? [];
         const status = records[date]?.[pid];
         return { results: status === undefined ? [] : [{ status }] };
@@ -5356,7 +5360,7 @@ test('حارس الخطة: الكل حاضر يعدّ هويات لا صفوف �
   const writes = [];
   const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
     async all() {
-      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('FROM settings') || sql.includes('typeof(date)')) return { results: [] };
       if (sql.includes('WHERE id = ?')) return { results: participants.filter((p) => p.id === this.args[0]) };
       return { results: participants };
     },
@@ -5393,7 +5397,7 @@ test('حارس الخطة: حجب تركيب ترميز وفواصل ومعزو�
   ];
   const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
     async all() {
-      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('FROM settings') || sql.includes('typeof(date)')) return { results: [] };
       if (sql.includes('WHERE id = ?')) return { results: participants.filter((p) => p.id === this.args[0]) };
       return { results: participants };
     },
@@ -5630,7 +5634,7 @@ test('حارس الخطة: توأم قرآني وترميزات سر ومعزو�
   ];
   const dbAll = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
     all: async function () {
-      if (sql.includes('FROM settings')) return { results: [] };
+      if (sql.includes('FROM settings') || sql.includes('typeof(date)')) return { results: [] };
       if (sql.includes('WHERE id = ?')) return { results: rowsAll.filter((r) => r.id === this.args[0]).slice(0, 1) };
       return { results: rowsAll };
     },
@@ -7033,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "489"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "492"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 489,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 492,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7065,4 +7069,50 @@ test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم smal
   const out = computeStreaks([{ id: 'toString', baseStreak: 5 }], { '2026-12-22': {}, '2026-12-23': {} }, ['2026-12-22', '2026-12-23']);
   assert.equal(out.toString.streak, 7, 'خاصية موروثة نقصت السلسلة');
   assert.deepEqual(dayCompleteness([{ id: 'toString' }], {}).missingIds, ['toString']);
+});
+
+test('حارس الخطة 04:26: صف فاسد لا يقتل اللوحة وتوأم BLOB وسر مقاطع قصيرة وعدّاد حقول في الحمولة', async () => {
+  const { containsJoinedSecret } = await import('../src/bot.js');
+  // TDZ: تاريخ/حالة NULL أو رقمية كانت ترمي ReferenceError وتوقع اللوحة كلها
+  const badDb = { prepare: (sql) => ({ bind() { return this; }, async all() { return { success: true, results:
+    sql.includes('FROM participants') ? [{ id: 1, name: 'أحمد', base_streak: 'x', sort: 'y', active: 1 }]
+    : sql.includes('FROM records') ? [{ date: null, participant_id: 1, status: 'present' }, { date: '2026-12-22', participant_id: 1, status: null }, { date: 20261222, participant_id: 1, status: 1 }]
+    : [] }; } }) };
+  const board = await getBoardData({ DB: badDb });
+  assert.equal(board.invalidRecordCount, 2, 'صف فاسد قتل اللوحة أو بلا عدّاد');
+  assert.equal(board.invalidParticipantFieldCount, 2);
+  // عدّاد الحقول يصل حمولة المشرف في API لا getBoardData بس
+  const res = await worker.fetch(new Request('https://x.test/api/board?view=view-token-04-26-long', {
+    headers: { authorization: 'Bearer admin-token-04-26-long' },
+  }), { VIEW_TOKEN: 'view-token-04-26-long', ADMIN_TOKEN: 'admin-token-04-26-long', DB: badDb });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).invalidParticipantFieldCount, 2, 'عدّاد حقول فاسدة سقط من حمولة الويب');
+  // سر مقسوم حقولًا كاملة من 3 أحرف يعيد بناءه المشاهد
+  const secret = 'Ab3dEf7hIjKlMnOpQrStUvWxYz0123456789ABC';
+  const fields = [];
+  for (let i = 0; i < secret.length; i += 3) fields.push(secret.slice(i, i + 3));
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, fields), true, 'سر مقاطع 3 أحرف فلت');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['عنوان', 'أحمد', 'سليم']), false, 'أسماء سليمة حُجبت');
+  // كتابة فوق صف BLOB على SQLite حقيقي: تطبيع لا توأم، وتوأم قائم تعارض
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE participants(id INTEGER,name TEXT,base_streak INTEGER,sort INTEGER,active INTEGER);CREATE TABLE records(date TEXT,participant_id INTEGER,status TEXT,updated_by TEXT,updated_at TEXT,PRIMARY KEY(date,participant_id));CREATE TABLE settings(key TEXT,value TEXT);CREATE TABLE telegram_users(telegram_id INTEGER,display_name TEXT,role TEXT,can_view INTEGER,can_edit INTEGER,active INTEGER);");
+  db.exec("INSERT INTO participants VALUES(1,'أحمد',0,1,1)");
+  db.exec("INSERT INTO records VALUES(cast('2026-12-22' as blob),1,cast('absent' as blob),null,null)");
+  const DB = { prepare: (sql) => ({ bind(...a) { this.a = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...(this.a ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.a ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.a ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-22', participantId: 1, status: 'present', updatedBy: 'web' }), true);
+  const rows = db.prepare('SELECT date, typeof(date) AS dt, status FROM records').all();
+  assert.equal(rows.length, 1, 'كتابة فوق BLOB خلقت توأمًا');
+  assert.equal(rows[0].dt, 'text');
+  assert.equal(rows[0].status, 'present');
+  db.exec("INSERT INTO records VALUES(cast('2026-12-23' as blob),1,cast('absent' as blob),null,null);INSERT INTO records VALUES('2026-12-23',1,'present',null,null)");
+  assert.equal(await recordStatus({ DB }, { date: '2026-12-23', participantId: 1, status: 'present', updatedBy: 'web' }), 'conflict', 'توأم نصي+BLOB كُتب فوقه صامتًا');
+  // هوية getter متغيرة في dayCompleteness: اللقطة وحدها
+  const { dayCompleteness } = await import('../../shared/streaks.js');
+  let reads = 0;
+  const shapeShifter = { get id() { reads += 1; return reads === 1 ? 1 : 2; } };
+  assert.deepEqual(dayCompleteness([shapeShifter, { id: 3 }], {}).missingIds, [1, 3], 'إعادة قراءة هوية زوّرت ناقصًا');
 });

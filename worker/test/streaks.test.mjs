@@ -283,3 +283,9 @@ test('حارس الخطة 02:56: تصادم معرّف وبياض داخلي و�
   assert.equal(unknown.streak, 5, 'مجهولة زادت السلسلة كحاضر مؤقت');
   assert.equal(unknown.provisional, true);
 });
+
+test('حارس الخطة 04:26: قيمة حد سقف القرن نفسها مقبولة (طفرة >= تسربت)', () => {
+  assert.equal(computeStreak(36599, []).streak, 36599);
+  assert.equal(computeStreak(36600, []).streak, 36600, 'حد 36600 نفسه صُفّر');
+  assert.equal(computeStreak(36601, []).streak, 0);
+});

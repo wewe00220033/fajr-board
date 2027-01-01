@@ -384,6 +384,12 @@ export const containsJoinedSecret = (env, fields) => {
       }
       // قطعة أخيرة قصيرة بعد مقاطع طويلة: الباقي كله مقطع من حقل
       if (cv.length - pos < 4 && cores.some((c) => c.includes(cv.slice(pos)))) reach[cv.length] = true;
+      // مقاطع 2-3 أحرف كحقول كاملة بالضبط فلتت تحت عتبة 4 وأعادت بناء
+      // السر بترتيبها (تدريب 04:26): الحقل الكامل القصير قطعة، أما مقطع
+      // 3 من اسم طويل فلا يحجب أسماء سليمة.
+      for (const len of [2, 3]) {
+        if (pos + len <= cv.length && cores.includes(cv.slice(pos, pos + len))) reach[pos + len] = true;
+      }
     }
     if (reach[cv.length]) {
       console.error('display fields joined contained env secret, redacted:', k);
@@ -674,8 +680,8 @@ export async function getBoardData(env) {
     // تاريخ مستحيل تقويميًا (2026-12-99) عدّى قيد الشكل واختفى من كل
     // الأسطح بلا إشارة (تدريب 17:56 منفذ): يُسقط من الرد ويُعلن في
     // اللوج بدل تمريره فيختفي عند كل مستهلك صامتًا.
-    const rowDate = dbText(row.date) ?? rowDate; // تاريخ/حالة BLOB: العرض ناقص وSQL غائب (مراجعة 03:56)
-    const rowStatus = dbText(row.status) ?? rowStatus;
+    const rowDate = dbText(row.date) ?? row.date; // تاريخ/حالة BLOB: العرض ناقص وSQL غائب (مراجعة 03:56)؛ مرجع ذاتي قنبلة TDZ على الفاسد نفسه (مراجعة+تدريب 04:26)
+    const rowStatus = dbText(row.status) ?? row.status;
     if (!isValidDateString(rowDate)) {
       // تاريخ بساعة من استيراد جدول بيانات سقط في اللوج بس فالمالك
       // شاف «؟» بلا سبب (تدريب 19:26): عدّاد يصل سطح المالك كاليتيم.
@@ -825,6 +831,20 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // إلغاء صلاحية مشرف أثناء «الكل حاضر» لم يوقف أي كتابة: لقطة بداية
   // التحديث حكمت الحلقة كلها (تدريب 22:56 منفذ). الشرط داخل SQL الكتابة
   // نفسها لا فحص منفصل يفتح سباقًا أصغر.
+  // صف تاريخه/حالته BLOB يعرضه الفكّ لكن ON CONFLICT لا يصطدم به
+  // (مساواة BLOB/TEXT كاذبة) فالكتابة خلقت توأمًا واختفت الخلية
+  // بنجاح معلن (مراجعة 04:26): صف منطقي وحيد يُطبَّع نصيًا قبل
+  // الكتابة، وتوأم نصي+BLOB تعارض صريح يمسحه المسح بـCAST.
+  const cellRows = assertD1Read(await env.DB.prepare(
+    'SELECT typeof(date) AS dt, typeof(status) AS st FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
+  ).bind(date, participantId).all(), 'record-cell-types');
+  if (cellRows.length > 1 && status !== null) return 'conflict';
+  if (cellRows.length === 1 && (cellRows[0].dt === 'blob' || cellRows[0].st === 'blob')) {
+    const norm = await env.DB.prepare(
+      'UPDATE records SET date = CAST(date AS TEXT), status = CAST(status AS TEXT) WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
+    ).bind(date, participantId).run();
+    if (!norm || norm.success === false || !norm.meta) return 'write-failed';
+  }
   const authGuard = authTelegramId
     ? ` AND EXISTS (SELECT 1 FROM telegram_users WHERE telegram_id = ? AND active = 1 AND can_edit = 1 AND lower(trim(role, ${SQL_WS})) IN ('admin', 'owner'))`
     : '';
@@ -911,7 +931,7 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   // قراءة الوجود تميّز «مفيش سجل» الآمن من مسح لم يحدث.
   if (status === null && result?.meta && result.meta.changes === 0) {
     const remaining = await env.DB.prepare(
-      'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+      'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
     ).bind(date, participantId).first();
     if (remaining && authTelegramId) {
       const auth = await env.DB.prepare(
@@ -944,9 +964,9 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     // يُقلب حاضرًا رغم إنه لم يُسمَّ في أي تأكيد. إعادة فحص الحالة قبل
     // كتابة كل مشارك: غائب غير موجود في لقطة التأكيد يُتخطى ويُسمّى.
     const existing = await env.DB.prepare(
-      'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+      'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
     ).bind(date, p.id).first();
-    if (normalizeStatus(existing?.status) === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; } // صيغة شاذة لا تُقلب صامتًا (تدريب 14:56)
+    if (normalizeStatus(dbText(existing?.status) ?? existing?.status) === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; } // صيغة شاذة لا تُقلب صامتًا (تدريب 14:56)
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
     // الشرط داخل SQL نفسه: غياب يصل بين إعادة الفحص والكتابة لا يُقلب
@@ -975,7 +995,7 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   // (مراجعة 06:26 منفذة): المتأخر الناقص بس يُسمّى ناقصًا.
   const late = [];
   for (const x of lateAll) {
-    const st = await env.DB.prepare('SELECT status FROM records WHERE date = ? AND participant_id = ?')
+    const st = await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')
       .bind(date, x.id).first().catch(() => null);
     if (normalizeStatus(st?.status) !== 'present') late.push(x);
   }
@@ -1797,7 +1817,7 @@ async function claimSettingGen(env, key, expected) {
     // INSERT OR IGNORE يفشل دائمًا (مراجعة 20:26 منفذة): CAS ثانٍ على
     // «0» نفسها — والجيل الأعلى من صفر لا يطابق فيبقى الزر القديم مرفوضًا.
     saved = await env.DB.prepare(
-      'UPDATE settings SET value = ? WHERE key = ? AND value = ? AND (SELECT COUNT(*) FROM settings WHERE key = ?) = 1',
+      'UPDATE settings SET value = ? WHERE key = ? AND CAST(value AS TEXT) = ? AND (SELECT COUNT(*) FROM settings WHERE key = ?) = 1' // جيل BLOB '0' قفل الأزرار للأبد بمقارنة حرفية (مراجعة 04:26),
     ).bind('1', key, '0', key).run();
     if (!saved || saved.success === false) return null;
   }
@@ -2671,20 +2691,20 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         }
         // الحالة الحالية تُقرأ مرة: للمتوقعة وللمسح الفارغ معًا.
         const existingRows = assertD1Read(await env.DB.prepare(
-          'SELECT status FROM records WHERE date = ? AND participant_id = ?',
+          'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
         ).bind(date, Number(pid)).all(), 'record-cell');
         const existing = existingRows[0];
         // خلية مكررة متعارضة (present+absent بلا PK) علقت في حلقة
         // stale-set-button بلا مخرج (مراجعة 11:26): مسح تصحيحي يمسح
         // الكل مع إعلان، وكتابة حالة تسمّي التعارض بدل «اتغيّرت».
-        const cellNorms = [...new Set(existingRows.map((r) => normalizeStatus(r.status) ?? (String(r.status ?? '').trim() ? 'unknown' : null)).filter(Boolean))]; // مجهول+معروف علق الزر ومسح كاذب (مراجعة 14:26)
+        const cellNorms = [...new Set(existingRows.map((r) => normalizeStatus(dbText(r.status) ?? r.status) ?? (String(r.status ?? '').trim() ? 'unknown' : null)).filter(Boolean))]; // مجهول+معروف علق الزر ومسح كاذب (مراجعة 14:26)
         if (cellNorms.length > 1 && status !== null) {
           if (!(await answerCallback('⚠️ الخلية دي فيها تسجيلين متعارضين في القاعدة — امسحها الأول بزر «مسح ؟» وبعدين سجّل من جديد.'))) return { handled: true, reason: 'rate-limited' };
           const screenX = await recordScreen(env, date, pageArg ? Number(pageArg) : 0);
           await reply(env, ctx, screenX.text, screenX.replyMarkup, fetchFn);
           return { handled: true, reason: 'conflicting-cell' };
         }
-        const currentNorm = existing ? normalizeStatus(existing.status) : null;
+        const currentNorm = existing ? normalizeStatus(dbText(existing.status) ?? existing.status) : null;
         const currentCode = currentNorm === 'present' ? 'p' : currentNorm === 'absent' ? 'a' : 'n';
         // زر قديم فوق قيمة أحدث: لا كتابة، وإعادة عرض بالحالة الحالية
         // مسمّاة (تدريب 21:26). الأزرار القديمة بلا متوقعة لسه مقبولة.
@@ -2759,7 +2779,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE r.date = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
+              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN ('absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', '#', '✗', '✕', '✖', '✘', '❌', 'ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ') AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
           ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد

@@ -188,7 +188,7 @@ export function dayCompleteness(participants, dayRecords) {
         : dayRecords && Object.hasOwn(dayRecords, String(pid)) ? dayRecords[String(pid)] : undefined,
     );
     if (status !== STATUS.PRESENT && status !== STATUS.ABSENT) {
-      missingIds.push(participant.id);
+      missingIds.push(pid); // إعادة قراءة بعد اللقطة زوّرت معرّف ناقص (تدريب 04:26)
     }
   }
   return { complete: missingIds.length === 0, missingIds };
