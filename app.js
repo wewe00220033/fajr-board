@@ -1,4 +1,4 @@
-/* fajr-ui v159
+/* fajr-ui v160
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -326,7 +326,8 @@ function normalizeBoard(data, demo = false) {
         const normRaw = typeof status === 'string'
           ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F\u20E3\u{1F3FB}-\u{1F3FF}]/gu, '').replace(/\s+/g, ' ').trim() : '';
         const norm = normRaw.replace(/[()[\]{}<>«»\x22\x27*_~`]/g, '').replace(/^[\s.!؟?،,؛;:…\-•]+|[\s.!؟?،,؛;:…\-•]+$/gu, '') || normRaw; // Markdown/قائمة كـshared (مراجعة 19:26) // أقواس كليًا+ترقيم طرفي كـshared (06:26+10:26)
-        const alias = aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
+        const alias = (!aliasTable[normRaw] && /[؟?…]|\.{2,}/.test(normRaw)) ? undefined // علامة شك ملزوقة مجهولة كـshared (تدريب 22:26)
+          : aliasTable[norm] ?? (() => { // مركّب كلمة+رمز بكل الإملاءات كـshared (مراجعة 07:26)
           for (let n = 2; n <= 8; n += 1) { const unit = (norm.length - (n - 1)) / n; if (Number.isInteger(unit) && unit > 0 && Array.from({length:n},(_,i)=>norm.slice(i*(unit+1),i*(unit+1)+unit)).every((x)=>x===norm.slice(0,unit)) && aliasTable[norm.slice(0, unit)]) return aliasTable[norm.slice(0, unit)]; } // تكرار حتى 8 كـshared/SQL (تدريب 20:26)
           for (const [sym, cls] of [['✅','present'],['✓','present'],['✔','present'],['☑','present'],['🟢','present'],['🟩','present'],['👍','present'],['🟡','missing'],['🟨','missing'],['☐','missing'],['☒','absent'],['❌','absent'],['❎','absent'],['✗','absent'],['✕','absent'],['✖','absent'],['✘','absent'],['#','absent'],['🔴','absent'],['🟥','absent'],['👎','absent']]) {
             let word = norm; let stripped = 0; // رمز مضاعف غير إيموجي كـshared (مراجعة 12:26)

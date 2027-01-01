@@ -224,7 +224,7 @@ export const statusNormSql = (col) => {
   for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
   const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39,42,95,126,96] // *_~` تغليف Markdown كـJS (مراجعة 19:26)
     .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed); // أقواس/اقتباس تُحذف كليًا كJS: (حاضر) ✅ (تدريب 10:26)
-  return `lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,63,1567,1548,44,59,1563,58,8230,45,8226)))`; // ترقيم طرفي كـnormalizeStatus (تدريب 06:26)
+  return `lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226)))`; // ترقيم طرفي كـnormalizeStatus، و؟/?/… علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -967,7 +967,10 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
     forms.add(`${sym} ${c}`); forms.add(`${sym}${c}`);
   }
   for (const f of extra) forms.add(f);
-  return [...forms].map((f) => `'${f}'`).join(', ');
+  // قائمة حرفية في نص الجملة بلغت 640–903KB وحد D1 الرسمي 100KB فأول
+  // نشر كان هيكسر كل تسجيل (مراجعة 22:26 منفذة): JSON معامل مربوط
+  // عبر json_each، ونص الجملة ثابت الحجم مهما كبرت العائلة.
+  return JSON.stringify([...forms]);
 };
 const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين', 'جه', 'جت', 'جاء', 'جاءت', 'حاضره', 'موجوده', 'yes', 'true', '1', '١', 'متواجد', 'متواجدة', 'حضر الفجر', 'y', 'on', '+1', 'مش غايب', 'مش غائب', 'مش غايبة', 'مش غائبة', 'ما غابش', 'غير غائب', 'غير غائبة', 'غير غايب', 'غير غايبة', 'مش متغيب', 'مش متغيبة', 'ما غابتش', 'متواجدون', 'حاضر الفجر', 'متواجده', 'متواجدات', 'متواجدين', 'متواجدان', 'حضرت الفجر', 'حاضرة الفجر', 'حضروا الفجر', 'ليس غائب', 'ليست غائبة', 'مش غايبين', 'غير غائبين', 'ما غابوش', 'لم يغب', 'لم يغيبوا', 'ما غاب', 'متواجدتان', 'متواجدتين', 'متواجدا', 'حضرن الفجر', 'حاضرات الفجر', 'لم تغب', 'ما غابت', 'مش غائبات', 'متواجد الفجر', 'صلى', 'صلت', 'صلوا', 'صلى الفجر', 'صلت الفجر', 'p', 'attended', 'prayed', 'صلى جماعة', 'صلت جماعة', 'حضر الصلاة', 'أدى الفجر', 'أدت الفجر', 'صلاها', 'مصلي', 'مصلية', 'صلوا جماعة', 'صلوا الفجر', 'حضروا الصلاة', 'أدوا الفجر', 'صلوها', 'مصليين', 'مصليات', 'قام للفجر', 'قامت للفجر', 'صلى في المسجد', 'صلت في المسجد', 'صلى الفجر جماعة', 'حضر صلاة الفجر', 'حضرت صلاة الفجر'], ['✅', '✓', '✔', '☑', '🟢', '🟩', '👍'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ', '𝐩𝐫𝐞𝐬𝐞𝐧𝐭', 'ⓟresent', 'ﺣﺎﺿﺮ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
 const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش', 'مجاش', 'ما جاش', 'لسه مجاش', 'لسه ما جاش', 'مجاتش', 'ما جاتش', 'لسه مجاتش', 'لسه ما جاتش', 'غائبه', 'غايبه', 'متغيبه', 'غير حاضره', 'مش حاضره', 'مش موجوده', 'غير موجوده', 'ليست حاضره', 'ليست موجوده', 'غيرحاضره', 'مشحاضره', 'غيرموجوده', 'مشموجوده', 'no', 'false', '0', '٠', 'ما حضرش الفجر', 'ليس حاضرا', 'مو حاضر', 'n', 'off', 'مش متواجد', 'غير متواجدة', 'غائب الفجر', 'فاته الفجر', 'نام عن الفجر', 'راحت عليه', 'غير متواجد', 'مش متواجدة', 'مش متواجده', 'فاتها الفجر', 'نامت عن الفجر', 'راحت عليها', 'غائبة الفجر', 'غايبة الفجر', 'ما حضرتش الفجر', 'مش حاضرة الفجر', 'غير حاضرة الفجر', 'فاتهم الفجر', 'ناموا عن الفجر', 'راحت عليهم', 'مش متواجدون', 'غير متواجدات', 'غائبون الفجر', 'غائبات الفجر', 'فاتهن الفجر', 'نامن عن الفجر', 'راحت عليهن', 'مش حاضر الفجر', 'غير حاضر الفجر', 'ما صلاش', 'مصلاش', 'ما صلتش', 'مصلتش', 'a', 'missed', 'overslept', 'ما قامش', 'ما قامتش', 'تأخر عن الفجر', 'تأخرت عن الفجر', 'ما صلوش', 'مصلوش', 'ما قاموش', 'تأخروا عن الفجر', 'نايم', 'نايمة', 'ما صلاش الفجر', 'مصلاش الفجر', 'ما صلتش الفجر', 'مصلتش الفجر', 'ما صلوش الفجر', 'ما قامش للفجر'], ['☒', '❌', '❎', '✗', '✕', '✖', '✘', '#', '🔴', '🟥', '👎'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ', '𝐚𝐛𝐬𝐞𝐧𝐭', '𝗮𝗯𝘀𝗲𝗻𝘁', 'ⓐbsent', 'ﻏﺎﺋﺐ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
@@ -1063,9 +1066,11 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
   const statusSql = statusNormSql;
   const expectedClause = expected === undefined ? ''
     : expected === null
-      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (${PRESENT_ALIASES}, ${ABSENT_ALIASES}))`
-      : ` AND EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (${expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES}))`;
-  const expectedBind = expected === undefined ? [] : [date, participantId];
+      ? ` AND NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (SELECT value FROM json_each(?) UNION SELECT value FROM json_each(?)))`
+      : ` AND EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ? AND ${statusSql('status')} IN (SELECT value FROM json_each(?)))`;
+  const expectedBind = expected === undefined ? []
+    : expected === null ? [date, participantId, PRESENT_ALIASES, ABSENT_ALIASES]
+      : [date, participantId, expected === 'present' ? PRESENT_ALIASES : ABSENT_ALIASES];
   let result;
   if (status === null) {
     result = await env.DB.prepare(`DELETE FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?
@@ -1080,9 +1085,9 @@ export async function recordStatus(env, { date, participantId, status, updatedBy
        ON CONFLICT (date, participant_id) DO UPDATE SET
          status = excluded.status,
          updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN (${ABSENT_ALIASES})` : ''}`,
+         updated_at = excluded.updated_at${preserveAbsent ? ` WHERE coalesce(${statusSql('records.status')}, '') NOT IN (SELECT value FROM json_each(?))` : ''}`,
     )
-      .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind)
+      .bind(date, participantId, status, updatedBy ?? null, participantId, ...authBind, ...expectedBind, ...(preserveAbsent ? [ABSENT_ALIASES] : []))
       .run();
   }
   // غلاف D1 بـsuccess:false كان يُعلن نجاحًا بلا كتابة (مراجعة 06:26 بمحاكاة)
@@ -1652,7 +1657,7 @@ export const displayLabels = (items) => {
     for (const l of labels) {
       // مميّز مزوّر بأرقام عربية/مشرقية/كاملة العرض فلت من \d ASCII
       // فبدا مميَّزًا بمعرّف غيره (تدريب 15:56): طيّ الأرقام قبل الفحص.
-      const forged = foldForgedLabel(l.label).match(/[\(\[\{]\s*#\s*(\d+)\s*[\)\]\}][\s.!؟?،,؛;:…]*$/); // محرف خفي أخير/رقم نظام آخر/مسافة داخل القوس أفلتت (تدريب 21:26)
+      const forged = foldForgedLabel(l.label).match(/[\(\[\{]\s*#\s*(\d+)\s*[\)\]\}][\s.!؟?،,؛;:…\p{Extended_Pictographic}‍️]*$/u); // لاحقة إيموجي بعد القوس أفلتت المزوّر (تدريب 22:26) // محرف خفي أخير/رقم نظام آخر/مسافة داخل القوس أفلتت (تدريب 21:26)
       if (counts.get(labelKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
         if (!l.label.endsWith(`(#${l.id})`)) { l.label = `${l.label} (#${l.id})`; changed = true; }
       }
@@ -2905,7 +2910,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     'migrate_from_chat_id', 'message_auto_delete_timer_changed', 'forum_topic_created',
     'forum_topic_edited', 'forum_topic_closed', 'forum_topic_reopened',
     'video_chat_started', 'video_chat_ended', 'video_chat_participants_invited',
-    'write_access_allowed', 'proximity_alert_triggered', 'boost_added']
+    'write_access_allowed', 'proximity_alert_triggered', 'boost_added',
+    'video_chat_scheduled', 'chat_background_set', 'checklist_tasks_added',
+    'checklist_tasks_done', 'giveaway_created', 'giveaway_completed',
+    'giveaway_winners', 'paid_message_price_changed', 'web_app_data'] // أنواع خدمة أحدث أخذت قائمة/رفضًا بدل الصمت (مراجعة 22:26)
     .find((kind) => message?.[kind]);
   if (earlyServiceKind && !String(message?.text ?? '')) {
     // حذف تلقائي مفعّل يبتلع التذكيرات وشاشات التسجيل صامتًا (تدريب 21:26):
@@ -3112,8 +3120,8 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
         {
           const absentRowsRaw = assertD1Read(await env.DB.prepare(
             `SELECT p.id, p.name, p.base_streak, p.sort FROM records r JOIN participants p ON p.id = r.participant_id
-              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN (${ABSENT_ALIASES_SQL}) AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
-          ).bind(date).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
+              WHERE CAST(r.date AS TEXT) = ? AND ${statusNormSql('r.status')} IN (SELECT value FROM json_each(?)) AND p.active = 1 AND NOT EXISTS (SELECT 1 FROM participants p2 WHERE p2.id = p.id AND (p2.active IS NULL OR p2.active != 1)) ORDER BY p.sort IS NULL, p.sort, p.id`, // مشكَّل/مطوَّل غائب في التأكيد كالعرض (مراجعة 07:26) // معزول تعارض active وُعد بالقلب ثم لم يُقلب (مراجعة 17:26)
+          ).bind(date, ABSENT_ALIASES_SQL).all(), 'absent-rows'); // فشل قراءة كان يخفي غائبين من التأكيد (تدريب 15:26)
           const absentRows = dedupeParticipants(absentRowsRaw); // JOIN يضاعف، ومتعارض الهوية يُعزل كالكتابة لا يُسمّى في تأكيد لن ينفذ عليه (مراجعة 08:56)
           // تأكيد بلقطة قديمة كان يقلب غائبًا جديدًا لم يُسمَّ في التأكيد
           // (تدريب 07:26 منفذ): زر force يحمل معرّفات اللقطة، وأي اختلاف
@@ -3529,7 +3537,10 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
       'migrate_from_chat_id', 'message_auto_delete_timer_changed', 'forum_topic_created',
       'forum_topic_edited', 'forum_topic_closed', 'forum_topic_reopened',
       'video_chat_started', 'video_chat_ended', 'video_chat_participants_invited',
-      'write_access_allowed', 'proximity_alert_triggered', 'boost_added']
+      'write_access_allowed', 'proximity_alert_triggered', 'boost_added',
+    'video_chat_scheduled', 'chat_background_set', 'checklist_tasks_added',
+    'checklist_tasks_done', 'giveaway_created', 'giveaway_completed',
+    'giveaway_winners', 'paid_message_price_changed', 'web_app_data'] // أنواع خدمة أحدث أخذت قائمة/رفضًا بدل الصمت (مراجعة 22:26)
       .find((kind) => update.message?.[kind]);
     if (!text && serviceKind) return { handled: true, reason: 'service-message' };
     // نوع محتوى مستقبلي (gift/unique_gift) سقط للقائمة العامة بزر

@@ -55,7 +55,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
     },
     async all() {
       if (sql.includes('FROM settings')) return { results: settingsRows };
-      if (sql.includes('JOIN participants') && sql.includes("'absent'")) {
+      if (sql.includes('JOIN participants') && sql.includes('json_each')) { // قائمة الغياب معامل JSON مربوط (مراجعة 22:26)
         const names = { 1: 'سليم', 2: 'أحمد', 3: 'كارما' };
         const date = this.args?.[0];
         return { results: Object.entries(records[date] ?? {})
@@ -188,9 +188,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
         // CAS الحالة المتوقعة في SQL (تدريب 00:56): الـfake يطبّقه فعليًا
         // CAS بالمعنى (مراجعة 01:26): الـfake يقرأ قائمة الأسماء المستعارة
         // من SQL نفسها ويطبّقها على الصف الحالي فعليًا.
-        const casAliases = [...sql.matchAll(/IN \(([^)]*)\)/g)]
-          .map((m) => [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]))
-          .find((list) => list.includes('present') || list.includes('absent'));
+        const casAliases = (this.args ?? []).flatMap((a) => { try { const v = JSON.parse(a); return Array.isArray(v) ? v : []; } catch { return []; } }); // أسماء CAS معامل JSON (مراجعة 22:26)
         if (sql.includes('NOT EXISTS (SELECT 1 FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?')) {
           if (exists && (!casAliases || casAliases.includes(String(records[date][pid]).trim().toLowerCase()))) {
             return { success: true, meta: { changes: 0 } };
@@ -201,8 +199,8 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
           }
         }
         // الـfake بيحترم شرط الحفاظ على الغياب في SQL نفسه (مراجعة 13:26)
-        const preserveList = sql.match(/NOT IN \(([^)]*)\)/)?.[1];
-        const preserveAliases = preserveList ? [...preserveList.matchAll(/'([^']*)'/g)].map((x) => x[1]) : [];
+        const preserveAliases = sql.includes('NOT IN (SELECT value FROM json_each')
+          ? JSON.parse(this.args.at(-1)) : []; // قائمة الحفاظ معامل JSON أخير (مراجعة 22:26)
         if (exists && preserveAliases.includes(String(records[date][pid]).trim().toLowerCase())) {
           return { success: true, meta: { changes: 0 } };
         }
@@ -214,9 +212,7 @@ function fakeDb({ settingsRows = [], processedRows = [] } = {}) {
       if (sql.startsWith('DELETE FROM records')) {
         const [date, pid] = this.args;
         const cur = records[date]?.[pid];
-        const aliases = [...sql.matchAll(/IN \(([^)]*)\)/g)]
-          .map((m) => [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]))
-          .find((list) => list.includes('present') || list.includes('absent'));
+        const aliases = (this.args ?? []).flatMap((a) => { try { const v = JSON.parse(a); return Array.isArray(v) ? v : []; } catch { return []; } });
         if (sql.includes('NOT EXISTS (SELECT 1 FROM records') && cur !== undefined
           && (!aliases || aliases.includes(String(cur).trim().toLowerCase()))) {
           return { success: true, meta: { changes: 0 } };
@@ -3109,7 +3105,7 @@ test('حارس الخطة: الكل حاضر لا يقلب غيابًا وصل �
     },
     async run() {
       if (sql.startsWith('INSERT INTO records')) {
-        if (store.status === 'absent' && sql.includes("NOT IN ('absent'")) {
+        if (store.status === 'absent' && sql.includes('NOT IN (SELECT value FROM json_each')) {
           return { success: true, meta: { changes: 0 } };
         }
         store.status = 'present';
@@ -3306,7 +3302,7 @@ test('حارس الخطة: قراءة D1 الفاشلة ترمي وحالة شا
     async run() {
       if (sql.startsWith('INSERT INTO records')) {
         const [date, pid, status] = this.args;
-        if (sql.includes("NOT IN ('absent'")
+        if (sql.includes('NOT IN (SELECT value FROM json_each')
           && ['absent','غائب','#','✗','✕'].includes(String(store[date]?.[pid] ?? '').trim().toLowerCase())) {
           return { success: true, meta: { changes: 0 } };
         }
@@ -7046,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "603"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "606"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 603,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 606,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8218,4 +8214,34 @@ test('حارس الخطة 21:56: نافذة /today ومميّز مزوّر وت�
   assert.equal(preflight.headers.get('x-content-type-options'), 'nosniff', 'preflight ناجح بلا nosniff');
   const preflightBad = await worker.fetch(new Request('https://x.test/api/board', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }), optEnv);
   assert.equal(preflightBad.headers.get('x-content-type-options'), 'nosniff', 'preflight مرفوض بلا nosniff');
+});
+
+test('حارس الخطة 22:26: جملة SQL التسجيل تحت حد D1 ومميّز بإيموجي وخدمة أحدث صامتة وتوكن NUL مرفوض', async () => {
+  // جملة CAS كانت 640–903KB وحد D1 الرسمي 100KB (مراجعة 22:26):
+  // كل SQL مولّد من مسارات التسجيل تحت 90KB بايت.
+  const sqls = [];
+  const fake = fakeDb();
+  const DB = { prepare: (sql) => { sqls.push(sql); return fake.DB.prepare(sql); } };
+  await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: null, preserveAbsent: true });
+  await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: null, updatedBy: 'test', expected: 'absent' });
+  for (const sql of sqls) {
+    assert.ok(new TextEncoder().encode(sql).length < 90000, `جملة SQL فوق حد D1: ${sql.length}`);
+  }
+  assert.ok(sqls.some((s) => s.includes('json_each')), 'قوائم الأسماء ليست معامل JSON مربوطًا');
+  // مميّز مزوّر بلاحقة إيموجي (تدريب 22:26)
+  const labels = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد (#1) ✨' }]);
+  assert.ok(labels.get('2').endsWith('(#2)'), 'مزوّر بإيموجي فلت بلا مميّز حقيقي: ' + labels.get('2'));
+  // أنواع خدمة أحدث صامتة للمالك والغريب (مراجعة 22:26)
+  for (const kind of ['video_chat_scheduled', 'chat_background_set', 'giveaway_created', 'paid_message_price_changed']) {
+    const sent = [];
+    const out = await handleUpdate(
+      { update_id: 424242, message: { message_id: 1, date: 1767225600, chat: { id: 123456789, type: 'private' }, from: { id: 123456789 }, [kind]: {} } },
+      { OWNER_TELEGRAM_ID: '123456789', BOT_TOKEN: '424242424:x', DB: fakeDb().DB },
+      async (url, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({ ok: true, result: { message_id: 1, date: 1, from: { id: 1 } } }) }; });
+    assert.equal(out.reason, 'service-message', kind + ' لم تصمت');
+    assert.equal(sent.length, 0, kind + ' أرسلت ردًا');
+  }
+  // safeEqual سلوكيًا: توكن بلاحقة NUL ليس السر (طفرة 22:26)
+  const nul = await worker.fetch(new Request('https://x.test/api/board?view=v-test%00'), { VIEW_TOKEN: 'v-test', DB: fakeDb().DB });
+  assert.equal(nul.status, 401, 'توكن بلاحقة NUL قُبل كالسر');
 });

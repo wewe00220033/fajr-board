@@ -1783,3 +1783,8 @@ test('حارس الخطة 21:56: خانة ال+ى والمذكر الأول/ال
   for (const w of ['الصباحى', 'صبحى', 'بالصباحى', 'الأول', 'الاولى']) assert.equal(normReminderSlot(w), 'morning', `خانة صباحية كررت: ${w}`);
   for (const w of ['المسائى', 'الليلى', 'الثاني', 'الثانيه']) assert.equal(normReminderSlot(w), 'evening', `خانة مسائية كررت: ${w}`);
 });
+
+test('حارس الخطة 22:26: خانة بإملاء مصري للأعداد الترتيبية لا تكرر', () => {
+  for (const w of ['اولى', 'الاول', 'اولي', 'الاولي']) assert.equal(normReminderSlot(w), 'morning', `خانة صباحية كررت: ${w}`);
+  for (const w of ['التاني', 'الثانى', 'التانيه', 'ثاني', 'ثانية']) assert.equal(normReminderSlot(w), 'evening', `خانة مسائية كررت: ${w}`);
+});

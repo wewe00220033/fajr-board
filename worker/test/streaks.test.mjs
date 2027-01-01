@@ -520,3 +520,14 @@ test('حارس الخطة 21:56: جمع صلاة ولاحقة الفجر بال�
     assert.equal(normalizeStatus(w), 'absent', `غياب جمع/لاحقة انقلب حاضرًا: ${w}`);
   }
 });
+
+test('حارس الخطة 22:26: علامة شك ملزوقة مجهولة ومركّبات ☒/☐ معروفة', () => {
+  for (const s of ['حاضر؟', 'غائب؟', 'حاضر...', 'غائب…', 'present?']) {
+    assert.equal(normalizeStatus(s), null, s + ' قُرئت يقينًا');
+  }
+  assert.equal(normalizeStatus('؟'), STATUS.MISSING, '؟ وحدها ناقص');
+  assert.equal(normalizeStatus('غائب ☒'), STATUS.ABSENT, 'غائب ☒ سقطت مجهولة');
+  assert.equal(normalizeStatus('☒☒'), STATUS.ABSENT, '☒☒ سقطت مجهولة');
+  assert.equal(normalizeStatus('ناقص ☐'), STATUS.MISSING, 'ناقص ☐ سقطت مجهولة');
+  assert.equal(normalizeStatus('☐☐'), STATUS.MISSING, '☐☐ سقطت مجهولة');
+});
