@@ -539,3 +539,20 @@ test('حارس الخطة 22:56: حالة مركّبة بمكوّنين معرو
   assert.equal(normalizeStatus('مش حاضر في المسجد'), STATUS.ABSENT, 'مش حاضر في المسجد انقلب حاضرًا');
   assert.equal(normalizeStatus('حاضر غائب عن الفجر'), null, 'متعارض مركّب قُبل يقينًا');
 });
+
+test('حارس الخطة 23:26: حشو ظرف وضمير وتعريف حول الحالة معروف', () => {
+  for (const s of ['غائب اليوم', 'اليوم غائب', 'هو غائب', 'هي غائبة', 'الغائب', 'هو غير حاضر']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فلا تصفير');
+  }
+  for (const s of ['حاضر اليوم', 'اليوم حاضر', 'الحاضر', 'اليوم مش غايب']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  assert.equal(normalizeStatus('حاضر غائب اليوم'), null, 'متعارض بحشو قُبل يقينًا');
+});
+
+test('حارس الخطة 23:26: فجوة يوم واحد في مسار over-cap تُحسب (طفرة M1)', () => {
+  const r = computeStreaks([{ id: 1, name: 'سليم', baseStreak: 0 }],
+    { '1900-01-01': { 1: 'present' }, '1900-01-03': { 1: 'present' }, '2001-01-01': { 1: 'present' } });
+  assert.equal(r['1'].streak, 36891, 'فجوة يوم واحد سقطت من سلسلة over-cap');
+  assert.equal(r['1'].provisionalDays, 36888, 'أيام مؤقتة over-cap ناقصة يومًا');
+});

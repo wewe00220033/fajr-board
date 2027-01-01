@@ -1257,7 +1257,7 @@ test('حارس الخطة: إشعار حظر دائم عند صفر توصيل �
   const result = await runReminders(
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '1:x', DB },
     new Date('2026-12-29T09:00:00Z'), fetchFn);
-  assert.equal(result.reason, 'no-delivery');
+  assert.equal(result.reason, 'ambiguous-delivery'); // 500 للمالك غامض بعد إصلاح 23:26: قد يكون وصل فلا إعادة
   assert.equal(result.ownerNotified, true, 'إشعار الحظر غائب عند صفر توصيل');
   assert.ok(texts.some((m) => m.chat_id === 999 && String(m.text).includes('111')),
     'إشعار حظر صفر التوصيل بلا معرّف');
@@ -1787,4 +1787,15 @@ test('حارس الخطة 21:56: خانة ال+ى والمذكر الأول/ال
 test('حارس الخطة 22:26: خانة بإملاء مصري للأعداد الترتيبية لا تكرر', () => {
   for (const w of ['اولى', 'الاول', 'اولي', 'الاولي']) assert.equal(normReminderSlot(w), 'morning', `خانة صباحية كررت: ${w}`);
   for (const w of ['التاني', 'الثانى', 'التانيه', 'ثاني', 'ثانية']) assert.equal(normReminderSlot(w), 'evening', `خانة مسائية كررت: ${w}`);
+});
+
+test('حارس الخطة 23:26: خانة مركبة ورقمية وإيموجي وحده لا تكرر التذكير', () => {
+  for (const s of ['تذكير الصباح', 'الأولى صباحا', 'صباحي الأول', '1', '١', '🌅', 'first']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' كررت التذكير الصباحي');
+  }
+  for (const s of ['تذكير المساء', 'الثانية مساء', '2', '٢', '🌙', 'second']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' كررت التذكير المسائي');
+  }
+  assert.notEqual(normReminderSlot('صباحي مسائي'), 'morning', 'خانة متعارضة حُسمت صباحية');
+  assert.notEqual(normReminderSlot('صباحي مسائي'), 'evening', 'خانة متعارضة حُسمت مسائية');
 });

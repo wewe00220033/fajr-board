@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "609"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "614"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 609,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 614,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8269,4 +8269,25 @@ test('حارس الخطة 22:56: عقد رد التسجيل وسر عام بمس
   const odd = [...secret].filter((_, i) => i % 2 === 1).join('');
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, [even, odd]), true, 'مقسوم زوجي/فردي عدّى الفحص المجمّع');
   assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'سليم أحمد كارما'), 'سليم أحمد كارما', 'اسم سليم حُجب خطأ');
+});
+
+test('حارس الخطة 23:26: غموض Telegram بالرفض الصريح وتبديل مواضع السر ونقطتا الشك SQL', async () => {
+  const mk = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body, headers: { get: () => null } });
+  const grab = async (fetchFn) => { try { await tg({ BOT_TOKEN: '424242424:x' }, 'sendMessage', {}, fetchFn); return null; } catch (e) { return e; } };
+  assert.equal((await grab(mk(502, null))).ambiguous, true, '502 بعد قبول محتمل فشل مؤكد فتكرر الإرسال');
+  assert.equal((await grab(mk(500, { ok: false, error_code: 500 }))).ambiguous, true, '500 ok:false فشل مؤكد');
+  assert.notEqual((await grab(mk(200, { ok: false, error_code: 400 }))).ambiguous, true, 'رفض 400 صريح بـ200 حُسب غامضًا فضاعت إعادة المحاولة');
+  const envS = { ADMIN_TOKEN: 'AbC123xYz9QwErTy78' };
+  for (const s of ['bA1C32Yx9zwQrEyT87', 'bC123xYz9QwErTy78A', '1CbAYx32wQ9zyTrE87']) {
+    assert.equal(scrubSecrets(envS, s), '«محجوب»', 'سر بتبديل مواضع اتبث: ' + s);
+  }
+  assert.equal(containsJoinedSecret(envS, ['bA1C32Yx', '9zwQrEyT87']), true, 'تبديل مواضع مقسوم عدّى الفحص المجمّع');
+  const { statusNormSql } = await import('../src/bot.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const q = (v) => db.prepare(`SELECT ${statusNormSql('x')} AS n FROM (SELECT ? AS x)`).get(v).n;
+  assert.equal(q('غائب.'), 'غائب', 'نقطة واحدة كسرت غيابًا مؤكدًا');
+  assert.notEqual(q('غائب..'), 'غائب', 'نقطتا شك صارتا غيابًا في SQL ومجهولًا في JS فعلق CAS');
+  assert.notEqual(q('غائب...'), 'غائب', 'ثلاث نقاط شك صارت غيابًا في SQL');
+  assert.notEqual(q('حاضر…'), 'حاضر', 'حذف أفقي صار حضورًا في SQL');
 });

@@ -228,7 +228,9 @@ export const statusNormSql = (col) => {
   for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
   const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39,42,95,126,96] // *_~` تغليف Markdown كـJS (مراجعة 19:26)
     .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed); // أقواس/اقتباس تُحذف كليًا كJS: (حاضر) ✅ (تدريب 10:26)
-  return `lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226)))`; // ترقيم طرفي كـnormalizeStatus، و؟/?/… علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
+  // قص النقطة الطرفية حوّل «غائب...» غائبًا في SQL ومجهولًا في JS فعلق
+  // CAS (مراجعة 23:26): نقطتان فأكثر/… شك لا يطابق أي alias.
+  return `(CASE WHEN ${col} LIKE '%..%' OR ${col} LIKE '%…%' THEN char(1) ELSE lower(trim(${unbracketed}, ${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226))) END)`; // ترقيم طرفي كـnormalizeStatus، و؟/? علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
 };
 
 // ── طبقة البيانات (D1) ────────────────────────────────────────────────────
@@ -347,10 +349,16 @@ const derivedSecretForms = (k, v) => {
     const bigOf = (base, A) => { let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % base)] + s; n /= base; } return s; };
     const b36 = bigOf(36n, '0123456789abcdefghijklmnopqrstuvwxyz');
     const b10 = bigOf(10n, '0123456789');
+    // تبديل مواضع قابل للعكس حرفيًا (زوجي/تدوير/عكس مقاطع) عدّى الحجب
+    // مفردًا ومجمّعًا (تدريب 23:26): صيغ مولّدة من السر نفسه.
+    const chars = v.length <= 512 ? [...v] : []; // تدوير سر طويل O(n²) ذاكرة (23:26)
+    const pairSwap = chars.map((c, i) => (i % 2 === 0 ? (chars[i + 1] ?? c) : chars[i - 1])).join('');
+    const rotations = chars.map((_, i) => chars.slice(i).concat(chars.slice(0, i)).join(''));
+    const chunkRev = [2, 3, 4].map((n) => { let s = ''; for (let i = 0; i < chars.length; i += n) s += chars.slice(i, i + n).reverse().join(''); return s; });
     const derivedForms = derived && v.length >= 4
       ? [a85, b58, b32, b32.toLowerCase(), b32hex, b32hex.toLowerCase(), rot47, qp, qp.toLowerCase(), utf16(true), utf16(false),
          utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
-         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, z85, b91, cryptB64, dna, dna.toLowerCase(), binUnpadded, doubled, b45, b62, crockford, crockford.toLowerCase(), zbase32, b36, b36.toUpperCase(), b10, b32Reversed, b32Reversed.toLowerCase(), dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
+         rot13, atbash, arLayout, nato, hex0x, rot13B64, rot13B64.replace(/=+$/, ''), b64Rot13, b64Rot13.replace(/=+$/, ''), b85, braille, uu, xx, octUnpadded, z85, b91, cryptB64, dna, dna.toLowerCase(), binUnpadded, doubled, b45, b62, crockford, crockford.toLowerCase(), zbase32, b36, b36.toUpperCase(), b10, b32Reversed, b32Reversed.toLowerCase(), pairSwap, ...rotations, ...chunkRev, dblB64, dblB64.replace(/=+$/, ''), b64OfHex, b64OfHex.replace(/=+$/, ''), hexOfB64, dblHex, ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
       : [];
     const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms, morse, braille };
     if (derivedFormsCache.size >= 8) derivedFormsCache.clear();
@@ -1002,6 +1010,12 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
     forms.add(`${c} ${sym}`); forms.add(`${c}${sym}`);
     forms.add(`${sym} ${c}`); forms.add(`${sym}${c}`);
   }
+  // حشو ظرف/ضمير/تعريف كـJS (تدريب 23:26): صيغ عادية بلا رموز
+  for (const w of words) {
+    forms.add(`اليوم ${w}`); forms.add(`${w} اليوم`);
+    forms.add(`هو ${w}`); forms.add(`هي ${w}`); forms.add(`هم ${w}`); forms.add(`هن ${w}`);
+    if (/^[\u0600-\u06FF]/.test(w)) forms.add(`ال${w}`);
+  }
   for (const f of extra) forms.add(f);
   // قائمة حرفية في نص الجملة بلغت 640–903KB وحد D1 الرسمي 100KB فأول
   // نشر كان هيكسر كل تسجيل (مراجعة 22:26 منفذة): JSON معامل مربوط
@@ -1309,7 +1323,11 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
       : rawCode > 0 ? rawCode : resStatus;
     // 200 بجسم غير مقروء: الرسالة قد تكون وصلت فعلًا، فالنتيجة غامضة
     // لا فشل مؤكد (تدريب 19:56 منفذ: فك الحجز كرّر التذكير).
-    if ((resOk || !resStatus) && data?.ok !== true) err.ambiguous = true; // مغلّف/رد مشوّه: قد يكون وصل فعلًا (06:56)
+    // الغموض من صراحة الرفض لا HTTP status: 5xx بعد قبول محتمل كان
+    // فشلًا مؤكدًا فتكرر الإرسال، ورفض 4xx صريح بـ200 كان غامضًا فضاعت
+    // إعادة المحاولة (مراجعة 23:26). 429 يبقى بمساره الخاص.
+    const explicitReject = data?.ok === false && rawCode >= 400 && rawCode < 500;
+    if (!explicitReject && (resStatus >= 500 || resOk || !resStatus)) err.ambiguous = true;
     // retry_after:true/[] قُبلا 1/0 فحُفظت مهلة مخترعة (مراجعة 03:26).
     const rawRetry = data?.parameters?.retry_after;
     const retryAfter = typeof rawRetry === 'number' && Number.isInteger(rawRetry)
@@ -3286,7 +3304,9 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
             ? await env.DB.prepare(
               // صيغ المفتاح كلها (مسافة/خفي/كامل عرض) تُنظَّف بنفس طيّ
               // الجلب فلا تعارض أبدي بعد إصلاح المالك (19:26/22:56/02:26).
-              `DELETE FROM settings WHERE key != ? AND key IN (WITH ${settingsKeyFoldCte().cte} SELECT key FROM ${settingsKeyFoldCte().last} WHERE lower(trim(k, ${SQL_WS})) = lower(?))`,
+              // حذف أضيق من جلب التشخيص ترك show_table/showTable. وتحذيرًا
+              // أبديًا بعد تبديل ناجح (مراجعة 23:26): نفس صيغ الجلب للمفتاح.
+              `DELETE FROM settings WHERE key != ? AND key IN (WITH ${settingsKeyFoldCte().cte} SELECT key FROM ${settingsKeyFoldCte().last} WHERE replace(replace(replace(lower(trim(k, ${SQL_WS} || '.')), '_', ''), '-', ''), ' ', '') = lower(?))`,
             ).bind(key, key).run().catch(() => null)
             : null;
           const screen = await visibilityScreen(env);

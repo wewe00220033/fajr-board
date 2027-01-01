@@ -1,4 +1,4 @@
-/* fajr-ui v161
+/* fajr-ui v162
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -341,6 +341,17 @@ function normalizeBoard(data, demo = false) {
             // مختلط الترتيب وسقف رمزين كـshared/SQL (مراجعة 12:56)
             if (stripped && word && aliasTable[word] === cls
               && stripped + [...word].filter((c) => '✅✓✔☑🟢🟩👍🟡🟨☐☒❌❎✗✕✖✘#🔴🟥👎'.includes(c)).length <= 2) return cls;
+          }
+          // حشو ظرف/ضمير/تعريف كـshared (تدريب 23:26)
+          let rest = norm;
+          for (let i = 0; i < 4; i += 1) {
+            const filler = ['اليوم ', 'هو ', 'هي ', 'هم ', 'هن '].find((s) => rest.startsWith(s));
+            const suffix = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' اليوم'].find((s) => rest.endsWith(s) && rest.length > s.length);
+            if (filler) rest = rest.slice(filler.length).trim();
+            else if (suffix) rest = rest.slice(0, -suffix.length).trim();
+            else if (rest.startsWith('ال') && aliasTable[rest.slice(2)]) rest = rest.slice(2);
+            else break;
+            if (aliasTable[rest]) return aliasTable[rest];
           }
           return undefined;
         })();
@@ -1490,7 +1501,8 @@ async function recordMany(entries, aggregateKind) {
             ? 'فيه تسجيل اتغيّر من سطح تاني بس النتيجة المطلوبة حاصلة على الخادم ✓ دي نسخته المؤكدة.'
             : 'الرد اتقطع في الطريق بس التسجيل وصل الخادم فعلًا ✓ دي نسخته المؤكدة.', 'ok');
         } else if (matched > 0) {
-          showMessage(`وصل جزء من التسجيل بس (${matched} من ${entries.length}) — المعروض دلوقتي نسخة الخادم، كمّل الباقي.`, 'error');
+          // أسماء من فشل تسجيلهم ضاعت في رسالة الجزئي (مراجعة 23:26)
+          showMessage(`وصل جزء من التسجيل بس (${matched} من ${entries.length}) — المعروض دلوقتي نسخة الخادم، كمّل الباقي (${genericError.message}).`, 'error');
         } else {
           showMessage('التسجيل ما وصلش للخادم (' + genericError.message + ') — رجعنا لآخر نسخة معروفة من الخادم.', 'error');
         }

@@ -146,11 +146,17 @@ export function normalizeStatus(value) {
   // تأكيد (تدريب 22:56): تجريد لاحقات معروفة تكراريًا ثم إعادة بحث،
   // والمتعارض («حاضر غائب عن الفجر») يبقى مجهولًا.
   let stripped = bare;
-  for (let i = 0; i < 3; i += 1) {
-    const suffix = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر']
+  for (let i = 0; i < 4; i += 1) {
+    // حشو ظرف/ضمير/تعريف («غائب اليوم»/«اليوم غائب»/«هو غائب»/«الغائب»)
+    // سقط مجهولًا فلا تصفير ولا اكتمال (تدريب 23:26): يُجرَّد كاللواحق،
+    // والمتعارض («حاضر غائب اليوم») يبقى مجهولًا لأن الباقي لا يطابق.
+    const filler = ['اليوم ', 'هو ', 'هي ', 'هم ', 'هن '].find((s) => stripped.startsWith(s));
+    const suffix = [' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' اليوم']
       .find((s) => stripped.endsWith(s) && stripped.length > s.length);
-    if (!suffix) break;
-    stripped = stripped.slice(0, -suffix.length).trim();
+    if (filler) stripped = stripped.slice(filler.length).trim();
+    else if (suffix) stripped = stripped.slice(0, -suffix.length).trim();
+    else if (stripped.startsWith('ال') && STATUS_ALIASES.has(stripped.slice(2))) stripped = stripped.slice(2);
+    else break;
     const hit = STATUS_ALIASES.get(stripped);
     if (hit) return hit;
   }

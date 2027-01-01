@@ -321,7 +321,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 609, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 614, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -678,7 +678,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   const calls = [];
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>',
+    fetch: async (url) => ({ ok: true, clone() { return this; }, text: async () => 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>',
       headers: { get: () => url.endsWith('.js') || url.includes('.js?') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
@@ -704,7 +704,7 @@ test('حارس الخطة: تثبيت SW يفعّل النسخة الجديدة 
   await waited;
   assert.equal(calls[calls.length - 1], 'skipWaiting',
     'skipWaiting ما اتندهتش بعد تجهيز الكاش');
-  assert.ok(calls.includes('put:app.js?v=161') && !calls.includes('addAll'),
+  assert.ok(calls.includes('put:app.js?v=162') && !calls.includes('addAll'),
     'التخزين المسبق رجع addAll بلا فحص نوع محتوى');
 });
 
@@ -1065,7 +1065,7 @@ test('حارس الخطة: كاش SW مفتاحه هوية المورد وبدي
     URL,
     console, setTimeout, clearTimeout, AbortController,
     fetch: async (req) => ({ tag: req.url, ok: true, clone() { return this; },
-      text: async () => 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>',
+      text: async () => 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>',
       headers: { get: () => req.url.includes('app.js') ? 'text/javascript' : 'text/html' } }),
     caches: {
       open: async () => ({
@@ -1358,10 +1358,10 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   const floorWeaken = new RegExp('floor' + '\\s*-\\s*\\d');
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
-    'test/agreement.test.mjs': 1443,
-    'worker/test/handlers.test.mjs': 1402,
-    'worker/test/reminders.test.mjs': 249,
-    'worker/test/streaks.test.mjs': 227,
+    'test/agreement.test.mjs': 1455,
+    'worker/test/handlers.test.mjs': 1411,
+    'worker/test/reminders.test.mjs': 253,
+    'worker/test/streaks.test.mjs': 232,
   };
   for (const [file, floor] of Object.entries(floors)) {
     const count = (read(file).match(/assert[.]/g) ?? []).length;
@@ -1508,14 +1508,14 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
     console, setTimeout, clearTimeout, AbortController,
     URL,
     fetch: async (url) => ({ ok: true, clone() { return this; },
-      text: async () => 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>',
+      text: async () => 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>',
       headers: { get: () => url.includes('.js') ? 'text/javascript'
         : url.includes('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml'
         : url.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html' } }),
     caches: {
       keys: async () => ['fajr-board-v31', 'fajr-board-v34', 'fajr-board-staging-v1', 'other-project-v3', 'workbox-precache-v1'],
       delete: async (k) => { deleted.push(k); return true; },
-      open: async () => ({ match: async (a) => ({ clone() { return this; }, text: async () => 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>', headers: { get: () => String(a).includes('.js') ? 'text/javascript' : String(a).includes('.css') ? 'text/css' : 'text/html' } }), put: async (a) => { (['manifest.webmanifest', 'icons/icon.svg', '404.html'].includes(a) ? optional : precached).push(a); } }),
+      open: async () => ({ match: async (a) => ({ clone() { return this; }, text: async () => 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>', headers: { get: () => String(a).includes('.js') ? 'text/javascript' : String(a).includes('.css') ? 'text/css' : 'text/html' } }), put: async (a) => { (['manifest.webmanifest', 'icons/icon.svg', '404.html'].includes(a) ? optional : precached).push(a); } }),
       match: async () => undefined,
     },
   };
@@ -1531,7 +1531,7 @@ test('حارس الخطة: تنظيف كاش SW ببادئة المشروع بس
   let installDone;
   handlers.install({ waitUntil: (p) => { installDone = p; } });
   await installDone;
-  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=161', 'index.html', 'styles.css?v=161'],
+  assert.deepEqual([...precached].sort(), ['./', 'app.js?v=162', 'index.html', 'styles.css?v=162'],
     'قائمة الأصول الحرجة ناقصة أو اتغيرت');
   assert.deepEqual([...optional].sort(), ['404.html', 'icons/icon.svg', 'manifest.webmanifest'],
     'الأصول غير الحرجة مش أفضل-جهد منفصلة عن الذرّية');
@@ -1804,7 +1804,7 @@ test('حارس الخطة: defer ورتيبة runs-on وتفرد بنود الا
   // وصورة ubuntu-20.04 المتقاعدة توقف CI، وبند مكرر يحل محل بند الاختبار
   // الحي والعدد والاتساق الداخلي أخضران.
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)];
-  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=161']);
+  assert.deepEqual(scripts.map((m) => m[1]), ['config.js', 'app.js?v=162']);
   for (const m of scripts) {
     assert.match(m[2], /\bdefer\b/, `سكربت بلا defer: ${m[1]}`);
     assert.doesNotMatch(m[2], /\basync\b/, `سكربت async يسبق DOMContentLoaded: ${m[1]}`);
@@ -2335,7 +2335,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 831, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 832, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -2849,7 +2849,7 @@ test('حارس الخطة: precache SW يفحص نوع المحتوى وغياب
   const sandbox = {
     URL, console, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => new Response(
-      'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>',
+      'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>',
       { headers: { 'content-type': 'text/html' } }), // صيانة ترد على كل شيء
     caches: {
       open: async () => ({ put: async (a) => { puts.push(a); } }),
@@ -3553,7 +3553,7 @@ test('حارس الخطة: امتلاء كاش SW لا يقتل التثبيت �
   // فلا skipWaiting ولا نسخة جديدة، والفشل ابتُلع في الواجهة صامتًا.
   const handlers = {};
   let puts = 0; let skipped = false;
-  const body = 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>';
+  const body = 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>';
   const sandbox = {
     console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => ({
@@ -3637,9 +3637,9 @@ test('حارس الخطة: كاش SW قائمة سماح وCSS معزول وبذ
     clone() { return this; }, text: async () => body });
   const sandbox = { console, URL, setTimeout, clearTimeout, AbortController,
     fetch: async (url) => String(url).includes('styles.css')
-      ? resp('text/html', '<html>maintenance fajr-ui v161</html>') // علامة النسخة موجودة فالنوع وحده الحارس
-      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v161')
-      : resp('text/html', 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>'),
+      ? resp('text/html', '<html>maintenance fajr-ui v162</html>') // علامة النسخة موجودة فالنوع وحده الحارس
+      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v162')
+      : resp('text/html', 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>'),
     caches: { open: async () => ({ match: async () => undefined, put: async (k) => { puts.push(String(k)); } }),
       keys: async () => [], delete: async () => true, match: async () => undefined } };
   sandbox.self = { addEventListener: (n, fn) => { handlers[n] = fn; }, skipWaiting: async () => {},
@@ -3669,9 +3669,9 @@ test('حارس الخطة: قابلية تخزين SW بكل الفروع ومع
   const resp = (type, body) => ({ ok: true, headers: { get: (h) => h === 'content-type' ? type : h === 'cache-control' ? 'no-store, private' : null },
     clone() { return this; }, text: async () => body });
   const sandbox = { console, URL, setTimeout, clearTimeout, AbortController,
-    fetch: async (url) => String(url).includes('styles.css') ? resp('text/css', 'fajr-ui v161')
-      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v161')
-      : resp('text/html', 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>'),
+    fetch: async (url) => String(url).includes('styles.css') ? resp('text/css', 'fajr-ui v162')
+      : String(url).includes('app.js') ? resp('text/javascript', 'fajr-ui v162')
+      : resp('text/html', 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>'),
     caches: { open: async () => ({ match: async () => undefined, put: async (k) => { puts.push(String(k)); } }),
       keys: async () => [], delete: async () => true, match: async () => undefined } };
   sandbox.self = { addEventListener: (n, fn) => { handlers[n] = fn; }, skipWaiting: async () => {},
@@ -3979,7 +3979,7 @@ test('حارس الخطة 17:56: مهلات 12000 مثبّتة بمواضعها 
   };
   // كاشان سابقان بمحتوى مختلف والأقدم أولًا في keys: الأحدث يكسب.
   const prev = await runSw({
-    cacheMap: { 'fajr-board-v161': undefined,
+    cacheMap: { 'fajr-board-v162': undefined,
       'fajr-board-v101': resp('old-v101'), 'fajr-board-v103': resp('newer-v103') },
     keys: ['fajr-board-v101', 'fajr-board-v103'],
     fetchFn: async () => { throw new Error('offline'); },
@@ -3990,8 +3990,8 @@ test('حارس الخطة 17:56: مهلات 12000 مثبّتة بمواضعها 
     clone() { return { text: () => new Promise(() => {}) }; },
     text: () => new Promise(() => {}) };
   const bodyResult = await runSw({
-    cacheMap: { 'fajr-board-v161': resp('cached-board') },
-    keys: ['fajr-board-v161'],
+    cacheMap: { 'fajr-board-v162': resp('cached-board') },
+    keys: ['fajr-board-v162'],
     fetchFn: async () => hung,
   });
   const bodyText = await Promise.race([bodyResult.text(),
@@ -4125,8 +4125,8 @@ test('حارس الخطة 20:26: تطبيع حالة الواجهة وحجر ث�
   assert.match(appJs, /DEMO_KEY \+ '-quarantine-2'/, 'فساد تجريبي ثانٍ مختلف بلا حجر');
   assert.match(appJs, /err\.code === 'auth-unconfigured'[\s\S]{0,300}لسه محفوظ/, 'غياب إعداد الخادم يمسح توكن المشرف');
   assert.match(serviceWorker, /previousCacheMatch[\s\S]{0,600}< Number\(CACHE\.match/, 'كاش أحدث فاشل يُقدَّم بديلًا مختلطًا');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 20:56: ثيم غريب وتأكيد إعادة تعيين وwaitUntil كاش وتوكن مشرف معلن وwrangler محلي v109', () => {
@@ -4136,8 +4136,8 @@ test('حارس الخطة 20:56: ثيم غريب وتأكيد إعادة تعي�
   assert.match(appJs, /board\.adminTokenValid === false/, 'توكن مشرف مرفوض صامت في الواجهة');
   assert.match(appJs, /unknownStatusCount: Number\.isSafeInteger/, 'عدّاد حالة مجهولة يسقط في التطبيع');
   assert.doesNotMatch(read('SETUP.md'), /npm install -g wrangler/, 'SETUP يثبّت wrangler عالميًا بلا نسخة');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 21:26: أعمدة readiness من المخطط وDATABASE_ID مطابق ومميّز واجهة مطبّع v111', () => {
@@ -4159,8 +4159,8 @@ test('حارس الخطة 21:26: أعمدة readiness من المخطط وDATABA
   assert.match(appJs, /settingsBoolInvalidKeys/, 'علم قيمة إظهار مجهولة يسقط في الواجهة');
   assert.match(botJs, /isPublicSecret\(env, v\)/, 'تحذير صحة المالك أعمى عن الصيغ المكافئة');
   assert.match(workerIndex, /API_BASE: env\.API_BASE \|\| url\.origin/, 'مضيف الـworker خارج حارس القيمة العامة');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 21:56: عدّاد معزولين لا ينقص عن قائمته وتركيز بلا محدد نصي وكاش أحدث محفوظ v111', () => {
@@ -4169,8 +4169,8 @@ test('حارس الخطة 21:56: عدّاد معزولين لا ينقص عن ق
   assert.match(serviceWorker, /Number\(k\.match\(\/v\(\\d\+\)\$\/\)\[1\]\) < Number\(CACHE\.match/, 'تفعيل SW يحذف كاش نسخة أحدث منه');
   assert.match(botJs, /غير رقمي/, 'معرّف نصي خام في شاشة المستخدمين');
   assert.match(workerIndex, /needPk/, 'readiness بلا فحص مفاتيح أساسية');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 22:26: استطلاع Save-Data وتأكيدات تحصيل حاصل ورابط مشرف مرمّز', () => {
@@ -4195,8 +4195,8 @@ test('حارس الخطة 22:26: استطلاع Save-Data وتأكيدات تح�
   // نص الحوار يعد بأقل مما يحدث: التوكن يروح مع جلب اللوحة (مراجعة 22:26)
   assert.doesNotMatch(appJs, /مش بيتبعت غير للـAPI مع طلبات التسجيل/, 'وعد توكن ناقص رجع');
   assert.match(appJs, /مع جلب اللوحة لتشخيص صحته ومع طلبات التسجيل/, 'نص إرسال التوكن مش صريح');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 22:56: تقاطع أصناف CSS وSETUP بلا wrangler عارٍ وبانر صادق ومهام منفذة مقفولة', () => {
@@ -4259,8 +4259,8 @@ test('حارس الخطة 22:56: تقاطع أصناف CSS وSETUP بلا wrangl
     ];
   `, sandbox);
   assert.deepEqual([...sandbox.out], [0, 1, 3], 'عدّاد معزولين شبح من قائمة خام');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 23:26: بصمة بانر الأشباح وتذييل صادق ومسح توكن شرطي وتشخيص معزول v140', async () => {
@@ -4277,7 +4277,7 @@ test('حارس الخطة 23:26: بصمة بانر الأشباح وتذييل �
     'تشخيص المعزول يسقط في تطبيع الويب');
   assert.match(app, /state\.isolatedDiagnostics = board\.isolatedDiagnostics/,
     'تشخيص المعزول لا يصل حالة الواجهة');
-  assert.match(app, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(app, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 23:56: storable يرفض Authorization وقصّ تشخيصات معلن v140', () => {
@@ -4297,8 +4297,8 @@ test('حارس الخطة 23:56: storable يرفض Authorization وقصّ تشخ
   assert.deepEqual([...sandbox.out], [false, false, true], 'طلب مصادَق قابل للتخزين في SW');
   assert.match(appJs, /isolatedDiagnosticsTotal/, 'عدد تشخيصات المعزولين قبل القص لا يسافر للويب');
   assert.match(appJs, /تانيين/, 'قصّ تشخيصات الويب بلا إعلان الباقي');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 00:26: ملف اختبار مخفي شارد ونسخة v140', () => {
@@ -4307,8 +4307,8 @@ test('حارس الخطة 00:26: ملف اختبار مخفي شارد ونسخ�
     .find((l) => l.includes('.filter((f) => !/'));
   assert.ok(strayLine?.includes('[^/' + '.]'), 'جرد الشارد يقبل ملف اختبار مخفيًا لا ينفّذه CI');
   assert.deepEqual(strayTestFiles, [], 'ملفات اختبار شاردة موجودة فعلًا');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
   assert.match(appJs, /'✅': 'present'/, '✅ غائبة من أسماء الواجهة');
   assert.match(botJs, /aliasSql\(\['present'/, 'قوائم SQL رجعت يدوية بدل التوليد');
   assert.ok(botJs.includes('ｐｒｅｓｅｎｔ') && botJs.includes('NOT IN (SELECT value FROM json_each(?))'), 'كاملة العرض/preserveAbsent بره القائمة المولّدة');
@@ -4318,8 +4318,8 @@ test('حارس الخطة 00:56: اختياري SW فاشل معلن ويُنس�
   assert.match(serviceWorker, /optional precache failed:/, 'فشل أصل اختياري ابتُلع بلا لوج');
   assert.match(serviceWorker, /for \(const asset of OPTIONAL_ASSETS\)[\s\S]{0,900}cache\.put\(asset, hit\.clone\(\)\)/,
     'اختياري ناقص لا يُنسخ من كاش سابق قبل حذفه');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 01:26: حزمة SW بنيوية وعلامة نسخة في الرأس v140', () => {
@@ -4333,8 +4333,8 @@ test('حارس الخطة 01:26: حزمة SW بنيوية وعلامة نسخة 
   ];`, sandbox);
   assert.deepEqual([...sandbox.r], [false, true], 'تعليق صيانة عدّى كحزمة SW سليمة');
   assert.match(serviceWorker, /hasUiMark\(text, version\)/, 'علامة نسخة SW بلا حد رقمي (مراجعة 09:56)');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 01:56: زر إظهار التوكن وغياب نوع SW مرفوض وND كامل v140', () => {
@@ -4346,8 +4346,8 @@ test('حارس الخطة 01:56: زر إظهار التوكن وغياب نوع 
   const ndOf = (src) => src.match(/const ND_ZERO = \[([^\]]+)\]/)?.[1].split(',').length;
   assert.equal(ndOf(botJs), 77, 'كتل Nd في البوت ناقصة');
   assert.equal(ndOf(appJs), 77, 'كتل Nd في الواجهة ناقصة');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 02:26: redirect error مربوط بعلمه وصفر سلسلة بلا ورا بعض وطي إعدادات CTE v140', () => {
@@ -4358,8 +4358,8 @@ test('حارس الخطة 02:26: redirect error مربوط بعلمه وصفر �
   assert.match(appJs, /count === 0 \? 'يوم'/, 'صفر سلسلة يعرض ورا بعض');
   assert.match(botJs, /settingsKeyFoldCte/, 'طي مفاتيح الإعدادات رجع تعبيرا متداخلا');
   assert.match(botJs, /0x2064.*0x034F|0x034F.*0x2064/, 'محارف خفية U+2064/U+034F خارج تجريد مفاتيح الإعدادات');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 02:56: سقف أساس الويب و404 بلا تمرير وتوثيق DATABASE_ID v140', () => {
@@ -4371,15 +4371,15 @@ test('حارس الخطة 02:56: سقف أساس الويب و404 بلا تمر�
   assert.match(notFound, /href="\/fajr-board\/icons\/icon\.svg"/, 'أيقونة 404 مش مطلقة المسار');
   assert.match(setupMd, /DATABASE_ID/, 'SETUP لا يذكر DATABASE_ID');
   assert.doesNotMatch(read('سجل-الشغل/ملفات.md'), /المشترك بين الواجهة والبوت/, 'ملفات.md يدّعي مشاركة الواجهة في shared');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 03:26: تطبيق تجريبي يعزل مرساة الخادم في كل المسارات v140', () => {
   assert.match(appJs, /function applyDemoBoard\(\)/, 'مساعد التطبيق التجريبي غائب');
   assert.equal((appJs.match(/applyBoard\(loadDemoData\(\), true\)/g) || []).length, 2, 'مسار تجريبي مباشر خارج العزل');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 04:26: TDZ وتوأم BLOB وsmall-caps ويب وجيل BLOB وعدّاد حمولة v140', () => {
@@ -4388,8 +4388,8 @@ test('حارس الخطة 04:26: TDZ وتوأم BLOB وsmall-caps ويب وجي�
   assert.match(botJs, /CAST\(value AS TEXT\) = \? AND \(SELECT COUNT\(\*\) FROM settings/, 'CAS جيل بلا CAST يقفل BLOB صفر');
   assert.match(appJs, /const SMALL_CAPS =/, 'small-caps لم تصل الويب');
   assert.match(workerIndex, /invalidParticipantFieldCount/, 'عدّاد حقول فاسدة خارج حمولة API');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 05:26: لا letter-spacing على عربي وملخص 04:56 في السجل v140', () => {
@@ -4399,8 +4399,8 @@ test('حارس الخطة 05:26: لا letter-spacing على عربي وملخص 
   const progress = read('سجل-الشغل/progress.md');
   assert.match(progress, /فحص 04:56 بأربعة عمال:.*أُضيف سطر الملخص في 05:26/, 'سطر ملخص 04:56 مفقود رغم الختم');
   assert.match(appJs, /replace\(\/rn\/g, 'm'\)\.replace\(\/0\/g, 'o'\)/, 'طي ملتبسات ASCII لم يصل الويب');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 05:56: مفتاح run مكرر ومقارنات حدود CI وviewBox الأيقونة وhint قبل البداية v140', () => {
@@ -4421,8 +4421,8 @@ test('حارس الخطة 05:56: مفتاح run مكرر ومقارنات حدو
   assert.match(icon, /xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, 'xmlns الأيقونة غائب');
   // hint قبل بداية التسجيل المضبوطة
   assert.match(appJs, /اليوم ده قبل بداية التسجيل/, 'يوم قبل البداية بلا تفسير');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz مغلق وهوية حزمة SW وconfig فاسد v140', () => {
@@ -4457,13 +4457,13 @@ test('حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz م
   const sandbox = {};
   vm.createContext(sandbox);
   vm.runInContext(`${bundleFn}; this.ok = bundleVersionOk;`, sandbox);
-  assert.equal(sandbox.ok('<script src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'), true,
+  assert.equal(sandbox.ok('<script src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'), true,
     'حزمة سليمة مرفوضة');
-  assert.equal(sandbox.ok('<script data-note="app.js?v=161" src="old-app.js"></script><link data-note="styles.css?v=161" rel="stylesheet" href="old.css">', '161'), false,
+  assert.equal(sandbox.ok('<script data-note="app.js?v=162" src="old-app.js"></script><link data-note="styles.css?v=162" rel="stylesheet" href="old.css">', '162'), false,
     'مرجع وهمي في data-note زوّر هوية الحزمة');
-  assert.equal(sandbox.ok('<!-- app.js?v=161 styles.css?v=161 -->', '161'), false,
+  assert.equal(sandbox.ok('<!-- app.js?v=162 styles.css?v=162 -->', '162'), false,
     'تعليق وحده عدّى كهوية حزمة');
-  assert.equal(sandbox.ok('<script src="app.js?v=161"></script><script src="app.js?v=128"></script><link rel="stylesheet" href="styles.css?v=161">', '161'), false,
+  assert.equal(sandbox.ok('<script src="app.js?v=162"></script><script src="app.js?v=128"></script><link rel="stylesheet" href="styles.css?v=162">', '162'), false,
     'مرجع فعلي ثانٍ بنسخة قديمة عدّى');
   assert.equal((serviceWorker.match(/event\.waitUntil\?\.\(runtimeVersionOk/g) ?? []).length, 2,
     'كتابة كاش SW وقت التشغيل عائمة بلا waitUntil في فرع');
@@ -4481,14 +4481,14 @@ test('حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz م
     'claim-failed خارج أسباب 500 فيضيع الأمر بلا إعادة تسليم');
   // سطر أحدث فحص مربوط بالختم والأعداد (مراجعة 06:56: غاب مرتين رغم الختم)
   const progress = read('سجل-الشغل/progress.md');
-  assert.match(progress, /^آخر تحديث: 2027-01-01 22:56\.$/m, 'ختم progress مش 17:56');
+  assert.match(progress, /^آخر تحديث: 2027-01-01 23:26\.$/m, 'ختم progress مش 17:56');
   const lastCheck = progress.trimEnd().split('\n').at(-1);
-  for (const part of ['فحص 22:56', 'v161', 'حد أدنى 609', '227 اتفاق + 382 worker',
-    'قواعد مهارة 1025–1030']) {
+  for (const part of ['فحص 23:26', 'v162', 'حد أدنى 614', '228 اتفاق + 386 worker',
+    'قواعد مهارة 1031–1035']) {
     assert.ok(lastCheck.includes(part), `سطر أحدث فحص ناقص: ${part}`);
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 07:26: noindex وأسطورة كاملة وبديل بلا تكرار ومعزولون بـSet v140', () => {
@@ -4513,7 +4513,7 @@ test('حارس الخطة 07:26: noindex وأسطورة كاملة وبديل ب
     'بديل Bearer المطابق بلا viewToken رجع');
   assert.doesNotMatch(appJs, /isolatedParticipantIds[\s\S]{0,200}participants\.some/,
     'ترشيح المعزولين رجع تربيعيًا بـsome');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 07:56: CodeQL طبقة مستقلة وprecache بـreload وبلا تعليق v140', () => {
@@ -4534,7 +4534,7 @@ test('حارس الخطة 07:56: CodeQL طبقة مستقلة وprecache بـrel
   const sw = read('sw.js');
   assert.match(sw, /fetch\(url, \{ credentials: 'omit', cache: 'reload' \}\)/, 'precache بلا cache reload');
   assert.match(sw, /html\.replace\(\/<!--/, 'تجريد تعليقات HTML قبل فحص الحزمة غائب');
-  assert.match(sw, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(sw, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 08:26: نفي عربي وتوأم İ وحضور هوية النتيجة وقائمة تأكيد مولّدة v140', () => {
@@ -4559,7 +4559,7 @@ test('حارس الخطة 08:26: نفي عربي وتوأم İ وحضور هوي
   // BOT_USERNAME ينتهي بـbot في الفحصين
   assert.match(bot, /\{1,28\}bot\$\/i/, 'فحص BOT_USERNAME في البوت بلا لاحقة bot');
   assert.match(read('worker/src/index.js'), /\{1,28\}bot\$\/i/, 'readiness بلا لاحقة bot');
-  assert.match(app, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(app, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 08:56: بياض مركّب وحضور تعديل وأرقام عربية وحدود اسم بوت v140', () => {
@@ -4583,7 +4583,7 @@ test('حارس الخطة 08:56: بياض مركّب وحضور تعديل وأ�
   for (const src of [app, bot, read('shared/streaks.js')]) {
     assert.ok(src.includes('محضرش'), 'نفي ملزوق غائب من سطح');
   }
-  assert.match(app, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(app, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 09:26: حزمة SW كاملة وافتراضيات readiness وتنوين بالأسطح v140', () => {
@@ -4603,23 +4603,23 @@ test('حارس الخطة 09:26: حزمة SW كاملة وافتراضيات rea
     }
   }
   assert.ok(reminders.includes('[ T].*$'), 'normLogDate لا يقصّ لاحقة الوقت');
-  assert.match(read('app.js'), /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(read('app.js'), /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 09:56: علامة نسخة SW بحد رقمي وطيّات التوائم بالسطحين v140', () => {
   const sw = read('sw.js');
-  // مراجعة 09:56: includes('fajr-ui v161') طابقت v1490KEEP كبادئة
+  // مراجعة 09:56: includes('fajr-ui v162') طابقت v1490KEEP كبادئة
   assert.match(sw, /hasUiMark/, 'فحص علامة SW بلا حد رقمي');
   assert.doesNotMatch(sw, /includes\(`fajr-ui/, 'مطابقة علامة SW كبادئة رجعت');
-  assert.ok(new RegExp('fajr-ui v161(?!\\d)').test('/* fajr-ui v161'), 'علامة v149 لا تطابق نفسها');
-  assert.ok(!new RegExp('fajr-ui v161(?!\\d)').test('/* fajr-ui v1610KEEP'), 'علامة v149 طابقت v1490KEEP');
+  assert.ok(new RegExp('fajr-ui v162(?!\\d)').test('/* fajr-ui v162'), 'علامة v149 لا تطابق نفسها');
+  assert.ok(!new RegExp('fajr-ui v162(?!\\d)').test('/* fajr-ui v1620KEEP'), 'علامة v149 طابقت v1490KEEP');
   // تدريب 09:56: طيّات ڪ/ے/ۀ/ⲁ في البوت والواجهة معًا
   for (const src of [read('app.js'), read('worker/src/bot.js')]) {
     for (const fold of ['\\u06AA', '\\u06D2', '\\u06C0', '\\u2C81']) {
       assert.ok(src.includes(fold), `طيّة توأم ${fold} غائبة من سطح`);
     }
   }
-  assert.match(read('app.js'), /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(read('app.js'), /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 10:26: صيغ حالة وتوائم بالسطحين وprotect_content v140', () => {
@@ -4636,7 +4636,7 @@ test('حارس الخطة 10:26: صيغ حالة وتوائم بالسطحين �
   const bot = read('worker/src/bot.js');
   assert.ok(bot.includes('protect_content'), 'protect_content غائب من إرسال البوت');
   assert.ok(bot.includes('hasAdminCapability(text, replyMarkup)'), 'حارس تحرير قائمة القدرة غائب');
-  assert.match(read('app.js'), /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(read('app.js'), /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 test('حارس الخطة 10:56: حزمة SW واعية بالاقتباس والأصل وCodeQL لا يُعطَّل بالإضافة وتأكيد حفظ صارم v140', () => {
@@ -4645,12 +4645,12 @@ test('حارس الخطة 10:56: حزمة SW واعية بالاقتباس وا�
   const sandbox = { r: null };
   vm.createContext(sandbox);
   vm.runInContext(`${bundleFn}; this.r = [
-    bundleVersionOk('<script data-note=\\' src="app.js?v=161"\\' src="app.js?v=135"></script><link rel="stylesheet" href="styles.css?v=161">', '161'),
-    bundleVersionOk('<script src="https://evil.example/app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'),
-    bundleVersionOk('<script src="//evil.example/app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'),
-    bundleVersionOk('<base href="https://evil.example/"><script src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'),
-    bundleVersionOk('<script src="app.js?v=161" src="app.js?v=135"></script><link rel="stylesheet" href="styles.css?v=161">', '161'),
-    bundleVersionOk('<script src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'),
+    bundleVersionOk('<script data-note=\\' src="app.js?v=162"\\' src="app.js?v=135"></script><link rel="stylesheet" href="styles.css?v=162">', '162'),
+    bundleVersionOk('<script src="https://evil.example/app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'),
+    bundleVersionOk('<script src="//evil.example/app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'),
+    bundleVersionOk('<base href="https://evil.example/"><script src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'),
+    bundleVersionOk('<script src="app.js?v=162" src="app.js?v=135"></script><link rel="stylesheet" href="styles.css?v=162">', '162'),
+    bundleVersionOk('<script src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'),
   ];`, sandbox);
   assert.deepEqual([...sandbox.r], [false, false, false, false, false, true],
     'حزمة SW قبلت مرجعًا وهميًا/خارجيًا/مكررًا');
@@ -4664,8 +4664,8 @@ test('حارس الخطة 10:56: حزمة SW واعية بالاقتباس وا�
   // تأكيد حفظ بمعرّف مكره النوع (true/[1]/"01") لا يُقبل
   assert.match(appJs, /data\.participantId !== Number\(participantId\)/, 'تأكيد حفظ يقبل معرّفًا مكرهًا');
   assert.doesNotMatch(appJs, /Number\(data\.participantId\)/, 'إكراه معرّف تأكيد الحفظ رجع');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 11:26: قالب SW الخامل وكيان المرجع وتوكن مرمّز بأول fragment وskip truthy v140', () => {
@@ -4676,20 +4676,20 @@ test('حارس الخطة 11:26: قالب SW الخامل وكيان المرج�
   const sandbox = {};
   vm.createContext(sandbox);
   vm.runInContext(`${bundleFn}; this.ok = bundleVersionOk;`, sandbox);
-  assert.equal(sandbox.ok('<template><script src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161"></template><script src="app&#46;js?v=137"></script><link href="styles&#46;css?v=137">', '161'), false,
+  assert.equal(sandbox.ok('<template><script src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162"></template><script src="app&#46;js?v=137"></script><link href="styles&#46;css?v=137">', '162'), false,
     'قالب خامل + كيان زوّرا هوية الحزمة');
-  assert.equal(sandbox.ok('<template><script src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161"></template>', '161'), false,
+  assert.equal(sandbox.ok('<template><script src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162"></template>', '162'), false,
     'قالب خامل وحده زوّر هوية حزمة قديمة');
-  assert.equal(sandbox.ok('<script data_x="1" src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'), true,
+  assert.equal(sandbox.ok('<script data_x="1" src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'), true,
     'سمة data_x قانونية رفضت حزمة سليمة');
-  assert.equal(sandbox.ok('<script src="app.js?v=161"></script><link rel="stylesheet" href="styles.css?v=161">', '161'), true,
+  assert.equal(sandbox.ok('<script src="app.js?v=162"></script><link rel="stylesheet" href="styles.css?v=162">', '162'), true,
     'حزمة v149 سليمة مرفوضة');
   // مراجعة 11:26: توكن مرمّز في أول الـfragment أو بـ%3d بقي في العنوان
   assert.match(appJs, /\(\?:\^#\|\[\?;&=\]\)\(\?:%61dmin/, 'admin مرمّزة بأول fragment بلا تنظيف');
   assert.match(appJs, /admin%3d/, 'admin%3d بلا تنظيف');
   assert.match(appJs, /\(\?:%76iew\|v%69ew\|vi%65w\|vie%77\)\(\?:=\|%3d/, 'view مرمّزة بأول fragment بلا تنظيف');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 11:56: activate لا يحذف كاش النسخة الحالية وتنوين الواجهة كامل v140', async () => {
@@ -4700,12 +4700,12 @@ test('حارس الخطة 11:56: activate لا يحذف كاش النسخة ال
   const sandbox = {
     console, setTimeout, clearTimeout, AbortController, URL,
     fetch: async () => ({ ok: true, clone() { return this; },
-      text: async () => 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>',
+      text: async () => 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>',
       headers: { get: () => 'text/html' } }),
     caches: {
-      keys: async () => ['fajr-board-v137', 'fajr-board-v138', 'fajr-board-v161'],
+      keys: async () => ['fajr-board-v137', 'fajr-board-v138', 'fajr-board-v162'],
       delete: async (k) => { deleted.push(k); return true; },
-      open: async () => ({ match: async (a) => ({ clone() { return this; }, text: async () => 'fajr-ui v161 <link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>', headers: { get: () => String(a).includes('.js') ? 'text/javascript' : String(a).includes('.css') ? 'text/css' : 'text/html' } }), put: async () => {} }),
+      open: async () => ({ match: async (a) => ({ clone() { return this; }, text: async () => 'fajr-ui v162 <link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>', headers: { get: () => String(a).includes('.js') ? 'text/javascript' : String(a).includes('.css') ? 'text/css' : 'text/html' } }), put: async () => {} }),
       match: async () => undefined,
     },
   };
@@ -4728,8 +4728,8 @@ test('حارس الخطة 11:56: activate لا يحذف كاش النسخة ال
   for (const form of ['مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'حضرتا']) {
     assert.ok(appJs.includes(`'${form}':`), `صيغة تنوين غائبة من الواجهة: ${form}`);
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 12:26: سياقات وسمات خاملة لا تزور هوية حزمة SW', () => {
@@ -4738,23 +4738,23 @@ test('حارس الخطة 12:26: سياقات وسمات خاملة لا تزو�
   const sb = { r: null };
   vm.createContext(sb);
   vm.runInContext(`${bundleFn}; this.r = [
-    bundleVersionOk('<noscript><link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"><\\/script><\\/noscript>', '161'),
-    bundleVersionOk('<style>/*<link rel="stylesheet" href="styles.css?v=161">*/<\\/style><script src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<xmp><link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"><\\/script><\\/xmp>', '161'),
-    bundleVersionOk('<link rel="stylesheet" media="print" href="styles.css?v=161"><script src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<link rel="stylesheet" disabled href="styles.css?v=161"><script src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<link rel="alternate stylesheet" href="styles.css?v=161"><script src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=161"><script type="text/plain" src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<script>var x = "<link href=styles.css?v=161><script src=app.js?v=161>";<\\/script>', '161'),
-    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161" defer><\\/script>', '161'),
+    bundleVersionOk('<noscript><link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"><\\/script><\\/noscript>', '162'),
+    bundleVersionOk('<style>/*<link rel="stylesheet" href="styles.css?v=162">*/<\\/style><script src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<xmp><link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"><\\/script><\\/xmp>', '162'),
+    bundleVersionOk('<link rel="stylesheet" media="print" href="styles.css?v=162"><script src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<link rel="stylesheet" disabled href="styles.css?v=162"><script src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<link rel="alternate stylesheet" href="styles.css?v=162"><script src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=162"><script type="text/plain" src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<script>var x = "<link href=styles.css?v=162><script src=app.js?v=162>";<\\/script>', '162'),
+    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162" defer><\\/script>', '162'),
   ];`, sb);
   assert.deepEqual([...sb.r], [false, false, false, false, false, false, false, false, true],
     'سياق/سمة خاملة زوّرت هوية الحزمة أو الحقيقية اترفضت');
   for (const form of ['ناقصة', 'لسه جاية', '؟؟']) {
     assert.ok(appJs.includes(`'${form}'`), `صيغة ${form} غائبة من قائمة الواجهة المعروفة`);
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 12:56: nomodule/integrity/plaintext لا تزور الحزمة وقِدَم الاستطلاع معلن وحشوة الاسم توأم', () => {
@@ -4763,11 +4763,11 @@ test('حارس الخطة 12:56: nomodule/integrity/plaintext لا تزور ال
   const sb = { r: null };
   vm.createContext(sb);
   vm.runInContext(`${bundleFn}; this.r = [
-    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=161"><script nomodule src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=161"><script integrity="sha384-x" src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<link rel="stylesheet" integrity="sha384-x" href="styles.css?v=161"><script src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<plaintext><link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"><\\/script>', '161'),
-    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161" defer><\\/script>', '161'),
+    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=162"><script nomodule src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=162"><script integrity="sha384-x" src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<link rel="stylesheet" integrity="sha384-x" href="styles.css?v=162"><script src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<plaintext><link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"><\\/script>', '162'),
+    bundleVersionOk('<link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162" defer><\\/script>', '162'),
   ];`, sb);
   assert.deepEqual([...sb.r], [false, false, false, false, true], 'مرجع خامل جديد زوّر الحزمة أو السليم اترفض');
   // قِدَم الاستطلاع: عدّاد فشل وبانر صريح وعبور منتصف الليل (تدريب 12:56)
@@ -4777,8 +4777,8 @@ test('حارس الخطة 12:56: nomodule/integrity/plaintext لا تزور ال
   assert.match(appJs, /state\.pollFailures = 0;/, 'النجاح لا يصفّر عدّاد الفشل');
   // حشوات هانغول/برايل في مفتاحي الاسم (مراجعة 12:56)
   for (const src of [appJs, botJs]) assert.ok(src.includes('\\u2800\\u3164\\uFFA0\\u115F\\u1160\\uFFFC'), 'مجموعة حشوات الاسم ناقصة في سطح');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 13:26: خريطة التذكير تطابق الكود وreferrer وعدد فشل الاستطلاع وموجود', () => {
@@ -4801,8 +4801,8 @@ test('حارس الخطة 13:26: خريطة التذكير تطابق الكود
   }
   assert.match(workerIndex, /readinessCache/, 'readiness العامة بلا كاش فيستهلك الغريب حصة D1');
   assert.match(botJs, /cv\.length > 4096/, 'فحص السر المجمّع بلا سقف طول');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 13:56: رابط CSS خامل لا يزوّر الحزمة ونفي موجود بالأسطح v149', () => {
@@ -4812,11 +4812,11 @@ test('حارس الخطة 13:56: رابط CSS خامل لا يزوّر الحز�
   vm.createContext(sandbox);
   vm.runInContext(`${bundleFn}; this.ok = bundleVersionOk;`, sandbox);
   // مراجعة 13:56: link بلا rel أو type=text/plain لا يُطبَّق stylesheet
-  assert.equal(sandbox.ok('<script src="app.js?v=161"></script><link href="styles.css?v=161">', '161'), false,
+  assert.equal(sandbox.ok('<script src="app.js?v=162"></script><link href="styles.css?v=162">', '162'), false,
     'link بلا rel زوّر هوية الحزمة');
-  assert.equal(sandbox.ok('<script src="app.js?v=161"></script><link rel="stylesheet" type="text/plain" href="styles.css?v=161">', '161'), false,
+  assert.equal(sandbox.ok('<script src="app.js?v=162"></script><link rel="stylesheet" type="text/plain" href="styles.css?v=162">', '162'), false,
     'link بـtype خامل زوّر هوية الحزمة');
-  assert.equal(sandbox.ok('<script src="app.js?v=161"></script><link rel="stylesheet" type="text/css" href="styles.css?v=161">', '161'), true,
+  assert.equal(sandbox.ok('<script src="app.js?v=162"></script><link rel="stylesheet" type="text/css" href="styles.css?v=162">', '162'), true,
     'link سليم بـtype=text/css مرفوض');
   // نفي موجود بكل أدواته في الواجهة وقوائم SQL (تدريب+مراجعة 13:56)
   for (const alias of ['موجودا', 'غير موجود', 'غير موجودة', 'مش موجودا', 'ليس حاضر', 'ليست حاضرة']) {
@@ -4824,14 +4824,14 @@ test('حارس الخطة 13:56: رابط CSS خامل لا يزوّر الحز�
     assert.ok(botJs.includes(`'${alias}'`), `${alias} غائبة من قوائم SQL`);
   }
   const progress = read('سجل-الشغل/progress.md');
-  assert.match(progress, /^آخر تحديث: 2027-01-01 22:56\.$/m, 'ختم progress مش 17:56');
+  assert.match(progress, /^آخر تحديث: 2027-01-01 23:26\.$/m, 'ختم progress مش 17:56');
   const lastCheck = progress.trimEnd().split('\n').at(-1);
-  for (const part of ['فحص 22:56', 'v161', 'حد أدنى 609', '227 اتفاق + 382 worker',
-    'قواعد مهارة 1025–1030']) {
+  for (const part of ['فحص 23:26', 'v162', 'حد أدنى 614', '228 اتفاق + 386 worker',
+    'قواعد مهارة 1031–1035']) {
     assert.ok(lastCheck.includes(part), `سطر أحدث فحص ناقص: ${part}`);
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 14:26: جمع الحالة بالأسطح وتوأم الأسماء البصري v149', () => {
@@ -4839,8 +4839,8 @@ test('حارس الخطة 14:26: جمع الحالة بالأسطح وتوأم �
     assert.ok(appJs.includes(`'${alias}'`), `${alias} غائبة من واجهة app.js`);
     assert.ok(botJs.includes(`'${alias}'`), `${alias} غائبة من قوائم SQL`);
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 14:56: حزمة SW بـmeta refresh/CSP مانعة مرفوضة v149', () => {
@@ -4848,15 +4848,15 @@ test('حارس الخطة 14:56: حزمة SW بـmeta refresh/CSP مانعة م�
   assert.ok(bundleFn, 'bundleVersionOk مش موجودة');
   const sandbox = { r: null };
   vm.createContext(sandbox);
-  const refs = '<link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>';
+  const refs = '<link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>';
   vm.runInContext(`${bundleFn}; this.r = [
-    bundleVersionOk('${refs}', '161'),
-    bundleVersionOk('<meta http-equiv="refresh" content="0; url=https://evil.example">${refs}', '161'),
-    bundleVersionOk('<meta http-equiv="Content-Security-Policy" content="script-src \\'none\\'">${refs}', '161'),
+    bundleVersionOk('${refs}', '162'),
+    bundleVersionOk('<meta http-equiv="refresh" content="0; url=https://evil.example">${refs}', '162'),
+    bundleVersionOk('<meta http-equiv="Content-Security-Policy" content="script-src \\'none\\'">${refs}', '162'),
   ];`, sandbox);
   assert.deepEqual([...sandbox.r], [true, false, false], 'حزمة ميتة/محولّة عدّت هوية SW');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 15:26: meta بكيانات أو CSP بلا self مرفوضة من حزمة SW v149', () => {
@@ -4864,16 +4864,16 @@ test('حارس الخطة 15:26: meta بكيانات أو CSP بلا self مرف
   assert.ok(bundleFn, 'bundleVersionOk مش موجودة');
   const sandbox = { r: null };
   vm.createContext(sandbox);
-  const refs = '<link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>';
+  const refs = '<link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>';
   vm.runInContext(`${bundleFn}; this.r = [
-    bundleVersionOk('${refs}', '161'),
-    bundleVersionOk('<meta http-equiv="ref&#114;esh" content="0;url=https://evil.example">${refs}', '161'),
-    bundleVersionOk('<meta http-equiv="Content-Security-Policy" content="script-src https://evil.example">${refs}', '161'),
-    bundleVersionOk('<meta http-equiv="Content-Security-Policy" content="style-src \\'none\\'">${refs}', '161'),
+    bundleVersionOk('${refs}', '162'),
+    bundleVersionOk('<meta http-equiv="ref&#114;esh" content="0;url=https://evil.example">${refs}', '162'),
+    bundleVersionOk('<meta http-equiv="Content-Security-Policy" content="script-src https://evil.example">${refs}', '162'),
+    bundleVersionOk('<meta http-equiv="Content-Security-Policy" content="style-src \\'none\\'">${refs}', '162'),
   ];`, sandbox);
   assert.deepEqual([...sandbox.r], [true, false, false, false], 'حزمة محوّلة/ميتة بكيانات عدّت هوية SW');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 16:26: صيغ ناقص/لسه جاي الموسّعة تُسقط في الواجهة كالأساسية', () => {
@@ -4893,8 +4893,8 @@ test('حارس الخطة 16:26: صيغ ناقص/لسه جاي الموسّعة 
   `, sandbox);
   assert.deepEqual(Object.keys(sandbox.result.records), ['2026-12-29'],
     'صيغة موسّعة اتحفظت سجلًا بدل إسقاطها');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 16:56: meta بـ> مقتبس لا تفوت SW وملفات النسخ مهملة ودارجة الحالة في الواجهة v149', () => {
@@ -4902,11 +4902,11 @@ test('حارس الخطة 16:56: meta بـ> مقتبس لا تفوت SW وملف
   assert.ok(bundleFn, 'bundleVersionOk مش موجودة');
   const sandbox = { r: null };
   vm.createContext(sandbox);
-  const refs = '<link rel="stylesheet" href="styles.css?v=161"><script src="app.js?v=161"></script>';
+  const refs = '<link rel="stylesheet" href="styles.css?v=162"><script src="app.js?v=162"></script>';
   vm.runInContext(`${bundleFn}; this.r = [
-    bundleVersionOk('${refs}', '161'),
-    bundleVersionOk('<meta content="a>b" http-equiv="refresh">${refs}', '161'),
-    bundleVersionOk('<meta content=\\'a>b\\' http-equiv="Content-Security-Policy">${refs}', '161'),
+    bundleVersionOk('${refs}', '162'),
+    bundleVersionOk('<meta content="a>b" http-equiv="refresh">${refs}', '162'),
+    bundleVersionOk('<meta content=\\'a>b\\' http-equiv="Content-Security-Policy">${refs}', '162'),
   ];`, sandbox);
   assert.deepEqual([...sandbox.r], [true, false, false], 'meta بـ> مقتبس فاتت فحص حزمة SW');
   const gitignore = read('.gitignore');
@@ -4930,8 +4930,8 @@ test('حارس الخطة 16:56: meta بـ> مقتبس لا تفوت SW وملف
   assert.equal(sb2.result.records['2026-12-29'][1], 'present', 'حاضره سقطت في الواجهة');
   assert.equal(sb2.result.records['2026-12-29'][2], 'absent', 'غائبه سقطت في الواجهة');
   assert.equal(sb2.result.records['2026-12-30'], undefined, 'ناقصه اتحفظت سجلًا في الواجهة');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 17:26: أزرار التسجيل باسم المشارك والمختار aria-current', () => {
@@ -4959,7 +4959,7 @@ test('حارس الخطة 17:56: سقفا الجسم مثبّتان وحالات
   for (const pat of ['*.har', 'id_ed25519*', 'id_ecdsa*']) {
     assert.ok(gitignore.includes(pat), 'نمط إهمال غائب: ' + pat);
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
 });
 
 
@@ -4982,8 +4982,8 @@ test('حارس الخطة 18:26: مرادفات بالأسطح وaria الجدو
       assert.equal(pkg.scripts?.[name], undefined, 'سكربت دورة حياة npm ظهر بلا قرار: ' + name);
     }
   }
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 18:56: عائلة نفي الغياب والغياب السببي بالأسطح وسر استعلام عارٍ v161', () => {
@@ -4992,8 +4992,8 @@ test('حارس الخطة 18:56: عائلة نفي الغياب والغياب �
     assert.ok(botJs.includes(`'${alias}'`), alias + ' غائبة من قوائم SQL');
   }
   assert.match(botJs, /uuOf/, 'uuencode/xxencode غائبتان من حجب الأسرار');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 19:26: عائلات متواجد/الفجر بالأسطح وشاهد تجريبي بعمر وزر قديم بلا متوقعة v161', () => {
@@ -5005,8 +5005,8 @@ test('حارس الخطة 19:26: عائلات متواجد/الفجر بالأس
   assert.match(appJs, /Number\(stored\.savedAt\) > tombAt/, 'كتابة أحدث لا تكسب شاهد مسح بائتًا');
   assert.match(appJs, /savedAt: Date\.now\(\)/, 'حفظ التجريبي بلا عمر كتابة');
   assert.match(botJs, /expectedArg === undefined && currentNorm !== null/, 'زر قديم بلا متوقعة يدهس قيمة قائمة');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 19:56: عائلات مثنى/جمع مؤنث بالأسطح وحارس عمر /today v161', () => {
@@ -5015,8 +5015,8 @@ test('حارس الخطة 19:56: عائلات مثنى/جمع مؤنث بالأ�
     assert.ok(botJs.includes(`'${alias}'`), alias + ' غائبة من قوائم SQL');
   }
   assert.match(botJs, /أمر \/today ده قديم التوقيت/, 'حارس عمر /today غائب');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 20:56: نافذة الجدول تنتهي عند الأحدث وSETUP بلا سر في argv وnosniff v161', () => {
@@ -5034,8 +5034,8 @@ test('حارس الخطة 20:56: نافذة الجدول تنتهي عند ال�
   // طفرة 20:56 تسرّبت: update_id صفر في بوابة الويبهوك؛ وnosniff غائبة.
   assert.match(workerIndex, /update\.update_id <= 0/, 'بوابة update_id الصفري ضعفت');
   assert.match(workerIndex, /'x-content-type-options': 'nosniff'/, 'nosniff غائبة من ردود worker');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 21:26: لون 404 وTTL readiness ومرادفات الأسطح وتأكيد بتاريخ v161', () => {
@@ -5053,8 +5053,8 @@ test('حارس الخطة 21:26: لون 404 وTTL readiness ومرادفات ا�
   // تدريب 21:26: تأكيد تسجيل يوم غير النهاردة يسمّي التاريخ.
   assert.match(botJs, /اتسجل ✅ ليوم/, 'تأكيد التسجيل لا يسمّي تاريخ يوم غير النهاردة');
   assert.match(botJs, /auto-delete-warned/, 'تحذير الحذف التلقائي غائب');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
 
 test('حارس الخطة 22:56: الحارس يحرس نفسه وجرد الملفات كامل وسقف حلقة السلاسل v161', () => {
@@ -5077,6 +5077,32 @@ test('حارس الخطة 22:56: الحارس يحرس نفسه وجرد الم�
   // مراجعة 22:56: سجل 9999-12-31 جمّد حلقة السلاسل معجميًا
   assert.match(appJs, /effEnd = end > state\.today \? state\.today : end/, 'سقف نهاية حلقة السلاسل غائب');
   assert.match(appJs, /guard < 40000/, 'سقف تكرار حلقة السلاسل غائب');
-  assert.match(appJs, /fajr-ui v161/, 'نسخة واجهة app.js مش v161');
-  assert.match(serviceWorker, /fajr-board-v161/, 'نسخة كاش SW مش v161');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
+});
+
+test('حارس الخطة 23:26: ref نشر وربط TZ وخطوات CodeQL ومفاتيح wrangler المقتبسة v162', () => {
+  // ref: في checkout النشر/test-tz يستبدل الكود المختبر صامتًا (مراجعة 23:26)
+  assert.doesNotMatch(pagesWorkflow, /^\s+ref:/m, 'ref: في checkout يستبدل نسخة النشر');
+  // ربط TZ بالمصفوفة: قيمة ثابتة تجعل خطوة الفحص تقارن نفسها بنفسها
+  assert.match(pagesWorkflow, /TZ: \$\{\{ matrix\.tz \}\}/, 'ربط TZ بالمصفوفة غير مثبّت');
+  // CodeQL: حذف analyze أو تثبيت لغة أو تعطيل استعلامات يمر صامتًا
+  const codeql = read('.github/workflows/codeql.yml');
+  const uses = [...codeql.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(uses, ['actions/checkout@v4', 'github/codeql-action/init@v4', 'github/codeql-action/analyze@v4'],
+    'جرد خطوات CodeQL اتغير: ' + uses.join(','));
+  assert.match(codeql, /languages: \$\{\{ matrix\.language \}\}/, 'لغة CodeQL غير مربوطة بالمصفوفة');
+  const codeqlConfig = read('.github/codeql/codeql-config.yml');
+  const configKeys = [...codeqlConfig.matchAll(/^([a-z-]+):/gm)].map((m) => m[1]);
+  assert.deepEqual(configKeys, ['paths-ignore'], 'مفاتيح إعداد CodeQL زائدة: ' + configKeys.join(','));
+  // wrangler: مفتاح مقتبس أو traces داخل قسم يفلت الجرود النصية
+  const wrangler = read('worker/wrangler.toml');
+  assert.doesNotMatch(wrangler, /^\s*["'][^"'\n]+["']\s*=/m, 'مفتاح wrangler مقتبس يفلت الجرد');
+  assert.doesNotMatch(wrangler, /^\s*\[observability\.traces\]/m, 'traces مفعّلة بلا قرار كناري');
+  assert.doesNotMatch(wrangler, /^\s*routes\s*=/m, 'routes في wrangler بلا جرد');
+  // رسالة جزئي تسمي الفاشلين وتنظيف vis بنفس صيغ الجلب (مراجعة 23:26)
+  assert.match(appJs, /كمّل الباقي \(\$\{genericError\.message\}\)/, 'رسالة الجزئي بلا أسماء الفاشلين');
+  assert.match(botJs, /replace\(replace\(replace\(lower\(trim\(k,/, 'تنظيف vis أضيق من جلب التشخيص');
+  assert.match(appJs, /fajr-ui v162/, 'نسخة واجهة app.js مش v162');
+  assert.match(serviceWorker, /fajr-board-v162/, 'نسخة كاش SW مش v162');
 });
