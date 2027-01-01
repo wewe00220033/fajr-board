@@ -92,12 +92,13 @@ const canonPublic = (v) => {
   const s = foldNd(String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/')); // كل Nd لا العربية فقط (مراجعة 01:26)
   if (!s) return '';
   // UUID بأقواس أو بلا شرطات هو معرّف القاعدة المنشور نفسه (مراجعة 00:26)
-  const uuid = s.replace(/^\{|\}$/g, '').replace(/-/g, '');
+  const uuid = s.replace(/^urn:uuid:/, '').replace(/^\{|\}$/g, '').replace(/-/g, ''); // urn:uuid: معرّف القاعدة نفسه (مراجعة 14:56)
   if (/^[0-9a-f]{32}$/.test(uuid) && (s.includes('-') || s.startsWith('{') || /^[0-9a-f]{32}$/.test(s))) return `uuid:${uuid}`;
   // صيغ عددية مكافئة لرقم عام: مجموعات/علمية/ست عشرية (مراجعة 00:26)
   if (/^\+?\d{1,3}(,\d{3})+$/.test(s)) return s.replace(/[,+]/g, '').replace(/^0+(?=\d)/, '');
   if (/^\+?\d{1,3}([ \u00a0]\d{3})+$/.test(s)) return s.replace(/[+ \u00a0]/g, '').replace(/^0+(?=\d)/, ''); // رقم مجمّع بمسافات أفلت (مراجعة 11:26)
-  if (/^(0x[0-9a-f]+|\+?\d+(\.\d+)?e\+?\d+)$/.test(s)) {
+  if (/^\+?\d[\d_\u066c]*\d$/.test(s) && /[_\u066c]/.test(s)) return s.replace(/[+_\u066c]/g, '').replace(/^0+(?=\d)/, ''); // فواصل _/٬ في رقم المالك أفلتت (مراجعة 14:56)
+  if (/^(0x[0-9a-f]+|0b[01]+|0o[0-7]+|\+?\d+(\.\d+)?e\+?\d+)$/.test(s)) { // 0b/0o رقم المالك نفسه (مراجعة 14:56)
     const n = Number(s);
     if (Number.isSafeInteger(n) && n >= 0) return String(n);
   }
@@ -114,10 +115,13 @@ const canonPublic = (v) => {
   if (!urlLike) return s.replace(/\/+$/, '');
   try {
     const u = new URL(urlLike);
-    const host = u.hostname.replace(/\.$/, '').replace(/^(?:telegram\.dog|telegram\.me)$/, 't.me').replace(/^www\.(github\.com)$/, '$1'); // www.github مكافئ أفلت (تدريب 13:26) // مرآة t.me الرسمية أفلتت (مراجعة 11:26)
+    let host = u.hostname.replace(/\.$/, '').replace(/^www\.(t\.me|telegram\.me|telegram\.dog|github\.com)$/, '$1').replace(/^(?:telegram\.dog|telegram\.me)$/, 't.me'); // www.t.me أفلتت (مراجعة 14:56)
+    if (host === 'api.github.com' && u.pathname.startsWith('/repos/')) host = 'github.com'; // api.github.com/repos/user/repo المستودع المنشور نفسه (مراجعة 14:56) // www.github مكافئ أفلت (تدريب 13:26) // مرآة t.me الرسمية أفلتت (مراجعة 11:26)
     const port = u.port && !((u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80')) ? `:${u.port}` : '';
     let path = u.pathname.split('/').map((seg) => { try { return decodeURIComponent(seg); } catch { return seg; } }).join('/');
     path = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    path = path.replace(/\/index\.html?$/, ''); // index.html على Pages نفس اللوحة (مراجعة 14:56)
+    if (host === 'github.com') path = path.replace(/^\/repos(?=\/)/, '').replace(/\.git$/, ''); // .git و/index.html و/repos/ صيغ مكافئة أفلتت (مراجعة 14:56)
     if (host === 't.me') path = path.replace(/^\/@/, '/'); // t.me/@name قابل للتخمين كـt.me/name (تدريب 13:26)
     return host + port + path;
   } catch { return s.replace(/\/+$/, ''); }
@@ -232,6 +236,56 @@ export function assertD1Read(res, what) {
   return res.results;
 }
 
+// صيغ مشتقة ثابتة على مجموعة الأسرار كانت تُولَّد من جديد لكل حقل في
+// كل جلب (4.25ms/استدعاء، 300 اسم = 1.3 ثانية — تدريب 14:56): تُحسب
+// مرة وتُخزَّن بمفتاح السر نفسه في ذاكرة العملية.
+const derivedFormsCache = new Map();
+const derivedSecretForms = (k, v) => {
+  const cacheKey = k + '\0' + v;
+  const hit = derivedFormsCache.get(cacheKey);
+  if (hit) return hit;
+    const derived = v.length <= 4096;
+    const bytes = derived ? new TextEncoder().encode(v) : new Uint8Array();
+    const b64Of = (bs) => { let bin = ''; for (let i = 0; i < bs.length; i += 8192) bin += String.fromCharCode(...bs.subarray(i, i + 8192)); return btoa(bin); };
+    const b64std = derived && v.length >= 4 ? b64Of(bytes) : '';
+    const b64 = b64std ? [b64std, b64std.replace(/\+/g, '-').replace(/\//g, '_')] : [];
+    const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
+    const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const reversed = derived ? [...v].reverse().join('') : '';
+    const hexReversed = derived ? [...bytes].reverse().map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    const hexOfReversed = derived && reversed ? [...new TextEncoder().encode(reversed)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    const b64OfReversed = derived && reversed.length >= 4 ? b64Of(new TextEncoder().encode(reversed)) : '';
+    const b64Reversed = b64Forms.map((b) => [...b].reverse().join(''));
+    // base32/quoted-printable/UTF-16-base64 قياسية قابلة للفك مرّت خارج
+    // عائلة الحجب (تدريب 14:26): صيغ مشتقة مولّدة من السر نفسه.
+    const b32 = (() => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; })();
+    const qp = [...bytes].map((b) => '=' + b.toString(16).toUpperCase().padStart(2, '0')).join('');
+    const utf16 = (le) => { const bs = []; for (let i = 0; i < v.length; i += 1) { const c = v.charCodeAt(i); if (le) bs.push(c & 255, c >> 8); else bs.push(c >> 8, c & 255); } return derived && v.length >= 4 ? b64Of(new Uint8Array(bs)) : ''; };
+    // ROT13/Atbash/base64 مزدوج قياسية قابلة للفك مرّت (مراجعة 18:56)
+    const rot13 = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
+    const atbash = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) - (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97))));
+    const dblB64 = b64std ? b64Of(new TextEncoder().encode(b64std)) : '';
+    // Ascii85/base58 قياسيان قابلان للفك فلتا من عائلة الحجب (تدريب 03:56)
+    const a85 = (() => { let s = ''; for (let i = 0; i < bytes.length; i += 4) { const g = bytes.subarray(i, i + 4); let n = 0; for (let j = 0; j < 4; j += 1) n = n * 256 + (g[j] ?? 0); let enc = ''; for (let j = 0; j < 5; j += 1) { enc = String.fromCharCode(33 + (n % 85)) + enc; n = Math.floor(n / 85); } s += enc.slice(0, g.length + 1); } return s; })();
+    const b58 = (() => { const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'; let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % 58n)] + s; n /= 58n; } let z = 0; while (z < bytes.length && bytes[z] === 0) z += 1; return '1'.repeat(z) + s; })();
+    // كل إزاحات قيصر وبايتات عشرية/ثنائية وهروب ثماني قياسية قابلة للفك
+    // فلتت خارج العائلة (مراجعة+تدريب 14:56، مهمة 791).
+    const caesar = derived ? Array.from({ length: 25 }, (_, i) => i + 1).filter((n) => n !== 13)
+      .map((n) => v.replace(/[a-z0-9]/gi, (c) => /[0-9]/.test(c) ? String((Number(c) + n) % 10) : String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + n) % 26))) : []; // ROT1 يزيح الأرقام كمان (مراجعة 14:56)
+    const decBytes = [...bytes].join(',');
+    const binBytes = [...bytes].map((b) => b.toString(2).padStart(8, '0')).join(' ');
+    const octEscapes = [...bytes].map((b) => '\\' + b.toString(8).padStart(3, '0')).join('');
+    const derivedForms = derived && v.length >= 4
+      ? [a85, b58, b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
+         utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
+         rot13, atbash, dblB64, dblB64.replace(/=+$/, ''), ...caesar, decBytes, binBytes, octEscapes].filter((x) => x.length >= 8)
+      : [];
+    const out = { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms };
+    if (derivedFormsCache.size >= 8) derivedFormsCache.clear();
+    derivedFormsCache.set(cacheKey, out);
+    return out;
+};
+
 // سر ملصوق بالغلط في حقل عرض (عنوان/اسم بـSQL يدوي) كان يتبث لكل
 // مشاهد ويفتح التسجيل (تدريب 05:26 منفذ): كل حقل عرض قناة خروج،
 // والمطابق لقيمة سر بيئة معروف يُحجب عند حد القراءة ويُعلن في اللوج.
@@ -276,7 +330,9 @@ export const scrubSecrets = (env, text) => {
         const n = parseInt(code, 16);
         return n <= 0x10ffff ? String.fromCodePoint(n) : m;
       })
-      .replace(/\\x([0-9a-fA-F]{2})/g, (m, code) => String.fromCharCode(parseInt(code, 16)));
+      .replace(/\\x([0-9a-fA-F]{2})/g, (m, code) => String.fromCharCode(parseInt(code, 16)))
+      .replace(/\\([0-7]{3})/g, (m, code) => String.fromCharCode(parseInt(code, 8))) // هروب ثماني \101 فلت (مهمة 791)
+      .replace(/\bU\+([0-9a-fA-F]{4,6})\b/g, (m, code) => { const n = parseInt(code, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : m; }); // U+0041 فلت (مهمة 791)
     if (next === decoded) break;
     decoded = next;
   }
@@ -304,13 +360,7 @@ export const scrubSecrets = (env, text) => {
     // سر بيئة ضخم ملصوق كان يوقع الحجب كله RangeError بنشر البايتات
     // وسائط (مراجعة 08:26 منفذة): btoa على دفعات، وصيغ مشتقة لسر
     // فوق سقف معلن تُتخطى وتبقى المطابقة الحرفية/المطبّعة.
-    const derived = v.length <= 4096;
-    const bytes = derived ? new TextEncoder().encode(v) : new Uint8Array();
-    const b64Of = (bs) => { let bin = ''; for (let i = 0; i < bs.length; i += 8192) bin += String.fromCharCode(...bs.subarray(i, i + 8192)); return btoa(bin); };
-    const b64std = derived && v.length >= 4 ? b64Of(bytes) : '';
-    const b64 = b64std ? [b64std, b64std.replace(/\+/g, '-').replace(/\//g, '_')] : [];
-    const b64Forms = b64.flatMap((b) => [b, b.replace(/=+$/, '')]);
-    const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const { b64Forms, hex, reversed, hexReversed, hexOfReversed, b64OfReversed, b64Reversed, derivedForms } = derivedSecretForms(k, v);
     const punctSquash = (s) => squash(s).replace(/[.\-_/\\|:;,]/g, '');
     // تركيب ترميز+فواصل (%41.%62...) فلت لأن تجريد الفواصل على الخام بس
     // لا على الصيغ المفكوكة (مراجعة 08:56): التجريد على كل صيغة.
@@ -323,28 +373,6 @@ export const scrubSecrets = (env, text) => {
     // فاصل حرف عربي (و) حرفٌ في الجوهر فيبقى: لو السر نفسه بلا عربي،
     // صيغة بلا حروف عربية تكشفه ولا تحجب اسمًا عربيًا سليمًا (تدريب 22:26)
     const coreNoArabic = coreForms.map((f) => f.replace(/\p{Script=Arabic}/gu, ''));
-    const reversed = derived ? [...v].reverse().join('') : '';
-    const hexReversed = derived ? [...bytes].reverse().map((b) => b.toString(16).padStart(2, '0')).join('') : '';
-    const hexOfReversed = derived && reversed ? [...new TextEncoder().encode(reversed)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
-    const b64OfReversed = derived && reversed.length >= 4 ? b64Of(new TextEncoder().encode(reversed)) : '';
-    const b64Reversed = b64Forms.map((b) => [...b].reverse().join(''));
-    // base32/quoted-printable/UTF-16-base64 قياسية قابلة للفك مرّت خارج
-    // عائلة الحجب (تدريب 14:26): صيغ مشتقة مولّدة من السر نفسه.
-    const b32 = (() => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; })();
-    const qp = [...bytes].map((b) => '=' + b.toString(16).toUpperCase().padStart(2, '0')).join('');
-    const utf16 = (le) => { const bs = []; for (let i = 0; i < v.length; i += 1) { const c = v.charCodeAt(i); if (le) bs.push(c & 255, c >> 8); else bs.push(c >> 8, c & 255); } return derived && v.length >= 4 ? b64Of(new Uint8Array(bs)) : ''; };
-    // ROT13/Atbash/base64 مزدوج قياسية قابلة للفك مرّت (مراجعة 18:56)
-    const rot13 = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26));
-    const atbash = v.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) - (c.charCodeAt(0) - (c <= 'Z' ? 65 : 97))));
-    const dblB64 = b64std ? b64Of(new TextEncoder().encode(b64std)) : '';
-    // Ascii85/base58 قياسيان قابلان للفك فلتا من عائلة الحجب (تدريب 03:56)
-    const a85 = (() => { let s = ''; for (let i = 0; i < bytes.length; i += 4) { const g = bytes.subarray(i, i + 4); let n = 0; for (let j = 0; j < 4; j += 1) n = n * 256 + (g[j] ?? 0); let enc = ''; for (let j = 0; j < 5; j += 1) { enc = String.fromCharCode(33 + (n % 85)) + enc; n = Math.floor(n / 85); } s += enc.slice(0, g.length + 1); } return s; })();
-    const b58 = (() => { const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'; let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % 58n)] + s; n /= 58n; } let z = 0; while (z < bytes.length && bytes[z] === 0) z += 1; return '1'.repeat(z) + s; })();
-    const derivedForms = derived && v.length >= 4
-      ? [a85, b58, b32, b32.toLowerCase(), qp, qp.toLowerCase(), utf16(true), utf16(false),
-         utf16(true).replace(/=+$/, ''), utf16(false).replace(/=+$/, ''),
-         rot13, atbash, dblB64, dblB64.replace(/=+$/, '')].filter((x) => x.length >= 8)
-      : [];
     // نصفا سر في حقلين اتبثا قابلين للتركيب (مراجعة 14:56): أي حقل
     // مقطع متصل طويل من سر يُحجب وحده.
     const seg = out.trim();
@@ -405,6 +433,11 @@ export const containsJoinedSecret = (env, fields) => {
     // وإعادة استعمال الحقل مسموحة لأن المشاهد ينسخ المقطع مرتين.
     // بلا سقف طول قطعة: سر عبثي 16k حرف = 4.3 ثانية في كل جلب لوحة
     // (مراجعة 08:26). قطعة أطول من أطول حقل لا تطابق أصلًا.
+    // نصفا base64/hex على حقلين مرّا لأن الهدف كان الخام بس (تدريب 14:56)
+    const derivedJoined = derivedSecretForms(k, v);
+    const targets = [cv, core(derivedJoined.b64Forms[0] ?? ''), core(derivedJoined.hex)]
+      .filter((t, idx, a) => t.length >= 12 && a.indexOf(t) === idx);
+    for (const cv of targets) {
     const maxPiece = Math.max(...cores.map((c) => c.length));
     const reach = new Array(cv.length + 1).fill(false);
     reach[0] = true;
@@ -427,6 +460,7 @@ export const containsJoinedSecret = (env, fields) => {
     if (reach[cv.length]) {
       console.error('display fields joined contained env secret, redacted:', k);
       return true;
+    }
     }
   }
   return false;
@@ -464,7 +498,7 @@ export async function getSettings(env) {
   // الترشيح نفسه متسامح والمفتاح يُطبَّع لقانوني قبل أي تشخيص.
   const fold = settingsKeyFoldCte();
   const results = assertD1Read(await env.DB.prepare(
-    `WITH ${fold.cte} SELECT key, value FROM ${fold.last} WHERE lower(trim(k, ${SQL_WS})) IN ('title','showstreaks','showtable','showrecordcard','start_date')` // كامل عرض/خفي/مركّب يُجلب للتشخيص أو التطبيق (00:56/01:26/02:26)
+    `WITH ${fold.cte} SELECT key, value FROM ${fold.last} WHERE lower(trim(k, ${SQL_WS} || '.')) IN ('title','showstreaks','showtable','showrecordcard','start_date','show_streaks','show-streaks','show streaks','show_table','show-table','show table','show_record_card','show-record-card','show record card','startdate','start-date','start date')` // كامل عرض/خفي/مركّب يُجلب للتشخيص أو التطبيق (00:56/01:26/02:26)
   ).all(), 'settings').map((r) => {
     const dk = dbText(r.key); // القيمة BLOB تبقى نوعًا فاسدًا معلنًا كسياسة 17:56، المفتاح وحده يُفك
     return { ...r,
@@ -478,7 +512,7 @@ export async function getSettings(env) {
   // تفسير (مراجعة 17:56): علم نوع فاسد صريح يصل المشرف/المالك.
   const typeInvalidKeys = new Set(); const nearMatchKeys = new Set();
   for (const r of results) {
-    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase()] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // مفتاح بـU+2060/U+00AD/U+2061 اختفى أو شُخّص مشوّهًا (مراجعة 20:26 و05:56)
+    if (!['title','showStreaks','showTable','showRecordCard','start_date'].includes(r.key)) { const strippedKey = String(r.key).normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').trim(); nearMatchKeys.add(({ title: 'title', showstreaks: 'showStreaks', showtable: 'showTable', showrecordcard: 'showRecordCard', start_date: 'start_date' })[strippedKey.toLowerCase().replace(/[\s_\-.]+/g, '') === 'startdate' ? 'start_date' : strippedKey.toLowerCase().replace(/[\s_\-.]+/g, '')] ?? strippedKey); console.error('settings near-match key ignored:', r.key); continue; } // show_streaks/startDate كانت لا تُجلب ولا تُشخَّص (مراجعة 14:56) // مفتاح بـU+2060/U+00AD/U+2061 اختفى أو شُخّص مشوّهًا (مراجعة 20:26 و05:56)
     if (typeof r.value !== 'string') {
       typeInvalidKeys.add(r.key);
       console.error('settings value non-text type:', r.key);
@@ -856,8 +890,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا', 'موجود', 'موجودة', 'موجودا', 'حاضرون', 'حاضرين', 'حاضرات', 'موجودون', 'موجودين', 'موجودات', 'حضروا', 'حاضران', 'حاضرتان', 'حاضرتين', 'موجودان', 'موجودتان', 'موجودتين'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا', 'مش موجود', 'مش موجودة', 'مش موجودا', 'غير موجود', 'غير موجودة', 'غير موجودا', 'غيرموجود', 'غيرموجودة', 'غيرموجودا', 'مشموجود', 'مشموجودة', 'مشموجودا', 'ليس حاضر', 'ليست حاضرة', 'ليس موجود', 'ليست موجودة', 'غائبون', 'غائبين', 'غائبات', 'غايبون', 'غايبين', 'غايبات', 'متغيبون', 'متغيبين', 'متغيبات', 'غابوا', 'غير حاضرون', 'غير حاضرين', 'غير حاضرات', 'مش حاضرون', 'مش حاضرين', 'مش حاضرات', 'مش موجودون', 'مش موجودين', 'مش موجودات', 'غير موجودون', 'غير موجودين', 'غير موجودات', 'غائبان', 'غائبتان', 'غائبتين', 'متغيبان', 'متغيبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -2362,8 +2396,8 @@ async function parseAddUser(env, text) {
         .replace(/İ/g, 'i')
         .replace(/[آأإ]/g, 'ا').toLowerCase();
       const tail = last.split(/[^\p{L}\p{N}]+/u).filter(Boolean).at(-1) ?? ''; // دور ملتصق بأي فاصل (أحمد.مشرف/مشرف+) كان يُبتلع viewer صامتًا (مراجعة 21:26)
-      return ['admin', 'admins', 'viewer', 'owner', 'administrator', 'moderator', 'editor', 'مسؤول', 'المسؤول', 'مسوول', 'المسوول', 'مدير', 'المدير', 'محرر', 'مالك', 'المالك', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشرفة', 'المشاهد', 'المشاهدة', 'الادمن', 'المشرفين', 'المشاهدين', 'مشرفا', 'مشاهدا', 'مشرفه', 'مشاهده', 'المشرفه', 'المشاهده'].includes(last)
-        || ['admin', 'admins', 'viewer', 'owner', 'administrator', 'moderator', 'editor', 'مسؤول', 'مسوول', 'مدير', 'محرر', 'مالك', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن'].includes(tail);
+      return ['admin', 'admins', 'viewer', 'owner', 'administrator', 'moderator', 'editor', 'مسؤول', 'المسؤول', 'مسوول', 'المسوول', 'مدير', 'المدير', 'محرر', 'مالك', 'المالك', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'المشرف', 'المشرفة', 'المشاهد', 'المشاهدة', 'الادمن', 'المشرفين', 'المشاهدين', 'مشرفا', 'مشاهدا', 'مشرفه', 'مشاهده', 'المشرفه', 'المشاهده', 'مسؤولين', 'مسؤولون', 'مديرين', 'مديرون', 'محررين', 'محررون', 'مالكين', 'مالكون', 'مشرفون', 'مشاهدون', 'supervisor', 'supervisors', 'manager', 'managers'].includes(last) // جمع/مرادف دور ابتُلع في الاسم ومنح viewer (مراجعة 14:56)
+        || ['admin', 'admins', 'viewer', 'owner', 'administrator', 'moderator', 'editor', 'مسؤول', 'مسوول', 'مدير', 'محرر', 'مالك', 'مشرف', 'مشرفة', 'مشاهد', 'مشاهدة', 'ادمن', 'مسؤولين', 'مسؤولون', 'مديرين', 'مديرون', 'محررين', 'محررون', 'مالكين', 'مالكون', 'مشرفون', 'مشاهدون', 'supervisor', 'supervisors', 'manager', 'managers'].includes(tail);
     })()) {
     // دور وحده بلا اسم، أو ملتصق بترقيم/أقواس/تنوين (admin. / (admin) /
     // مشرفًا) كان يُبتلع في الاسم ويُمنح viewer رغم قصد admin واضح
@@ -2768,6 +2802,18 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
 
   // قراءة المستخدم ورد الرفض داخل try: فشل D1 أو إرسال الرفض كان يخرج
   // بلا answerCallback ولا رسالة خطأ (مراجعة 22:56).
+  // رسالة خدمة من غير مسجّل (دعوة مالك write_access_allowed لمدعو جديد)
+  // كانت تاخد رد رفض قبل فحص الخدمة المتأخر (بحث 14:56): صمت الخدمة
+  // قبل قراءة المستخدم، لا ربط ولا رفض قبل قرار الربط في مهمة 757.
+  const earlyServiceKind = !callback && ['new_chat_members', 'left_chat_member', 'pinned_message',
+    'new_chat_title', 'new_chat_photo', 'delete_chat_photo', 'group_chat_created',
+    'supergroup_chat_created', 'channel_chat_created', 'migrate_to_chat_id',
+    'migrate_from_chat_id', 'message_auto_delete_timer_changed', 'forum_topic_created',
+    'forum_topic_edited', 'forum_topic_closed', 'forum_topic_reopened',
+    'video_chat_started', 'video_chat_ended', 'video_chat_participants_invited',
+    'write_access_allowed', 'proximity_alert_triggered', 'boost_added']
+    .find((kind) => message?.[kind]);
+  if (earlyServiceKind && !String(message?.text ?? '')) return { handled: true, reason: 'service-message' };
   let user;
   try {
     user = await getBotUser(env, fromId);

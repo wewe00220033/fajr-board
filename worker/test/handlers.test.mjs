@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "549"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "554"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 549,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 554,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7839,4 +7839,55 @@ test('حارس الخطة 14:26: خام الأصل لا يغيّر الهوية 
   const labels = displayLabels([{ id: 1, name: 'Ahmed' }, { id: 2, name: '\u13AAhmed' }, { id: 3, name: 'سلام' }, { id: 4, name: '\uFEB3\uFEFC\uFEE1' }]);
   assert.match(labels.get('1'), /\(#1\)/); assert.match(labels.get('2'), /\(#2\)/);
   assert.match(labels.get('3'), /\(#3\)/); assert.match(labels.get('4'), /\(#4\)/);
+});
+
+test('حارس الخطة 14:56: صيغ سر عام مكافئة وترميزات حجب ودعوة مالك صامتة', async () => {
+  const envP = { BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '123456789',
+    DATABASE_ID: '123e4567-e89b-12d3-a456-426614174000', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  for (const sec of ['www.t.me/fajr_board_bot', 'https://www.t.me/fajr_board_bot', '123_456_789',
+    '0b111010110111100110100010101', '123٬456٬789', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000',
+    'github.com/wewe00220033/fajr-board.git', 'wewe00220033.github.io/fajr-board/index.html',
+    'api.github.com/repos/wewe00220033/fajr-board']) {
+    assert.equal(isPublicSecret(envP, sec), true, `سر عام مكافئ فلت: ${sec}`);
+  }
+  const tok = 'AbC123xYz9QwErTy';
+  const bytes = [...new TextEncoder().encode(tok)];
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, bytes.map((b) => '\\' + b.toString(8).padStart(3, '0')).join('')), '«محجوب»', 'هروب ثماني فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, bytes.join(',')), '«محجوب»', 'بايتات عشرية فلتت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, bytes.map((b) => b.toString(2).padStart(8, '0')).join(' ')), '«محجوب»', 'ثنائي فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, 'BcD234yZa0RxFsUz'), '«محجوب»', 'ROT1 فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: tok }, [...tok].map((c) => 'U+' + c.codePointAt(0).toString(16).padStart(4, '0')).join(' ')), '«محجوب»', 'U+ فلت');
+  const { containsJoinedSecret } = await import('../src/bot.js');
+  const b64 = Buffer.from(tok).toString('base64');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: tok }, [b64.slice(0, 12), b64.slice(12)]), true, 'نصفا base64 على حقلين مرّا');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: tok }, ['سليم', 'أحمد']), false, 'أسماء بريئة حُجبت');
+  // دعوة مالك t.me/botinvite (Bot API 10.5): الصمت الحالي مثبّت قبل قرار
+  // zizo في مهمة 757 — لا ربط ولا دور من رسالة خدمة write_access_allowed.
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, result: {} }), { headers: { 'content-type': 'application/json' } }); };
+  const invite = await handleUpdate({ update_id: 1456, message: {
+    message_id: 1, chat: { id: 555003, type: 'private' }, from: { id: 555003 },
+    write_access_allowed: { inviter: { id: 999 } },
+  } }, { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '777000:x', DB: { prepare: () => ({ bind() { return this; },
+    async all() { return { success: true, results: [] }; }, async first() { return null; },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) } }, fetchFn);
+  assert.equal(invite.reason, 'service-message', 'دعوة مالك لم تصمت');
+  assert.equal(sent.length, 0, 'دعوة مالك أطلقت ردًا/ربطًا قبل القرار');
+});
+
+test('حارس الخطة 14:56: مفاتيح إعدادات underscore/camel تُشخَّص لا تُبتلع', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT INTO settings (key, value) VALUES ('show_streaks', '0'), ('startDate', '2026-12-22'), ('title.', 'عنوان')").run();
+  const DB = { prepare: (sql) => ({ bind(...a) { this.args = a; return this; },
+    async all() { return { success: true, results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { return { success: true, meta: { changes: 1 } }; } }) };
+  const settings = await getSettings({ DB });
+  assert.ok(settings.settingsNearMatchKeys.includes('showStreaks'), 'show_streaks ابتُلعت بلا تشخيص');
+  assert.ok(settings.settingsNearMatchKeys.includes('start_date'), 'startDate ابتُلعت بلا تشخيص');
+  assert.ok(settings.settingsNearMatchKeys.includes('title'), 'title. ابتُلعت بلا تشخيص');
+  assert.equal(settings.showStreaks, true, 'قيمة مفتاح شبه مطابق طُبّقت صامتًا');
 });

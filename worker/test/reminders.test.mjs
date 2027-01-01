@@ -1688,3 +1688,13 @@ test('حارس الخطة 12:56: تاريخ سجل تذكير غير مبطّن 
     assert.equal(sends, 0);
   }
 });
+
+test('حارس الخطة 14:56: خانة تذكير عربية/fullwidth/منقّطة لا تكرر الإرسال', async () => {
+  const { normReminderSlot } = await import('../src/reminders.js');
+  assert.equal(normReminderSlot('صباحي'), 'morning');
+  assert.equal(normReminderSlot('مسائي'), 'evening');
+  assert.equal(normReminderSlot('pm'), 'evening');
+  assert.equal(dueReminderSlot({ date: '2027-01-01', hour: 11, complete: false, sentSlots: ['ｍｏｒｎｉｎｇ'] }), null, 'fullwidth كررت الصباحي');
+  assert.equal(dueReminderSlot({ date: '2027-01-01', hour: 11, complete: false, sentSlots: ['morning.'] }), null, 'منقّطة كررت الصباحي');
+  assert.equal(dueReminderSlot({ date: '2027-01-01', hour: 23, complete: false, sentSlots: ['مسائي'] }), null, 'عربية كررت المسائي');
+});

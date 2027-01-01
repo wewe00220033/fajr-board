@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v144';
+const CACHE = 'fajr-board-v145';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=144',
-  'app.js?v=144',
+  'styles.css?v=145',
+  'app.js?v=145',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -105,6 +105,15 @@ const bundleVersionOk = (html, version) => {
     bare = bare.replace(/<(template|textarea|title|noscript|style|xmp|iframe|noembed|noframes)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, ''); // سياقات خاملة أخرى زوّرت الهوية (مراجعة 12:26)
   }
   if (/<base\b/i.test(bare)) return false;
+  // meta refresh/CSP مانعة تقتل الحزمة أو تحوّلها والمراجع سليمة فتُخزَّن
+  // هوية ميتة وتحذف السابق السليم (مراجعة 14:56): أي http-equiv refresh
+  // أو CSP بـ'none' على script/default رفض.
+  for (const mm of bare.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = mm[0].toLowerCase();
+    if (/http-equiv\s*=\s*["']?\s*refresh\b/.test(tag)) return false;
+    if (/http-equiv\s*=\s*["']?\s*content-security-policy\b/.test(tag)
+      && /(?:script-src|default-src)[^"']*'none'/.test(tag)) return false;
+  }
   if (/<plaintext(?=[\s/>])/i.test(bare)) return false; // بقية المستند نص فالمراجع بعده لا تُجلب (مراجعة 12:56)
   const refs = [];
   const tagRe = /<(script|link)(?=[\s/>])/gi;

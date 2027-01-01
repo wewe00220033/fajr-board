@@ -16,6 +16,13 @@ export const REMINDER_WINDOWS = Object.freeze({
   evening: Object.freeze({ startHour: 21, endHour: 23 }),
 });
 
+// مطبّع خانة واحد لقرار الاستحقاق وقارئ السجل: dueReminderSlot كان أضيق
+// من normSlot فخانة fullwidth/منقّطة/عربية كررت التذكير (مراجعة 14:56).
+export const normReminderSlot = (v) => {
+  const s = (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, '');
+  return ({ 'صباحي': 'morning', 'صباحا': 'morning', 'صباحًا': 'morning', am: 'morning', 'مسائي': 'evening', 'مساءا': 'evening', 'مساءً': 'evening', pm: 'evening' })[s] ?? s;
+};
+
 // هاش بسيط حتمي (FNV-1a) — نفس التاريخ يدي نفس النتيجة دايمًا،
 // وتواريخ مختلفة تتوزع على ساعات النافذة.
 function hashString(str) {
@@ -96,7 +103,7 @@ export function dueReminderSlot({ date, hour, complete, sentSlots }) {
   for (const slot of ['morning', 'evening']) {
     const { startHour, endHour } = REMINDER_WINDOWS[slot];
     if (hour < startHour || hour > endHour) continue;
-    if (sentSlots?.some((s) => typeof s === 'string' && s.trim().toLowerCase() === slot)) continue; // خانة Morning/بياض من سجل يدوي كررت التذكير (مراجعة 12:26)
+    if (sentSlots?.some((s) => normReminderSlot(s) === slot)) continue; // خانة Morning/بياض من سجل يدوي كررت التذكير (مراجعة 12:26)
     if (hour >= times[slot].hour) return slot;
   }
   return null;
@@ -276,20 +283,21 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // أصلًا ويتكرر التذكير (مراجعة 10:26): مجموعة واحدة مطابقة حرفيًا
   // لJS، وتُستعمل لليوم وأمس معًا فلا يتخلف استعلام عن إصلاح أخيه.
   const logTrim = `${SQL_WS} || char(40,41,91,93,123,125,60,62,171,187,34,39,46,33,1567,63,1548,44,1563,59,58,8230)`;
-  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ? OR date LIKE substr(?, 1, 4) || '%'`; // غير المبطّن 2027-1-1 لا يطابق أي ترشيح فيتكرر (تدريب 12:56)
+  const logFetch = `substr(date, 1, 10) = ? OR trim(date, ${logTrim}) = ? OR trim(replace(${normDateSql('date')}, '/', '-'), ${logTrim}) = ? OR date LIKE substr(?, 1, 4) || '%' OR substr(date, 7, 4) = substr(?, 1, 4)`; // DMY لا يُجلب أصلًا فلا ينفع تطبيعه (مراجعة 14:56) // غير المبطّن 2027-1-1 لا يطابق أي ترشيح فيتكرر (تدريب 12:56)
   const sentRows = assertD1Read(await env.DB.prepare(
     `SELECT date, slot FROM reminder_log WHERE ${logFetch}`,
-  ).bind(date, date, date, date).all(), 'reminder-log');
+  ).bind(date, date, date, date, date).all(), 'reminder-log');
   // خانة بصيغة Morning من جدول أقدم من CHECK أرسلت تذكيرًا ثانيًا
   // (تدريب 20:56 منفذ)، وبمحرف صفري أو تاريخ بمسافة أخيرة كررت
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
-  const normSlot = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, ''); // سجل BLOB كرر التذكير (مراجعة 03:26)؛ ترقيم طرفي morning. كرره (مراجعة 09:26)
+  const normSlot = normReminderSlot; // سجل BLOB كرر التذكير (مراجعة 03:26)؛ ترقيم طرفي morning. كرره (مراجعة 09:26)
   const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC')
     .replace(/[٠-٩۰-۹]/g, (d) => String(d.codePointAt(0) % 16)) // أرقام عربية/فارسية كـnormDateSql (تدريب 08:56)
     .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim()
     .replace(/^[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+|[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+$/gu, '') // (2027-01-01) كرر التذكير (مراجعة 09:56)
-    .replace(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`) // فاصل / وغير مبطّن كررا التذكير (مراجعة 09:56، تدريب 12:56)
+    .replace(/^(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`) // منقّط 2027.01.01 كرر التذكير (مراجعة 14:56)
+    .replace(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/, (m, d, mo, y) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`) // DMY مصري 01/01/2027 كرر التذكير (مراجعة 14:56) // فاصل / وغير مبطّن كررا التذكير (مراجعة 09:56، تدريب 12:56)
     .replace(/^(\d{4})-(\d{1,2})-(\d{1,2})(?=$|[ T])/, (m, y, mo, d) => `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`)
     .replace(/^(\d{4}-\d{2}-\d{2})[ T].*$/, '$1'); // substr في SQL يجلب لاحقة وقت ثم الترشيح كان يرفضها فيتكرر التذكير (مراجعة 09:26)
   const sentSlots = sentRows.filter((r) => r.date === undefined || normLogDate(r.date) === date)
@@ -320,7 +328,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     if (yesterday >= INITIATIVE_START && !(startDate && yesterday < startDate) && !yesterdayComplete) {
       const yRows = assertD1Read(await env.DB.prepare(
         `SELECT date, slot FROM reminder_log WHERE ${logFetch}`, // أمس لم يصله إصلاح أقواس/شرطة اليوم فبلاغ فوات كاذب (مراجعة 10:26)
-      ).bind(yesterday, yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
+      ).bind(yesterday, yesterday, yesterday, yesterday, yesterday).all(), 'reminder-log-yesterday');
       missedEveningFlag = !yRows.some((r) => (r.date === undefined || normLogDate(r.date) === yesterday) && normSlot(r.slot) === 'evening');
       if (missedEveningFlag) {
         // بلا إقرار تكرر البلاغ أحمر كل ساعة طول اليوم فغرق فشل جديد

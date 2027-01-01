@@ -368,3 +368,10 @@ test('حارس الخطة 13:56: نفي موجود كامل وهوية مشار�
     assert.throws(() => dayCompleteness([{ id: bad }], {}), /معرّف غير قانوني/, `id ${String(bad)} عدّى اكتمالًا`);
   }
 });
+
+test('حارس الخطة 14:56: مثنى مؤنث ونفي جمع الحالة لا يسقطان مجهولين', () => {
+  for (const w of ['حاضرتين', 'حاضرتان', 'موجودتين', 'حاضران']) assert.equal(normalizeStatus(w), STATUS.PRESENT, w);
+  for (const w of ['غائبتين', 'غائبتان', 'متغيبتين', 'لم يحضروا', 'لم يحضرن', 'ما حضروش', 'ما حضرنش', 'محضروش', 'محضرنش']) assert.equal(normalizeStatus(w), STATUS.ABSENT, w);
+  assert.equal(normalizeStatus('ناقصات'), STATUS.MISSING);
+  assert.equal(normalizeStatus('لسه جايتين'), STATUS.FUTURE);
+});
