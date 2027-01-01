@@ -530,9 +530,9 @@ export default {
       }
       const headers = corsHeaders(request, env);
       if (!headers['Access-Control-Allow-Origin']) {
-        return new Response(null, { status: 403 });
+        return new Response(null, { status: 403, headers: { 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } }); // preflight بلا nosniff رغم إغلاق كل الردود (مراجعة 21:56)
       }
-      return new Response(null, { status: 204, headers });
+      return new Response(null, { status: 204, headers: { ...headers, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } });
     }
 
     try {

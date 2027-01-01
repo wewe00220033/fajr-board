@@ -7046,9 +7046,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "600"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "603"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 600,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 603,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8171,4 +8171,51 @@ test('حارس الخطة 21:26: هروب CSS وكيانات مسماة وgithub
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, fetchFn);
   assert.equal(autoDel.reason, 'auto-delete-warned', 'حذف تلقائي مفعّل ابتُلع صامتًا');
   assert.ok(sent.some((m) => String(m.text ?? '').includes('الحذف التلقائي')), 'تحذير الحذف التلقائي لم يُرسَل');
+});
+
+test('حارس الخطة 21:56: نافذة /today ومميّز مزوّر وترميزات سر ومرايا عامة وOPTIONS', async () => {
+  // طفرة 21:56 تسرّبت: توسيع نافذة قِدَم /today من 900 لـ3600 عدّى أخضر.
+  const fetchFn = async (url, init) => new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init.body).text, chat: { id: JSON.parse(init.body).chat_id } } }), { headers: { 'content-type': 'application/json' } });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const todayAt = (date, uid) => handleUpdate(
+    { update_id: uid, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date, text: '/today' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, fetchFn);
+  assert.equal((await todayAt(nowSec - 901, 215601)).reason, 'stale-command', '/today بعمر 901 ثانية نفّذ');
+  assert.notEqual((await todayAt(nowSec - 899, 215602)).reason, 'stale-command', '/today بعمر 899 ثانية اترفض غلط');
+  assert.equal((await todayAt(nowSec + 302, 215603)).reason, 'stale-command', '/today من المستقبل 302 نفّذ');
+  // تدريب 21:56: مميّز مزوّر بترقيم أخير/أقواس معقوفة فلت، وتوأم ترقيم بلا مميّز.
+  for (const forgedName of ['أحمد (#1).', 'أحمد (#1)!', 'أحمد ( #1)', 'أحمد [#1]']) {
+    const labels = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: forgedName }]);
+    assert.ok(labels.get('2').endsWith('(#2)'), `مميّز مزوّر فلت: ${forgedName} -> ${labels.get('2')}`);
+  }
+  const twin = displayLabels([{ id: 1, name: 'أحمد' }, { id: 2, name: 'أحمد.' }]);
+  assert.ok(twin.get('1').endsWith('(#1)') && twin.get('2').endsWith('(#2)'), 'توأم ترقيم أخير بلا مميّز');
+  // مراجعة 21:56: ترميزات قياسية وهجاء مؤشرات إقليمية مرّت بلا حجب.
+  const secret = 'S3cr3t-Token_9x';
+  const secretEnv = { ADMIN_TOKEN: secret };
+  const bytes = new TextEncoder().encode(secret);
+  const b32Of = (A) => { let bits = 0; let val = 0; let s = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { s += A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += A[(val << (5 - bits)) & 31]; return s; };
+  const bigOf = (base, A) => { let n = 0n; for (const x of bytes) n = n * 256n + BigInt(x); let s = ''; while (n > 0n) { s = A[Number(n % base)] + s; n /= base; } return s; };
+  assert.equal(scrubSecrets(secretEnv, b32Of('0123456789ABCDEFGHJKMNPQRSTVWXYZ')), '«محجوب»', 'Crockford مرّ');
+  assert.equal(scrubSecrets(secretEnv, b32Of('ybndrfg8ejkmcpqxot1uwisza345h769')), '«محجوب»', 'z-base-32 مرّ');
+  assert.equal(scrubSecrets(secretEnv, bigOf(36n, '0123456789abcdefghijklmnopqrstuvwxyz')), '«محجوب»', 'base36 مرّ');
+  assert.equal(scrubSecrets(secretEnv, bigOf(10n, '0123456789')), '«محجوب»', 'base10 مرّ');
+  const ri = [...'secret'].map((c) => String.fromCodePoint(0x1F1E6 + c.charCodeAt(0) - 97)).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'secret' }, ri), '«محجوب»', 'مؤشرات إقليمية مرّت');
+  // مراجعة 21:56: مرايا عامة للمستودع/البوت لم تُقرأ مكافئات.
+  const pubEnv = { BOT_USERNAME: 'fajr_board_bot', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  for (const mirror of [
+    'https://cdn.jsdelivr.net/gh/wewe00220033/fajr-board@main/app.js',
+    'https://raw.githack.com/wewe00220033/fajr-board/main/app.js',
+    'https://sourcegraph.com/github.com/wewe00220033/fajr-board',
+    'https://uithub.com/wewe00220033/fajr-board',
+    'https://vscode.dev/github/wewe00220033/fajr-board',
+    'https://web.telegram.org/k/#@fajr_board_bot',
+  ]) assert.equal(isPublicSecret(pubEnv, mirror), true, `مرآة عامة فلتت: ${mirror}`);
+  // مراجعة 21:56: ردود OPTIONS بلا nosniff.
+  const optEnv = { ALLOWED_ORIGIN: 'https://wewe00220033.github.io' };
+  const preflight = await worker.fetch(new Request('https://x.test/api/board', { method: 'OPTIONS', headers: { origin: 'https://wewe00220033.github.io' } }), optEnv);
+  assert.equal(preflight.headers.get('x-content-type-options'), 'nosniff', 'preflight ناجح بلا nosniff');
+  const preflightBad = await worker.fetch(new Request('https://x.test/api/board', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }), optEnv);
+  assert.equal(preflightBad.headers.get('x-content-type-options'), 'nosniff', 'preflight مرفوض بلا nosniff');
 });

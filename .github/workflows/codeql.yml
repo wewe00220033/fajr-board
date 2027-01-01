@@ -6,10 +6,10 @@ name: CodeQL
 on:
   push:
     branches: [main]
-    paths: ['**.js', '.github/workflows/**', '.github/codeql/**']
+    paths: ['**.js', '**.mjs', '.github/workflows/**', '.github/codeql/**']
   pull_request:
     branches: [main]
-    paths: ['**.js', '.github/workflows/**', '.github/codeql/**']
+    paths: ['**.js', '**.mjs', '.github/workflows/**', '.github/codeql/**']
   schedule:
     - cron: '30 3 * * 1'
 

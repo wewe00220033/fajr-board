@@ -1778,3 +1778,8 @@ test('حارس الخطة 21:26: خانة مطوّلة وبـى وفي الصب�
     assert.equal(normReminderSlot(s), 'evening', s + ' لا تُقرأ مسائية فتتكرر');
   }
 });
+
+test('حارس الخطة 21:56: خانة ال+ى والمذكر الأول/الثاني', () => {
+  for (const w of ['الصباحى', 'صبحى', 'بالصباحى', 'الأول', 'الاولى']) assert.equal(normReminderSlot(w), 'morning', `خانة صباحية كررت: ${w}`);
+  for (const w of ['المسائى', 'الليلى', 'الثاني', 'الثانيه']) assert.equal(normReminderSlot(w), 'evening', `خانة مسائية كررت: ${w}`);
+});
