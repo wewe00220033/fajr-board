@@ -502,3 +502,12 @@ test('حارس الخطة 20:26: تكرار رباعي ومفردات صلاة/�
   assert.equal(normalizeStatus('☐'), STATUS.MISSING, '☐ سقطت مجهولة');
   assert.equal(normalizeStatus('حاضر غائب حاضر غائب'), null, 'تكرار متعارض قُبل');
 });
+
+test('حارس الخطة 21:26: صلى جماعة وما قامش لا تسقطان مجهولتين', () => {
+  for (const s of ['صلى جماعة', 'صلت جماعة', 'حضر الصلاة', 'أدى الفجر', 'أدت الفجر', 'صلاها', 'مصلي', 'مصلية']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  for (const s of ['ما قامش', 'ما قامتش', 'تأخر عن الفجر', 'تأخرت عن الفجر']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' انقلبت حاضرًا مؤقتًا');
+  }
+});

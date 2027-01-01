@@ -80,6 +80,8 @@ const STATUS_ALIASES = new Map([
   ['مش متواجدون', STATUS.ABSENT], ['غير متواجدات', STATUS.ABSENT], ['غائبون الفجر', STATUS.ABSENT], ['غائبات الفجر', STATUS.ABSENT], ['فاتهن الفجر', STATUS.ABSENT], ['نامن عن الفجر', STATUS.ABSENT], ['راحت عليهن', STATUS.ABSENT], ['مش حاضر الفجر', STATUS.ABSENT], ['غير حاضر الفجر', STATUS.ABSENT], // غياب سببي جمع مؤنث ونفي متواجد جمع سقط مجهولًا فلا تصفير (مراجعة 19:56)
   ['غير مسجلة', STATUS.MISSING], ['لم تسجل', STATUS.MISSING], // مؤنث غير مسجل سقط مجهولًا (مراجعة 19:56)
   ['صلى', STATUS.PRESENT], ['صلت', STATUS.PRESENT], ['صلوا', STATUS.PRESENT], ['صلى الفجر', STATUS.PRESENT], ['صلت الفجر', STATUS.PRESENT], ['ما صلاش', STATUS.ABSENT], ['مصلاش', STATUS.ABSENT], ['ما صلتش', STATUS.ABSENT], ['مصلتش', STATUS.ABSENT], ['☒', STATUS.ABSENT], ['☐', STATUS.MISSING], ['p', STATUS.PRESENT], ['a', STATUS.ABSENT], ['attended', STATUS.PRESENT], ['prayed', STATUS.PRESENT], ['missed', STATUS.ABSENT], ['overslept', STATUS.ABSENT], // مفردات صلاة/جداول حضور طبيعية سقطت مجهولة فانقلب «ما صلاش» حاضرًا بلا تأكيد (مراجعة 20:26)
+  ['صلى جماعة', STATUS.PRESENT], ['صلت جماعة', STATUS.PRESENT], ['حضر الصلاة', STATUS.PRESENT], ['أدى الفجر', STATUS.PRESENT], ['أدت الفجر', STATUS.PRESENT], ['صلاها', STATUS.PRESENT], ['مصلي', STATUS.PRESENT], ['مصلية', STATUS.PRESENT], // صيغ حضور طبيعية سقطت مجهولة (مراجعة 21:26)
+  ['ما قامش', STATUS.ABSENT], ['ما قامتش', STATUS.ABSENT], ['تأخر عن الفجر', STATUS.ABSENT], ['تأخرت عن الفجر', STATUS.ABSENT], // «ما قامش» غياب دارج انقلب حاضرًا مؤقتًا (مراجعة 21:26)
 ]);
 
 /**

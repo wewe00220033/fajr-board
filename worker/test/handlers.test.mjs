@@ -7046,9 +7046,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "596"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "600"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 596,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 600,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8136,4 +8136,39 @@ test('حارس الخطة 20:56: update_id صفر يُسقَط بلا حجز وn
   assert.equal(hookForbidden.headers.get('x-content-type-options'), 'nosniff', '403 ويبهوك بلا nosniff');
   const board = await worker.fetch(new Request('https://x.test/api/board'), hookEnv);
   assert.equal(board.headers.get('x-content-type-options'), 'nosniff', 'رد API بلا nosniff');
+});
+
+test('حارس الخطة 21:26: هروب CSS وكيانات مسماة وgithub.dev وviewTokenValid وحذف تلقائي', async () => {
+  // مراجعة 21:26: سر بهروب CSS أو كيانات HTML مسماة مرّ قابلًا للتركيب.
+  const secretEnv = { ADMIN_TOKEN: 'S3cr3t-Token_9' };
+  const cssEscaped = [...'S3cr3t-Token_9'].map((c) => '\\' + c.codePointAt(0).toString(16) + ' ').join('');
+  assert.equal(scrubSecrets(secretEnv, cssEscaped), '«محجوب»', 'سر بهروب CSS مرّ بلا حجب');
+  assert.equal(scrubSecrets(secretEnv, 'S3cr3t&hyphen;Token&lowbar;9'), '«محجوب»', 'سر بكيانات مسماة مرّ بلا حجب');
+  // مراجعة 21:26: github.dev وtg://resolve بunderscore مرمّزة مكافئان عامان.
+  const pubEnv = { BOT_USERNAME: 'fajr_board_bot', BOARD_URL: 'https://wewe00220033.github.io/fajr-board/' };
+  assert.equal(isPublicSecret(pubEnv, 'https://github.dev/wewe00220033/fajr-board'), true, 'github.dev لم يُقرأ مكافئًا عامًا');
+  assert.equal(isPublicSecret(pubEnv, 'tg://resolve?domain=fajr%5Fboard_bot'), true, 'tg resolve مرمّز لم يُقرأ مكافئًا عامًا');
+  // طفرة 21:26 تسرّبت: إعادة تسمية viewTokenValid في حمولة اللوحة عدّت خضراء.
+  const boardEnv = { VIEW_TOKEN: 'view-x-2126', ADMIN_TOKEN: 'admin-x-2126', DB: fakeDb().DB };
+  const asAdmin = await worker.fetch(new Request('https://x.test/api/board?view=view-x-2126', {
+    headers: { authorization: 'Bearer admin-x-2126' },
+  }), boardEnv);
+  assert.equal(asAdmin.status, 200);
+  assert.equal((await asAdmin.json()).viewTokenValid, true, 'viewTokenValid غائب/مسمّى غلط في حمولة المشرف');
+  const wrongView = await worker.fetch(new Request('https://x.test/api/board?view=wrong', {
+    headers: { authorization: 'Bearer admin-x-2126' },
+  }), boardEnv);
+  assert.equal((await wrongView.json()).viewTokenValid, false, 'viewTokenValid لا يفرّق رابط مشاهدة مكسورًا');
+  // تدريب 21:26: حذف تلقائي مفعّل ابتُلع صامتًا فتختفي التذكيرات بلا تحذير.
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init.body).text, chat: { id: JSON.parse(init.body).chat_id } } }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const autoDel = await handleUpdate(
+    { update_id: 212601, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), message_auto_delete_timer_changed: { message_auto_delete_time: 86400 } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, fetchFn);
+  assert.equal(autoDel.reason, 'auto-delete-warned', 'حذف تلقائي مفعّل ابتُلع صامتًا');
+  assert.ok(sent.some((m) => String(m.text ?? '').includes('الحذف التلقائي')), 'تحذير الحذف التلقائي لم يُرسَل');
 });
