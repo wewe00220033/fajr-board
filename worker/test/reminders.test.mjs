@@ -1650,3 +1650,10 @@ test('حارس الخطة 10:26: سجل تذكير «»/؛ اليوم وأقوا
     db.close();
   }
 });
+
+test('حارس الخطة 12:26: خانة مرسلة غير مطبعة وعقد missingNames', () => {
+  const { morning } = reminderTimesForDate('2027-01-01');
+  assert.equal(dueReminderSlot({ date: '2027-01-01', hour: morning.hour, complete: false, sentSlots: [' Morning '] }), null,
+    'خانة Morning ببياض كررت التذكير');
+  assert.throws(() => missingNames(null, {}), /participants لازم مصفوفة/, 'missingNames بلا عقد مدخلات');
+});

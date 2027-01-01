@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "535"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "539"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 535,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 539,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7735,4 +7735,33 @@ test('حارس الخطة 11:56: عطل D1 جزئي في الكل حاضر وم�
   assert.equal(zero.reason, 'bad-update-id', 'update_id صفر اتنفذ واتحجز');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM processed_updates WHERE update_id = 0').get().n, 0, 'صف حجز لصفر');
   db.close();
+});
+
+test('حارس الخطة 12:26: FK خارج records وكل المشاركين معطلين وSQL رمز مضاعف', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const mk = (mutate) => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+    if (mutate) mutate(db);
+    const DB = { prepare: (sql) => ({ bind(...a) { this.a = a; return this; },
+      async all() { return { success: true, results: db.prepare(sql).all(...(this.a ?? [])) }; },
+      async first() { return db.prepare(sql).get(...(this.a ?? [])) ?? null; },
+      async run() { const r = db.prepare(sql).run(...(this.a ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+    return { db, DB };
+  };
+  const base = { BOARD_URL: 'https://example.test/fajr-board/', ALLOWED_ORIGIN: 'https://example.test', BOT_USERNAME: 'fajr_board_bot', OWNER_TELEGRAM_ID: '999', VIEW_TOKEN: 'v-1226', ADMIN_TOKEN: 'a-1226', BOT_TOKEN: '424242424:b1226', WEBHOOK_SECRET: 'w-1226' };
+  const good = mk(null);
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: good.DB })).status, 200, 'readiness سليمة حمراء');
+  // خلية غائب برمز مضاعف غير إيموجي محمية في SQL كـJS (مراجعة 12:26)
+  good.db.exec("DROP TABLE records; CREATE TABLE records (date TEXT, participant_id INTEGER, status TEXT, updated_by TEXT, updated_at TEXT, PRIMARY KEY (date, participant_id)); INSERT INTO records VALUES ('2026-12-29', 1, 'غائب ✗✗', 'x', 'now'), ('2026-12-29', 2, 'غائب غائب', 'x', 'now');");
+  assert.equal(await recordStatus({ DB: good.DB }, { date: '2026-12-29', participantId: 1, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'غائب ✗✗ انقلب حاضرًا في SQL');
+  assert.equal(await recordStatus({ DB: good.DB }, { date: '2026-12-29', participantId: 2, status: 'present', updatedBy: 'test', preserveAbsent: true }), 'skipped-absent', 'غائب غائب انقلب حاضرًا في SQL');
+  good.db.close();
+  const fk = mk((db) => db.exec('DROP TABLE telegram_users; CREATE TABLE telegram_users (telegram_id INTEGER PRIMARY KEY CHECK (telegram_id > 0) REFERENCES participants(id) ON DELETE CASCADE, display_name TEXT NOT NULL DEFAULT \'\', role TEXT NOT NULL DEFAULT \'viewer\' CHECK (role IN (\'owner\',\'admin\',\'viewer\')), can_view INTEGER NOT NULL DEFAULT 1 CHECK (can_view IN (0,1)), can_edit INTEGER NOT NULL DEFAULT 0 CHECK (can_edit IN (0,1)), active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)));'));
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: fk.DB })).status, 503, 'FK cascade خارج records أخضر');
+  fk.db.close();
+  const off = mk((db) => db.exec('UPDATE participants SET active = 0;'));
+  assert.equal((await worker.fetch(new Request('https://x.test/'), { ...base, DB: off.DB })).status, 503, 'كل المشاركين معطلين بصحة خضراء');
+  off.db.close();
 });

@@ -96,7 +96,7 @@ export function dueReminderSlot({ date, hour, complete, sentSlots }) {
   for (const slot of ['morning', 'evening']) {
     const { startHour, endHour } = REMINDER_WINDOWS[slot];
     if (hour < startHour || hour > endHour) continue;
-    if (sentSlots?.includes(slot)) continue;
+    if (sentSlots?.some((s) => typeof s === 'string' && s.trim().toLowerCase() === slot)) continue; // خانة Morning/بياض من سجل يدوي كررت التذكير (مراجعة 12:26)
     if (hour >= times[slot].hour) return slot;
   }
   return null;
@@ -104,6 +104,8 @@ export function dueReminderSlot({ date, hour, complete, sentSlots }) {
 
 /** أسماء اللي لسه ما اتسجلوش النهاردة. */
 export function missingNames(participants, dayRecords) {
+  // participants غير مصفوفة رمى TypeError خامًا من map داخلية (تدريب 12:26)
+  if (!Array.isArray(participants)) throw new TypeError('missingNames: participants لازم مصفوفة');
   const { missingIds } = dayCompleteness(participants, dayRecords);
   // اسم خام بسطر جديد زوّر سطر «تسجيل كامل» في التذكير واسم 5000 حرف
   // كسر حد Telegram كل ساعة (مراجعة 16:56 منفذة): تعقيم safeName نفسه.

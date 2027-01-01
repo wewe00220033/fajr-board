@@ -693,14 +693,27 @@ export default {
               }
             }
             if (ready) {
+              // FK في جدول غير records (telegram_users→participants
+              // CASCADE) مرّ أخضر وحذف مشارك مسح صف admin (مراجعة
+              // 12:26): جرد FK للجداول الستة، المتوقع واحد فقط.
+              const fk = await env.DB.prepare(
+                "SELECT 'participants' AS tbl, [table], [from], [to], on_delete, on_update FROM pragma_foreign_key_list('participants') UNION ALL SELECT 'records', [table], [from], [to], on_delete, on_update FROM pragma_foreign_key_list('records') UNION ALL SELECT 'telegram_users', [table], [from], [to], on_delete, on_update FROM pragma_foreign_key_list('telegram_users') UNION ALL SELECT 'settings', [table], [from], [to], on_delete, on_update FROM pragma_foreign_key_list('settings') UNION ALL SELECT 'reminder_log', [table], [from], [to], on_delete, on_update FROM pragma_foreign_key_list('reminder_log') UNION ALL SELECT 'processed_updates', [table], [from], [to], on_delete, on_update FROM pragma_foreign_key_list('processed_updates')",
+              ).all();
+              const fkRows = (fk?.results ?? []).filter((x) => x && typeof x.tbl === 'string' && 'from' in x);
+              if (fk?.success === false) ready = false;
+              else if (fkRows.length && !(fkRows.length === 1 && fkRows[0].tbl === 'records'
+                && fkRows[0].table === 'participants' && fkRows[0].from === 'participant_id' && fkRows[0].to === 'id'
+                && !/cascade|set/i.test(`${fkRows[0].on_delete} ${fkRows[0].on_update}`))) ready = false;
+            }
+            if (ready) {
               // شاهد بذرة بلا مشاركين (استعادة جزئية) صحة خضراء فوق
               // لوحة فارغة وإعادة schema لا تشفي (تدريب 19:56 منفذ).
               const seedRes = await env.DB.prepare(
-                "SELECT (SELECT COUNT(*) FROM participants) AS p, (SELECT COUNT(*) FROM settings WHERE key = 'participants_seeded') AS s",
+                "SELECT (SELECT COUNT(*) FROM participants) AS p, (SELECT COUNT(*) FROM participants WHERE active = 1) AS a, (SELECT COUNT(*) FROM settings WHERE key = 'participants_seeded') AS s",
               ).all();
               const seed = seedRes?.results?.[0];
               // فشل استعلام الشاهد نفسه أبقى readiness خضراء (مراجعة 06:56)
-              if (seedRes?.success === false || !seed || (seed.s > 0 && seed.p === 0)) ready = false;
+              if (seedRes?.success === false || !seed || (seed.s > 0 && seed.p === 0) || (seed.a !== undefined && seed.p > 0 && seed.a === 0)) ready = false; // كل المشاركين معطّلين: لوحة ميتة بصحة خضراء (مراجعة 12:26)
             }
           } catch { ready = false; }
         }

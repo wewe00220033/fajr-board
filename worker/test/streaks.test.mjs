@@ -344,3 +344,14 @@ test('حارس الخطة 11:56: تنوين مركّب ومثنى لا يسقط 
   }
   assert.equal(normalizeStatus('حضرتا'), 'present', 'حضرتا ليست حضورًا');
 });
+
+test('حارس الخطة 12:26: رمز مضاعف غير إيموجي ومؤنث ناقص وكلمة مكررة', () => {
+  for (const v of ['غائب ✗✗', 'غائب ##', 'غائب غائب']) assert.equal(normalizeStatus(v), 'absent', `${v} ليست غيابًا`);
+  for (const v of ['حاضر ✓✓', '✓ حاضر ✓', 'حاضر حاضر']) assert.equal(normalizeStatus(v), 'present', `${v} ليست حضورًا`);
+  assert.equal(normalizeStatus('غائب ✅✅'), null, 'متعارض مضاعف اتعرف');
+  assert.equal(normalizeStatus('حاضر غائب'), null, 'متعارض كلمتين اتعرف');
+  assert.equal(normalizeStatus('ناقصة'), STATUS.MISSING, 'ناقصة مجهولة');
+  assert.equal(normalizeStatus('لسه جاية'), STATUS.FUTURE, 'لسه جاية مجهولة');
+  assert.equal(normalizeStatus('؟؟'), STATUS.MISSING, '؟؟ مجهولة');
+  assert.deepEqual(computeStreak(0, ['ناقصة']), { streak: 1, provisional: true, provisionalDays: 1 }, 'ناقصة نقصت السلسلة');
+});

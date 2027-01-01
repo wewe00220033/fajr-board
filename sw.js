@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v139';
+const CACHE = 'fajr-board-v140';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=139',
-  'app.js?v=139',
+  'styles.css?v=140',
+  'app.js?v=140',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -102,7 +102,7 @@ const bundleVersionOk = (html, version) => {
   let bare = html.replace(/<!--[\s\S]*?-->/g, '');
   for (let prev = ''; prev !== bare;) {
     prev = bare;
-    bare = bare.replace(/<(template|textarea|title)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, '');
+    bare = bare.replace(/<(template|textarea|title|noscript|style|xmp|iframe|noembed|noframes)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, ''); // سياقات خاملة أخرى زوّرت الهوية (مراجعة 12:26)
   }
   if (/<base\b/i.test(bare)) return false;
   const refs = [];
@@ -144,6 +144,21 @@ const bundleVersionOk = (html, version) => {
     if (!closed) return false;
     tagRe.lastIndex = i;
     if (/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/i.test(attrs.get(want) ?? '')) return false; // كيان يفكّه المتصفح ولا يراه المسح (تدريب 11:26)
+    // سمات خاملة: type=text/plain وmedia=print وdisabled وalternate
+    // stylesheet عدّت هوية حزمة بلا تنفيذ/تطبيق فعلي (تدريب 12:26).
+    const inert = tm[1].toLowerCase() === 'script'
+      ? !['', 'text/javascript', 'application/javascript', 'module'].includes((attrs.get('type') ?? '').trim().toLowerCase())
+      : attrs.has('disabled')
+        || (attrs.has('rel') && !/(?:^|\s)stylesheet(?:\s|$)/.test(attrs.get('rel').toLowerCase()))
+        || /(?:^|\s)alternate(?:\s|$)/.test((attrs.get('rel') ?? '').toLowerCase())
+        || (attrs.has('media') && !['', 'all', 'screen'].includes(attrs.get('media').trim().toLowerCase()));
+    if (inert && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want) ?? '')) return false;
+    if (tm[1].toLowerCase() === 'script') {
+      // سلسلة داخل سكربت حقيقي فيها وسما المرجعين زوّرت الهوية
+      // (مراجعة 12:26): محتوى السكربت لا يُمسح، الوسم الافتتاحي فقط.
+      const close = bare.toLowerCase().indexOf('</script', i);
+      if (close !== -1) tagRe.lastIndex = close;
+    }
     const ref = (attrs.get(want) ?? '').match(/^(?:\.\/)?(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
     if (ref) refs.push(ref);
     else if (attrs.has(want) && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want))) return false;

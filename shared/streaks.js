@@ -49,11 +49,12 @@ const STATUS_ALIASES = new Map([
   ['❎', STATUS.ABSENT], // كـ☑ (مراجعة 10:26)
   ['missing', STATUS.MISSING],
   ['ناقص', STATUS.MISSING],
-  ['؟', STATUS.MISSING],
-  ['?', STATUS.MISSING],
+  ['ناقصة', STATUS.MISSING], // مؤنث كارما كحاضرة/غائبة سقط مجهولًا فنقصت السلسلة (مراجعة 12:26)
+  ['؟', STATUS.MISSING], ['؟؟', STATUS.MISSING],
+  ['?', STATUS.MISSING], ['??', STATUS.MISSING],
   ['future', STATUS.FUTURE],
   ['upcoming', STATUS.FUTURE],
-  ['لسه جاي', STATUS.FUTURE],
+  ['لسه جاي', STATUS.FUTURE], ['لسه جاية', STATUS.FUTURE], // مؤنث لسه جاي (مراجعة 12:26)
   ['حاضر ✅', STATUS.PRESENT], ['حاضرة ✅', STATUS.PRESENT], ['present ✅', STATUS.PRESENT], // مركّب اسم+إيموجي من استيراد جدول سقط مجهولًا (تدريب 06:26)
   ['غائب ❌', STATUS.ABSENT], ['غائبة ❌', STATUS.ABSENT], ['absent ❌', STATUS.ABSENT],
 ]);
@@ -77,11 +78,27 @@ export function normalizeStatus(value) {
   // مركّب كلمة+رمز بكل الإملاءات («غايب ❌»/«حضور ✅»/«حاضر✓»/«✅ حاضر»)
   // سقط مجهولًا فانقلب غياب مصري حاضرًا بلا تسمية (مراجعة 07:26): رمز
   // طرفي واحد يُفكّ ويُشترط تطابق معناه مع الكلمة، والمتعارض مجهول.
+  // كلمة مكررة حرفيًا («غائب غائب» لصق يدوي) سقطت مجهولة فلا حماية
+  // غياب ولا تصفير سلسلة (تدريب 12:26): التكرار المطابق وحده يُطوى،
+  // والمتعارض («حاضر غائب») يبقى مجهولًا.
+  const half = bare.indexOf(' ');
+  if (half > 0 && bare.slice(0, half) === bare.slice(half + 1)) {
+    const rep = STATUS_ALIASES.get(bare.slice(0, half));
+    if (rep) return rep;
+  }
   for (const [sym, cls] of [['✅', STATUS.PRESENT], ['✓', STATUS.PRESENT], ['✔', STATUS.PRESENT], ['☑', STATUS.PRESENT],
     ['❌', STATUS.ABSENT], ['❎', STATUS.ABSENT], ['✗', STATUS.ABSENT], ['✕', STATUS.ABSENT], ['✖', STATUS.ABSENT], ['✘', STATUS.ABSENT], ['#', STATUS.ABSENT]]) {
-    const word = bare.startsWith(sym) ? bare.slice(sym.length).trim()
-      : bare.endsWith(sym) ? bare.slice(0, -sym.length).trim() : null;
-    if (word) return STATUS_ALIASES.get(word) === cls ? cls : null;
+    // رمز مضاعف غير إيموجي («غائب ✗✗»/«✓ حاضر ✓») سقط مجهولًا بينما
+    // ❌❌ معروف (مراجعة 12:26): فكّ حتى رمزين طرفيين من نفس الفئة.
+    let word = bare; let stripped = 0;
+    while (stripped < 2 && word) {
+      if (word.startsWith(sym)) word = word.slice(sym.length).trim();
+      else if (word.endsWith(sym)) word = word.slice(0, -sym.length).trim();
+      else break;
+      stripped += 1;
+    }
+    if (stripped && !word) return cls; // رمز مضاعف وحده ❌❌
+    if (stripped && word) return STATUS_ALIASES.get(word) === cls ? cls : null;
   }
   return null;
 }

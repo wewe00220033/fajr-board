@@ -827,7 +827,7 @@ export async function getBoardData(env) {
 // لها أبدًا (مراجعة 08:26). كل مستهلك يستعمل المولّدة نفسها.
 const aliasSql = (words, symbols, extra, compounds = []) => {
   const forms = new Set();
-  for (const w of words) forms.add(w);
+  for (const w of words) { forms.add(w); forms.add(`${w} ${w}`); } // كلمة مكررة كـJS (تدريب 12:26)
   for (const s of symbols) forms.add(s);
   for (const w of words) for (const s of symbols) {
     forms.add(`${w} ${s}`); forms.add(`${s} ${w}`); forms.add(`${w}${s}`); forms.add(`${s}${w}`); // رمز ملزوق قبل الكلمة (❌غائب) JS يقبله وSQL لا فانقلب حاضرًا (مراجعة 09:56)
@@ -839,6 +839,12 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   // («غائب ❌❌»/«✅ حاضر ✅») بينما تعداد كلمة×رمز وحده لا يولّده فانقلب
   // غيابًا حاضرًا في سباق preserveAbsent وعلق CAS (تدريب+مراجعة 10:56):
   // المركّبات نفسها تُمدّ برمز ثانٍ من نفس الفئة بكل موضع ومسافة.
+  // كلمة+رمز مضاعف لكل الرموز لا مركّبات ✅/❌ فقط («غائب ✗✗»/«✓ حاضر ✓»
+  // عرفته JS بعد الإصلاح ولا تعرفه SQL فينقلب حاضرًا (مراجعة 12:26).
+  for (const w of words) for (const s of symbols) {
+    forms.add(`${w} ${s}${s}`); forms.add(`${w}${s}${s}`); forms.add(`${w} ${s} ${s}`);
+    forms.add(`${s} ${w} ${s}`); forms.add(`${s}${w}${s}`); forms.add(`${s}${s} ${w}`); forms.add(`${s}${s}${w}`);
+  }
   for (const c of compounds) for (const sym of symbols) {
     forms.add(`${c} ${sym}`); forms.add(`${c}${sym}`);
     forms.add(`${sym} ${c}`); forms.add(`${sym}${c}`);

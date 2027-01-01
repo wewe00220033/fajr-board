@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-01 11:56",
+  "updated": "2027-01-01 12:26",
   "states": [
     "مفتوح",
     "شغال",
@@ -1764,7 +1764,7 @@
       "title": "فحص letter-spacing على النص العربي في الترويسة (غير مؤكدة بصريًا)",
       "state": "مقفول",
       "why": "مراجعة 09:56: .kicker بتباعد 0.02em على عربي متصل قد يفك الحروف في بعض المتصفحات؛ غير فيض 216 ورجوع بصري 11؛ أُغلقت 05:26: بحث W3C CSS Text 3 §7.2.1 وMozilla 1342835 أكد كسر اتصال العربي في Safari، فحُذف التصريح وحُرس باختبار اتفاق",
-      "evidence": "حارس الخطة 05:26: لا letter-spacing على عربي وملخص 04:56 في السجل v139"
+      "evidence": "حارس الخطة 05:26: لا letter-spacing على عربي وملخص 04:56 في السجل v140"
     },
     {
       "id": 293,
@@ -2516,7 +2516,7 @@
       "title": "قرار Telegram Mini App بـinitData مقابل رابط توكن المشرف",
       "state": "مفتوح",
       "since": "2026-12-29",
-      "why": "بحث 21:56 بمصادر أولية (Telegram Mini Apps https://core.telegram.org/bots/webapps وCloudflare Web Crypto): initData موقّع HMAC-SHA-256 بمفتاح WebAppData يتحقق منه الـWorker بـsubtle.verify، وinitDataUnsafe لا يُوثق به، وauth_date اختياري عند Telegram فيُفرض نافذة قصيرة عندنا، ولا nonce فهو bearer داخل النافذة وإعادة فحص الدور كل طلب هي التخفيف. التفويض الفردي جاهز (telegram_users + canView/canEdit) فتخفيض admin يسري فورًا ويعالج جوهر 16/557 في مسار Mini App، ويتيح الاستغناء عن viewToken المنشور لمشاهدي البوت (15). الثمن: سكربت telegram.org الخارجي في أصل فيه صلاحية مشرف بلا SRI موثق، ولا إغلاق ما دامت البدائل حية (تدوير VIEW مهمة 706). معايير قبول: متجه معروف، عبث بكل حقل، مفاتيح مكررة، fixture حقيقي فيه signature، auth_date منتهٍ/مستقبلي، مخفَّض داخل النافذة 403، initData في query مرفوض. قرار zizo بينه وبين passkey مهمة 601 أو كليهما؛ لا تنفيذ قبل القرار."
+      "why": "بحث 21:56 بمصادر أولية (Telegram Mini Apps https://core.telegram.org/bots/webapps وCloudflare Web Crypto): initData موقّع HMAC-SHA-256 بمفتاح WebAppData يتحقق منه الـWorker بـsubtle.verify، وinitDataUnsafe لا يُوثق به، وauth_date اختياري عند Telegram فيُفرض نافذة قصيرة عندنا، ولا nonce فهو bearer داخل النافذة وإعادة فحص الدور كل طلب هي التخفيف. التفويض الفردي جاهز (telegram_users + canView/canEdit) فتخفيض admin يسري فورًا ويعالج جوهر 16/557 في مسار Mini App، ويتيح الاستغناء عن viewToken المنشور لمشاهدي البوت (15). الثمن: سكربت telegram.org الخارجي في أصل فيه صلاحية مشرف بلا SRI موثق، ولا إغلاق ما دامت البدائل حية (تدوير VIEW مهمة 706). معايير قبول: متجه معروف، عبث بكل حقل، مفاتيح مكررة، fixture حقيقي فيه signature، auth_date منتهٍ/مستقبلي، مخفَّض داخل النافذة 403، initData في query مرفوض. قرار zizo بينه وبين passkey مهمة 601 أو كليهما؛ لا تنفيذ قبل القرار. بحث 12:26: أي سر جهازي قابل للإلغاء منفردًا (جلسة/refresh) عند اعتماد Mini App يُحفظ في Telegram SecureStorage (Bot API 9.0، Keychain/Keystore، حد 10 عناصر) لا localStorage، بلا fallback صامت عند خطأ/إصدار أقدم وممنوع حفظ التوكن المشترك فيه؛ مع initData الموقّع أصلًا لا حاجة لتوكن محفوظ فالقيمة مشروطة بالحاجة الفعلية."
     },
     {
       "id": 418,
@@ -2871,7 +2871,7 @@
       "title": "مصفوفة مناطق زمنية في CI لاختبارات الاتفاق والـworker",
       "state": "مقفول",
       "why": "بحث 21:26 بدليل Node TZ وGitHub matrix: المجموعة تعمل بمنطقة runner ضمنية واحدة فاعتماد ضمني على وقت الجهاز أخضر؛ أربع مناطق متباعدة مع تأكيد resolvedOptions وإثبات بطفرة حذف timeZone | أُغلقت 06:56: منفذة فعلًا وبقيت مفتوحة بوصف قديم (مراجعة 06:56).",
-      "evidence": "حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz مغلق وهوية حزمة SW وconfig فاسد v139"
+      "evidence": "حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz مغلق وهوية حزمة SW وconfig فاسد v140"
     },
     {
       "id": 477,
