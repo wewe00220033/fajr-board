@@ -7037,9 +7037,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "495"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "498"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 495,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 498,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7161,4 +7161,24 @@ test('حارس الخطة 04:56: sort ضخم ومكرر متطابق وإعدا�
   assert.ok(botSrc.includes('displayLabels(dedupeParticipants(all)'), 'تسميات التأكيد بلا طي مكرر');
   const appSrc = readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
   assert.ok(appSrc.includes('Math.abs(p.sort) <= Number.MAX_SAFE_INTEGER'), 'سقف sort غائب من الواجهة');
+});
+
+test('حارس الخطة 05:26: مشتقة سر عربي مفصولة بعربي وقص grapheme وتوائم ASCII', () => {
+  const secret = 'سر1234567890abcdef';
+  const b64 = Buffer.from(secret).toString('base64');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, [...b64].join('و')), '«محجوب»', 'مشتقة سر عربي مفصولة بحرف عربي اتبثت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'أحمد سليم'), 'أحمد سليم', 'اسم عربي سليم اتحجب');
+  for (let pad = 3860; pad < 3880; pad += 1) {
+    const out = fitTelegramText(['أ'.repeat(pad) + '👨‍👩‍👧‍👦🇪🇬1️⃣' + 'ب'.repeat(60)], ['x'], ['tail']);
+    assert.ok(out.length <= 4000, 'قص grapheme كسر حد Telegram');
+    assert.doesNotMatch(out, /\u200d…/, 'ZWJ معلّق قبل علامة القص');
+    assert.doesNotMatch(out, /(?<![\u{1F1E6}-\u{1F1FF}])[\u{1F1E6}-\u{1F1FF}]…/u, 'مؤشر إقليمي وحيد قبل علامة القص');
+    assert.doesNotMatch(out, /\uFE0F…/, 'FE0F يتيم قبل علامة القص');
+  }
+  const labels = displayLabels([
+    { id: 1, name: 'Ahmed0' }, { id: 2, name: 'AhmedO' },
+    { id: 3, name: 'Salim rn' }, { id: 4, name: 'Salim m' },
+    { id: 5, name: 'Karma1' }, { id: 6, name: 'Karmal' }, { id: 7, name: 'KarmaI' },
+  ]);
+  for (const [id, label] of labels) assert.match(label, new RegExp(`\\(#${id}\\)$`), `توأم ASCII بلا مميّز: ${label}`);
 });

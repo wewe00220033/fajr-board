@@ -176,7 +176,7 @@ export function computeStreaks(participants, records, dates) {
         else if (status === STATUS.PRESENT) streak += 1;
         else if (status !== STATUS.FUTURE) {
           if (statuses[i] !== null && statuses[i] !== undefined && status === null
-            && (typeof statuses[i] !== 'string' || statuses[i].trim() !== '')) provisionalDays += 1;
+            && (typeof statuses[i] !== 'string' || statuses[i].replace(/[\p{Cf}\u061D\u034F\uFE0E\uFE0F]/gu, '').trim() !== '')) provisionalDays += 1; // خفي-فقط فجوة في over-cap كالمسار العادي (مراجعة 05:26)
           else { streak += 1; provisionalDays += 1; }
         }
       });

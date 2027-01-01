@@ -298,3 +298,9 @@ test('حارس الخطة 04:56: مدى فوق سقف القرن فجوة معل
   assert.throws(() => computeStreaks([null], {}), TypeError);
   assert.throws(() => dayCompleteness([null], {}), TypeError);
 });
+
+test('حارس الخطة 05:26: خفي-فقط في over-cap فجوة كالمسار العادي', () => {
+  const out = computeStreaks([{ id: 1 }], { '1900-01-01': { 1: 'present' }, '2050-01-01': { 1: '\u200b' } });
+  assert.equal(out['1'].streak, 54788, 'خفي-فقط فوق السقف عومل مجهولًا فنقصت السلسلة');
+  assert.equal(out['1'].provisionalDays, 54787);
+});

@@ -1,4 +1,4 @@
-/* fajr-ui v125
+/* fajr-ui v126
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -254,7 +254,8 @@ function normalizeBoard(data, demo = false) {
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
     .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
     .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => homoglyphs[c])
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/rn/g, 'm').replace(/0/g, 'o').replace(/[1l]/g, 'i'); // ملتبسات ASCII كالبوت (تدريب 05:26)
   // نقطة ثابتة على المخرجات (تدريب+مراجعة 18:26): اسم حرفي «أحمد (#1)»
   // لثالث صارع المميَّز الأول، و(#رقم غيره) زوّر مميّزًا؛ إعادة فحص
   // التسميات النهائية لحد التفرّد.

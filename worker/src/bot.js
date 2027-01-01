@@ -353,7 +353,7 @@ export const scrubSecrets = (env, text) => {
         // (مراجعة 04:56 منفذة): جوهر المشتقات يقارن بجوهر الحقل.
         || [...b64Forms, hex, hexReversed, hexOfReversed, b64OfReversed, ...b64Reversed, ...derivedForms]
           .some((b) => coreSquash(b).length >= 8 && (coreForms.some((f) => f.includes(coreSquash(b)))
-            || (!/\p{Script=Arabic}/u.test(v) && coreNoArabic.some((f) => f.includes(coreSquash(b))))))
+            || coreNoArabic.some((f) => f.includes(coreSquash(b))))) // بوابة عربي-الخام منعت مشتقة سر عربي مفصولة بعربي (مراجعة 05:26)
         || (reversed && punctForms.some((f) => f.includes(punctSquash(reversed))))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
@@ -1376,7 +1376,8 @@ const normalizeNameKey = (s) => foldNd(String(s).normalize('NFKC'))
   .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647')
   .replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
   .replace(/[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0425\u0430\u0435\u043E\u0440\u0441\u0445\u0391\u0392\u0395\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A7\u03B1\u03BF\u0555\u13AA\u13B3\u13F4\u03C1\u0455\u0456\u04BB\u0458\u03BA\u03C4]/g, (c) => HOMOGLYPHS[c])
-  .toLowerCase();
+  .toLowerCase()
+  .replace(/rn/g, 'm').replace(/0/g, 'o').replace(/[1l]/g, 'i'); // ملتبسات ASCII اليومية 0/O وrn/m و1/l/I توائم بلا مميّز (تدريب 05:26)
 export const nameKeyOf = (name) => normalizeNameKey(safeName(name));
 // مفتاح التسمية النهائية بلا قصّ safeName: قصّ 64 حرفًا أخفى مميّز (#id)
 // نفسه فظلّت التسميات «مكررة» وتضخمت بإلحاق متكرر (فحص 22:26).
@@ -1465,13 +1466,24 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
   // 237ms و20000 لم يخلص (تدريب 03:26). طول جارٍ يُحدَّث بالفرق.
   let total = [...headLines, ...tailLines].reduce((a, l) => a + l.length, 0)
     + Math.max(0, headLines.length + tailLines.length - 1);
+  // قص UTF-16 قطع عنقود ZWJ/علم/keycap فغيّر الهوية بصريًا (تدريب
+  // 05:26 منفذ): القطع عند آخر حد grapheme داخل الحد لا slice خام.
+  const graphemeCut = (s, max) => {
+    if (s.length <= max) return s;
+    let out = '';
+    const units = typeof Intl !== 'undefined' && Intl.Segmenter
+      ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(s)].map((x) => x.segment)
+      : [...s];
+    for (const u of units) { if (out.length + u.length > max) break; out += u; }
+    return out;
+  };
   const trimSegment = (seg) => {
     while (total > budget - 120 && seg.length) {
       const last = seg[seg.length - 1];
       const over = total - (budget - 120);
       // قص بوحدات UTF-16 كان يقطع إيموجي لنصف surrogate وحيد فيرفض
       // Telegram النص (مراجعة 00:26): إسقاط high surrogate أخير قبل العلامة.
-      let cut = last.length > over + 1 ? last.slice(0, last.length - over - 1) : '';
+      let cut = last.length > over + 1 ? graphemeCut(last, last.length - over - 1) : '';
       if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
       const replaced = cut ? `${cut}…` : '…';
       seg[seg.length - 1] = replaced;
@@ -1504,7 +1516,7 @@ export const fitTelegramText = (head, itemLines, tail, cutNote = 'اللوحة �
     // (تدريب 02:56): سطر العلامة نفسه يُقص بعلامة لثابت المخرج الكلي.
     let note = `… و${itemLines.length - shown} تانيين مش معروضين هنا لحد طول رسالة Telegram — ${cutNote}.`; // إحالة الموقع لقائمة مستخدمين ليست عليه كذب سياق (مراجعة 23:26)
     const room = budget - [...lines, ...tailLines].join('\n').length - 1;
-    if (note.length > room) { note = room > 1 ? note.slice(0, room - 1) : ''; if (/[\uD800-\uDBFF]$/.test(note)) note = note.slice(0, -1); note = note ? `${note}…` : '…'; }
+    if (note.length > room) { note = room > 1 ? graphemeCut(note, room - 1) : ''; if (/[\uD800-\uDBFF]$/.test(note)) note = note.slice(0, -1); note = note ? `${note}…` : '…'; }
     lines.push(note);
   }
   return [...lines, ...tailLines].join('\n');
