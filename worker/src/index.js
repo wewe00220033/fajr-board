@@ -499,6 +499,14 @@ export default {
     // مضيف الـworker نفسه قيمة عامة منشورة في config.js: سر يساويه يعدّي
     // كل حراس القيمة العامة (مراجعة 21:26) فأصل الطلب يدخل الفحص.
     env = { ...env, API_BASE: env.API_BASE || url.origin };
+    // محلّل URL يطبّع \\ ومقاطع النقطة قبل المقارنة فظهرت أسماء مستعارة
+    // صامتة لمسارات الكتابة (/api\\record و/api/./board) لا تعرفها أي
+    // قاعدة رصد حرفية (تدريب 11:56 منفذ): المسار الخام قبل التوجيه،
+    // وما فيه شرطة معكوسة أو مقطع نقطة/نقطتين (ولو مرمّز %2e) مرفوض.
+    const rawPath = String(request.url).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/)[0];
+    if (rawPath.includes('\\') || rawPath.split('/').some((seg) => /^(?:\.|%2e){1,2}$/i.test(seg))) {
+      return json(request, env, { error: nearMissPath(url.pathname) }, 404);
+    }
 
     if (request.method === 'OPTIONS') {
       // preflight ناجح لأي مسار عقد CORS أوسع من الحقيقي (مراجعة 20:56)

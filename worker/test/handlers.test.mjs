@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "532"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "535"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 532,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 535,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7686,4 +7686,53 @@ test('حارس الخطة 11:26: زر ugen صفر بعد حذف الصف وFK CA
   for (const form of ['telegram.dog/fajr_board_bot', '123 456 789', 'مثال.com']) {
     assert.equal(isPublicSecret(pubEnv, form), true, `صيغة عامة أفلتت: ${form}`);
   }
+});
+
+test('حارس الخطة 11:56: عطل D1 جزئي في الكل حاضر ومسارات مستعارة وزر inline وupdate_id صفر', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.prepare("INSERT OR IGNORE INTO participants (id, name, base_streak, sort, active) VALUES (1, 'سليم', 0, 1, 1), (2, 'أحمد', 0, 2, 1), (3, 'كارما', 0, 3, 1)").run(); // البذرة فيها الثلاثة أصلًا
+  // تدريب 11:56: قراءة ما قبل الكتابة للمشارك 2 ترمي بعد كتابة 1 —
+  // كان الاستثناء يلغي التصنيف كله والمشارك 3 لا يُجرَّب أصلًا.
+  let thrown = false;
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() {
+      if (!thrown && sql.startsWith('SELECT status FROM records') && this.args?.[1] === 2) {
+        thrown = true; throw new Error('D1 transient read failure (mock)');
+      }
+      return db.prepare(sql).get(...(this.args ?? [])) ?? null;
+    },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const envBot = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const all = await recordAllPresent(envBot, '2026-12-30', 'telegram:999');
+  assert.equal(all.recorded, 2, 'عطل قراءة جزئي ألغى تسجيل الباقين');
+  assert.deepEqual(all.failed.map((f) => [f.id, f.reason]), [[2, 'write-failed']], 'المشارك المعطّل غير مصنّف');
+  assert.equal(db.prepare("SELECT status FROM records WHERE date = '2026-12-30' AND participant_id = 3").get().status, 'present', 'المشارك 3 لم يُجرَّب بعد عطل 2');
+  // تدريب 11:56: أسماء مستعارة صامتة لمسارات الكتابة عبر تطبيع URL
+  const envApi = { VIEW_TOKEN: 'v-1156', ADMIN_TOKEN: 'a-1156', BOT_TOKEN: '424242424:b1156', WEBHOOK_SECRET: 'w-1156', OWNER_TELEGRAM_ID: '999', ALLOWED_ORIGIN: 'https://example.test', DB };
+  const rawReq = (method, url) => ({ method, url, headers: new Headers() });
+  for (const [method, url] of [['POST', 'https://x.test/api\\record'], ['GET', 'https://x.test/api/./board'], ['GET', 'https://x.test/api/%2e/board'], ['POST', 'https://x.test/telegram/../telegram/webhook']]) {
+    const res = await worker.fetch(rawReq(method, url), envApi);
+    assert.equal(res.status, 404, `مسار مستعار عدّى: ${url}`);
+  }
+  // تدريب 11:56: زر inline بلا رسالة — إجابة فارغة وسبب مسمّى وبلا كتابة
+  const sent = [];
+  const fetchFn = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: true }), { headers: { 'content-type': 'application/json' } }); };
+  const inline = await handleUpdate(
+    { update_id: 7001, callback_query: { id: 'cb-inline', from: { id: 999 }, inline_message_id: 'im-1', data: 'set:2026-12-30:1:present' } },
+    envBot, fetchFn);
+  assert.equal(inline.reason, 'callback-no-message', 'زر inline بلا رسالة بسبب مضلل');
+  assert.equal(sent.length, 1, 'زر inline بلا إجابة توقف مؤشر التحميل');
+  assert.ok(sent[0].url.includes('answerCallbackQuery'), 'إجابة الزر ليست answerCallbackQuery');
+  // طفرة M3 11:56 تسربت: update_id صفر حدّي بلا اختبار
+  const zero = await handleUpdate(
+    { update_id: 0, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/start' } },
+    envBot, fetchFn);
+  assert.equal(zero.reason, 'bad-update-id', 'update_id صفر اتنفذ واتحجز');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM processed_updates WHERE update_id = 0').get().n, 0, 'صف حجز لصفر');
+  db.close();
 });

@@ -846,8 +846,8 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
   for (const f of extra) forms.add(f);
   return [...forms].map((f) => `'${f}'`).join(', ');
 };
-const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حاضرا', 'حضورا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
-const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
+const PRESENT_ALIASES_SQL = aliasSql(['present', 'حاضر', 'حاضرة', 'حضور', 'حضر', 'حضرت', 'حضرتا', 'حاضرا', 'حضورا'], ['✅', '✓', '✔', '☑'], ['ｐｒｅｓｅｎｔ', 'ＰＲＥＳＥＮＴ'], ['حاضر ✅', 'حاضرة ✅', 'present ✅']);
+const ABSENT_ALIASES_SQL = aliasSql(['absent', 'غائب', 'غايب', 'غائبة', 'غايبة', 'غياب', 'غائبا', 'غايبا', 'غيابا', 'غاب', 'غابت', 'متغيب', 'متغيبة', 'غير حاضر', 'غير حاضرة', 'مش حاضر', 'مش حاضرة', 'لم يحضر', 'لم تحضر', 'ما حضر', 'ما حضرش', 'ما حضرتش', 'محضرش', 'محضرتش', 'غير حاضرا', 'غيرحاضر', 'غيرحاضرة', 'غيرحاضرا', 'مشحاضر', 'مشحاضرة', 'لميحضر', 'مش حاضرا', 'مشحاضرا', 'متغيبا', 'لم يحضرا', 'لم تحضرا', 'ما حضرا', 'لميحضرا', 'غابتا'], ['❌', '❎', '✗', '✕', '✖', '✘', '#'], ['ａｂｓｅｎｔ', 'ＡＢＳＥＮＴ'], ['غائب ❌', 'غائبة ❌', 'absent ❌']);
 
 /**
  * يسجّل حالة مشارك في يوم، أو يمسحها لو status = null (ترجع «؟/ناقص»).
@@ -1039,9 +1039,15 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
     // سباق «الكل حاضر» (تدريب 07:56 منفذ): غياب يُكتب أثناء الحلقة كان
     // يُقلب حاضرًا رغم إنه لم يُسمَّ في أي تأكيد. إعادة فحص الحالة قبل
     // كتابة كل مشارك: غائب غير موجود في لقطة التأكيد يُتخطى ويُسمّى.
-    const existing = await env.DB.prepare(
-      'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
-    ).bind(date, p.id).first();
+    // قراءة ما قبل الكتابة برّه العزل كانت ترمي بعد كتابة جزئية فتلغي
+    // تصنيف الكل وتدعو لإعادة ضغط كاملة (تدريب 11:56 منفذ): نفس عزل
+    // فشل الكتابة لكل مشارك.
+    let existing;
+    try {
+      existing = await env.DB.prepare(
+        'SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND participant_id = ?',
+      ).bind(date, p.id).first();
+    } catch { failed.push({ ...p, reason: 'write-failed' }); continue; }
     if (normalizeStatus(dbText(existing?.status) ?? existing?.status) === 'absent' && !flip.has(p.id)) { skipped.push(p); continue; } // صيغة شاذة لا تُقلب صامتًا (تدريب 14:56)
     // نجاح معلن بلا كتابة كان بيحصل قبل بداية المبادرة: recordStatus
     // يرفض والعدد كان يرجع كاملًا (مراجعة 17:56 بمحاكاة صفر كتابة).
@@ -2604,7 +2610,13 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
   const message = callback?.message ?? update?.message;
   const fromId = callback?.from?.id ?? update?.message?.from?.id;
   const chatId = message?.chat?.id;
-  if (!fromId || !chatId) return { handled: false, reason: 'no-sender' };
+  if (!fromId || !chatId) {
+    // زر inline بلا رسالة (inline_message_id) كان صمتًا كاملًا بمؤشر
+    // تحميل معلّق وسبب مضلل (تدريب 11:56 منفذ): إجابة فارغة توقف
+    // المؤشر بلا أي محتوى، والسبب يسمّي الغائب فعلًا.
+    if (callback?.id) await tg(env, 'answerCallbackQuery', { callback_query_id: callback.id }, fetchFn).catch(() => {});
+    return { handled: false, reason: callback && fromId && !message ? 'callback-no-message' : 'no-sender' };
+  }
   if (!Number.isSafeInteger(fromId) || fromId <= 0 || !Number.isSafeInteger(chatId) || chatId === 0) return { handled: false, reason: 'bad-sender-id' }; // هوية مشوّهة النوع لا تُكرَه؛ chatId الجماعة سالب شرعي (تدريب 13:56)
   // البوت خاص: قائمة المشرف فيها رابط #admin= بالتوكن، فأي محادثة جماعية
   // جمهورها أوسع من المرسل وتسريبها لكل الأعضاء (تدريب 10:56).
