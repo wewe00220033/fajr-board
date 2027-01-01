@@ -1,4 +1,4 @@
-/* fajr-ui v147
+/* fajr-ui v148
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -211,7 +211,7 @@ function normalizeBoard(data, demo = false) {
         // كان يعدّي خط الواجهة فيخرج غير سليم الترميز (تدريب 04:26):
         // المستهلك الأخير ينظّف بنفسه لا يعتمد على طبقة الخادم وحدها.
         const flat = (leadSkip > 0 ? rawName.slice(leadSkip, leadSkip + 4096) : rawName.slice(0, 4096)).replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/[\u{E0000}-\u{E007F}]/gu, '').replace(/\s+/g, ' ').trim(); // محارف وسم بسر غير مرئي (تدريب 13:56)
-        if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat)) return 'بدون اسم';
+        if (!/[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(flat)) return 'بدون اسم';
         const units = typeof Intl !== 'undefined' && Intl.Segmenter
           ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(flat)].map((x) => x.segment)
           : [...flat];
@@ -219,7 +219,7 @@ function normalizeBoard(data, demo = false) {
         // (مراجعة 20:26 منفذة) — سقف ثانٍ بوحدات UTF-16.
         let out = '';
         for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
-          if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(out) ? out + '…' : 'بدون اسم'; // «…» وحدها ليست هوية (تدريب 20:56)
+          if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(out) ? out + '…' : 'بدون اسم'; // «…» وحدها ليست هوية (تدريب 20:56)
           out += unit;
         }
         return units.length > 64 ? out.slice(0, 255) + '…' : out;
@@ -342,7 +342,8 @@ function normalizeBoard(data, demo = false) {
           }
           return undefined;
         })();
-        if (alias) {
+        if (alias === 'missing' || alias === 'future') { /* صيغ موسّعة خُزّنت فبان اليوم مكتملًا وكسر CAS (مراجعة 16:26): تُسقط كالأساسية وكالخادم */
+        } else if (alias) {
           // مفاتيح مكافئة بعد التطبيع («1» و«01») بحالتين متعارضتين:
           // آخر واحد كان يكسب صامتًا (تدريب 06:56 منفذ) بينما هوية
           // المشارك المكررة تُرفض بصوت عالٍ في نفس الدالة.
@@ -376,7 +377,7 @@ function normalizeBoard(data, demo = false) {
       const clean = rawTitle.replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C]/g, ' ').replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair) => pair ?? '').replace(/[\u{E0000}-\u{E007F}]/gu, '').replace(/\s+/g, ' ').trim(); // محارف وسم بسر غير مرئي (تدريب 13:56)
       // عنوان تنسيق-فقط (ZWSP) بقى غير مرئي بينما الاسم له بديل
       // (مراجعة 18:26 منفذة): لا حرف/رقم/إيموجي = افتراضي.
-      if (!clean || !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(clean)) return 'مبادرة رجال الفجر';
+      if (!clean || !/[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(clean)) return 'مبادرة رجال الفجر';
       const seg = typeof Intl !== 'undefined' && Intl.Segmenter
         ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(clean)].map((x) => x.segment)
         : [...clean];

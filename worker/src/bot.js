@@ -89,7 +89,7 @@ export function publicSecretForms(env) {
 // صيغة قانونية واحدة للطرفين، لا قائمة صيغ تتسع كل فحص.
 const canonPublic = (v) => {
   // fullwidth في الرقم/المضيف أفلت المقارنة (مراجعة 22:26): NFKC أولًا.
-  const s = foldNd(String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/\\/g, '/')); // كل Nd لا العربية فقط (مراجعة 01:26)
+  const s = foldNd(String(v ?? '').trim().toLowerCase().normalize('NFKC').replace(/[\uFE0F\u20E3]/g, '').replace(/\\/g, '/')); // keycap رقم المالك أفلت (مراجعة 16:26) // كل Nd لا العربية فقط (مراجعة 01:26)
   if (!s) return '';
   // UUID بأقواس أو بلا شرطات هو معرّف القاعدة المنشور نفسه (مراجعة 00:26)
   const uuid = s.replace(/^urn:uuid:/, '').replace(/^\{|\}$/g, '').replace(/-/g, ''); // urn:uuid: معرّف القاعدة نفسه (مراجعة 14:56)
@@ -103,6 +103,7 @@ const canonPublic = (v) => {
     if (Number.isSafeInteger(n) && n >= 0) return String(n);
   }
   // +123456 و123456.0 نفس رقم المالك العام (مراجعة 22:26)
+  if (/^(\(\d\))+$/.test(s)) return s.replace(/[()]/g, '').replace(/^0+(?=\d)/, ''); // ⑴⑵ بعد NFKC أقواس أفلتت (مراجعة 16:26)
   if (/^\+?\d+(\.0+)?$/.test(s)) return s.replace(/^\+/, '').replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
   // //host وhttps:host وhttps:/host ونقطة مضيف قبل المسار صيغ مكافئة
   // أفلتت (مراجعة 22:26): تُستكمل لمخطط كامل قبل التحليل.
@@ -1271,10 +1272,10 @@ function buttonsMismatch(expectedMarkup, gotMarkup) {
 // بلا فحص صلاحية (بحث 10:26): protect_content يمنع التوجيه/الحفظ داخل
 // Telegram (لا لقطة شاشة ولا نسخ رابط)، ولرسائل القدرة فقط فالتذكير
 // واللوحة تفضل قابلة للمشاركة العادية بين الأربعة.
-const hasAdminCapability = (markup) => JSON.stringify(markup ?? '').includes('#admin=');
+const hasAdminCapability = (text, markup) => String(text ?? '').includes('#admin=') || JSON.stringify(markup ?? '').includes('#admin='); // قدرة في النص لا الزر فقط أفلتت protect_content (تدريب 16:26)
 
 export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threadId) {
-  const protect = hasAdminCapability(replyMarkup) ? { protect_content: true } : {};
+  const protect = hasAdminCapability(text, replyMarkup) ? { protect_content: true } : {};
   const checkResult = (result, expectedThread = threadId) => {
     // ok:true ونتيجة ليست رسالة (true/نص/رقم) أو رسالة لchat آخر
     // اتحسبت توصيلًا واستهلكت حجز التذكير (تدريب 06:56 منفذ): عقد
@@ -1490,7 +1491,7 @@ export const safeName = (name) => {
     .replace(/\s+/g, ' ').trim();
   // Ⓐⓗⓜⓔⓓ مرئية لكن بلا حرف/رقم فصارت «بدون اسم» (تدريب 15:56):
   // طيّ NFKC بديلًا عند غياب المرئي فقط، لا يغيّر عرض اسم سليم.
-  const flatVisible = /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(flat) ? flat : flat.normalize('NFKC');
+  const flatVisible = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(flat) ? flat : flat.normalize('NFKC');
   // اسم محارف تنسيق فقط (ZWSP/واصلة ناعمة/وسم) كان يظهر صفًا فارغًا
   // محسوبًا في الاكتمال بلا إشارة (مراجعة 17:56 منفذة): لا حرف/رقم/
   // إيموجي مرئي = «بدون اسم»، مع بقاء ZWNJ/ZWJ داخل اسم حقيقي.
@@ -1506,7 +1507,7 @@ export const safeName = (name) => {
     // روابط المخططات (tg://resolve) فلتت من تعداد الأنماط النشطة
     // (تدريب 15:26): كسر صنف scheme:// كله لا أمثلة معروفة.
     .replace(/:\/\//g, ':\u200c//');
-  if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(inert)) return 'بدون اسم';
+  if (!/[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(inert)) return 'بدون اسم';
   // قصّ code points كسر عناقيد إيموجي عند الحد فعرض شخصًا/علمًا آخر
   // (مراجعة 17:56 منفذة): القص بحدود grapheme مع بديل code points.
   const units = typeof Intl !== 'undefined' && Intl.Segmenter
@@ -1517,7 +1518,7 @@ export const safeName = (name) => {
   // سقف ثانٍ بوحدات UTF-16 بحدود غرافيم.
   let out = '';
   for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
-    if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(out) ? out + '…' : 'بدون اسم'; // عنقود أول ضخم كان يرجع «…» فقط فتضيع الهوية (تدريب 20:56)
+    if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(out) ? out + '…' : 'بدون اسم'; // عنقود أول ضخم كان يرجع «…» فقط فتضيع الهوية (تدريب 20:56)
     out += unit;
   }
   return units.length > 64 ? out.slice(0, 255) + '…' : out;
@@ -2051,7 +2052,12 @@ async function usersScreen(env, page = 0, focusId = null) {
   if (pages > 1) lines.push(`صفحة ${cur + 1} من ${pages} (${results.length} مستخدم)`);
   // زرّا مستخدمين بنفس الاسم متطابقان بلا مميّز (مراجعة 17:14 منفذة)
   // ودور شاذ الصيغة عرض undefined: مميّز عند التكرار ودور مطبَّع/خام معقّم.
-  const userLabels = displayLabels(results.map((u) => ({ id: u.telegram_id, name: scrubSecrets(env, u.display_name || u.telegram_id) }))); // display_name خارج الحجب سلّم توكنًا لصاحبه (مراجعة 06:26)
+  // صفوف مكررة المعرّف (قاعدة قديمة بلا PK) رمت displayLabels فقتلت
+  // شاشة الإدارة كلها (مراجعة 16:26): تسميات من أول ظهور والمكرر معزول معلن.
+  const idCounts = new Map();
+  for (const u of results) idCounts.set(String(u.telegram_id), (idCounts.get(String(u.telegram_id)) ?? 0) + 1);
+  const seenIds = new Set();
+  const userLabels = displayLabels(results.filter((u) => !seenIds.has(String(u.telegram_id)) && seenIds.add(String(u.telegram_id))).map((u) => ({ id: u.telegram_id, name: scrubSecrets(env, u.display_name || u.telegram_id) }))); // display_name خارج الحجب سلّم توكنًا لصاحبه (مراجعة 06:26)
   const roleLabel = (role) => ROLE_AR[roleOf(role)] ?? `${safeName(scrubSecrets(env, dbText(role) ?? role))} ⚠️ دور غير معروف`; // دور ملصوق فيه سر خرج بلا حجب (مراجعة 19:56) // القائمة عرضته خامًا بلا علامة (مراجعة 03:26)
   const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
@@ -2065,7 +2071,8 @@ async function usersScreen(env, page = 0, focusId = null) {
     // (مراجعة 21:26): معزول معلن بلا زر إدارة ميت.
     // معرّف رقمي فوق 2^53 يُقرأ مقرّبًا لشخص آخر فزر إدارته يدير غيره
     // (مراجعة 23:26): الآمن الموجب بس له زر، وغيره معزول معلن.
-    if (typeof u.telegram_id === 'number' && Number.isSafeInteger(u.telegram_id) && u.telegram_id > 0) rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
+    if (idCounts.get(String(u.telegram_id)) > 1) lines.push('  ⚠️ الصف اللي فوق معرّفه مكرر في القاعدة فمعزول بلا زر إدارة — صلّح التكرار في القاعدة.');
+    else if (typeof u.telegram_id === 'number' && Number.isSafeInteger(u.telegram_id) && u.telegram_id > 0) rows.push([btn(`⚙️ ${userLabels.get(String(u.telegram_id))}`, `user:${u.telegram_id}`)]);
     else lines.push('  ⚠️ الصف اللي فوق معرّفه غير رقمي النوع أو غير آمن فمعزول: لا تذكير ولا دخول ولا إدارة — صلّح نوعه في القاعدة.');
   }
   lines.push(
@@ -2226,7 +2233,7 @@ async function reply(env, ctx, text, replyMarkup, fetchFn) {
   // تعديل رسالة غير محمية لقائمة فيها زر توكن يُبقيها قابلة للتوجيه
   // (protect_content بارامتر إرسال لا تحرير، بحث 10:26): قائمة القدرة
   // تُرسل جديدة محمية دائمًا ولا تُحرَّر في مكانها.
-  if (ctx.messageId && !hasAdminCapability(replyMarkup)) {
+  if (ctx.messageId && !hasAdminCapability(text, replyMarkup)) {
     try {
       const edited = await tg(
         env,

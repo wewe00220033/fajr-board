@@ -7044,9 +7044,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "560"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "563"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 560,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 563,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -7933,4 +7933,61 @@ test('حارس الخطة 15:56: سر بطبقتي ترميز يُحجب واس�
   assert.equal(scrubSecrets(env, hexOfB64), '«محجوب»', 'hex(base64(secret)) مرّ');
   assert.equal(safeName('Ⓐⓗⓜⓔⓓ'), 'Ahmed', 'اسم محوّط صار بدون اسم');
   assert.notEqual(safeName('🄰🄷🄼🄴🄳'), 'بدون اسم', 'اسم مربع صار بدون اسم');
+});
+
+test('حارس الخطة 16:26: قدرة في النص محمية وعلم اسم وسر أقواس/keycap ومستخدم مكرر وربط نص الزر', async () => {
+  const { safeName } = await import('../src/bot.js');
+  // قدرة مشرف في نص الرسالة لا الزر أفلتت protect_content (تدريب 16:26)
+  const bodies = [];
+  const cap = async (url, init) => { const body = JSON.parse(init.body); bodies.push(body);
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: bodies.length, text: body.text, chat: { id: 999 } } }),
+      { headers: { 'content-type': 'application/json' } }); };
+  await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'رابطك https://example.test/#admin=tok', undefined, cap);
+  assert.equal(bodies[0].protect_content, true, 'قدرة في النص قابلة لإعادة التوجيه');
+  await sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'رسالة عادية', undefined, cap);
+  assert.equal(bodies[1].protect_content, undefined, 'رسالة عادية حُميت فانكسرت مشاركتها');
+  // اسم علم فقط صار «بدون اسم» فالزرّان بلا هوية (تدريب 16:26)
+  assert.equal(safeName('\u{1F1EA}\u{1F1EC}'), '\u{1F1EA}\u{1F1EC}', 'اسم علم ضاعت هويته');
+  assert.notEqual(safeName('\u{1F1F8}\u{1F1E6}'), 'بدون اسم', 'اسم علم آخر ضاعت هويته');
+  // رقم مالك بصيغة أقواس/keycap سر عام قابل للتخمين (مراجعة 16:26)
+  const ownerEnv = { OWNER_TELEGRAM_ID: '123456789' };
+  assert.equal(isPublicSecret(ownerEnv, '⑴⑵⑶⑷⑸⑹⑺⑻⑼'), true, 'رقم مالك بأقواس أفلت');
+  assert.equal(isPublicSecret(ownerEnv, '1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣8️⃣9️⃣'), true, 'رقم مالك keycap أفلت');
+  // صفوف telegram_users مكررة قتلت شاشة الإدارة كلها (مراجعة 16:26)
+  const fake = fakeDb();
+  const dupDb = { prepare: (sql) => {
+    const stmt = fake.DB.prepare(sql);
+    if (sql.includes('FROM telegram_users ORDER BY')) {
+      stmt.all = async () => ({ results: [
+        { telegram_id: 555, display_name: 'أ', role: 'viewer', can_view: 1, can_edit: 0, active: 1 },
+        { telegram_id: 555, display_name: 'ب', role: 'viewer', can_view: 1, can_edit: 0, active: 1 },
+      ] });
+    }
+    return stmt;
+  } };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push({ method: url.split('/').at(-1), body });
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: body.text, chat: { id: body.chat_id ?? 999 }, reply_markup: body.reply_markup } }),
+      { headers: { 'content-type': 'application/json' } });
+  };
+  const res = await handleUpdate(
+    { update_id: 162601, callback_query: { id: 'c', from: { id: 999 }, data: 'users',
+      message: { message_id: 1, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: dupDb }, fetchFn);
+  assert.notEqual(res.reason, 'error', 'مستخدم مكرر قتل شاشة الإدارة');
+  assert.ok(sent.some((m) => String(m.body.text ?? '').includes('معرّفه مكرر')), 'تكرار المعرّف غير معلن في الشاشة');
+  // تبديل نصّي حاضر/غائب أعمى عن مجموعة worker وحدها (طفرة 16:26):
+  // ربط نص الزر بـcallback سلوكيًا هنا لا بمرساة اتفاق فقط.
+  sent.length = 0;
+  await handleUpdate(
+    { update_id: 162602, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, text: '/today' } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
+  const buttons = sent.flatMap((m) => (m.body.reply_markup?.inline_keyboard ?? []).flat());
+  const present = buttons.filter((b) => String(b.callback_data).includes(':present:'));
+  const absent = buttons.filter((b) => String(b.callback_data).includes(':absent:'));
+  assert.ok(present.length > 0 && absent.length > 0, 'أزرار تسجيل غائبة من شاشة النهاردة');
+  assert.ok(present.every((b) => b.text.includes('حاضر')), 'زر present نصه مش حاضر');
+  assert.ok(absent.every((b) => b.text.includes('غائب')), 'زر absent نصه مش غائب');
 });

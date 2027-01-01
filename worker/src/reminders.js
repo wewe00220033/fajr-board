@@ -19,7 +19,8 @@ export const REMINDER_WINDOWS = Object.freeze({
 // مطبّع خانة واحد لقرار الاستحقاق وقارئ السجل: dueReminderSlot كان أضيق
 // من normSlot فخانة fullwidth/منقّطة/عربية كررت التذكير (مراجعة 14:56).
 export const normReminderSlot = (v) => {
-  const s = (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, '');
+  // تنوين بعد الألف/شدّة أفلتا فتكرر التذكير (تدريب 16:26): تجريد \p{M} كله.
+  const s = (dbText(v) ?? '').normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+|[.!؟?،,؛;:…()\[\]{}<>«»\x22\x27]+$/gu, '');
   return ({ 'صباحي': 'morning', 'صباحا': 'morning', 'صباحًا': 'morning', am: 'morning', 'مسائي': 'evening', 'مساءا': 'evening', 'مساءً': 'evening', pm: 'evening' })[s] ?? s;
 };
 
