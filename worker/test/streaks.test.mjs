@@ -646,3 +646,12 @@ test('حارس الخطة 09:56: الصبح لاحقة ونام بدري ملت�
   assert.equal(normalizeStatus('❌❌'), STATUS.ABSENT, 'رمز مضاعف انكسر بسقف الثلاثي');
   assert.equal(normalizeStatus('حاضر حاضر حاضر'), STATUS.PRESENT, 'تكرار كلمة ثلاثي انكسر بسقف الرمز');
 });
+
+test('حارس الخطة 10:26: راح/ما راحش المسجد صيغ معروفة', () => {
+  for (const s of ['راح المسجد', 'راحت المسجد', 'نزل المسجد', 'نزلت المسجد', 'أدرك الجماعة', 'أدركت الجماعة']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  for (const s of ['ما راحش', 'ماراحش', 'ما راحتش', 'مراحتش', 'فاتته الجماعة', 'فاتتها الجماعة']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فانقلبت حاضرًا');
+  }
+});

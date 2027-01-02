@@ -156,11 +156,11 @@ function reminderDb(users) {
     },
     async all() {
       if (sql.includes('FROM telegram_users')) {
-        const filtered = sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) = 'owner'")
-          ? users.filter((u) => { const r = String(u.role).trim().toLowerCase();
-              return u.active === 1 && (r === 'owner' || (r === 'admin' && u.can_edit === 1 && u.can_view === 1)); })
+        const filtered = sql.includes("= 'owner'") && sql.includes('COUNT(*) FROM telegram_users dup')
+          ? users.filter((u) => { const r = String(u.role).normalize('NFKC').replace(/\p{Cf}/gu, '').trim().toLowerCase().replace(/^[.!؟?،,؛;:…\-•]+|[.!؟?،,؛;:…\-•]+$/gu, '');
+              return u.active === 1 && users.filter((x) => x.telegram_id === u.telegram_id).length === 1 && (r === 'owner' || (r === 'admin' && u.can_edit === 1 && u.can_view === 1)); })
           : users;
-        return { results: filtered.map((u) => ({ telegram_id: u.telegram_id })) };
+        return { results: filtered.map((u) => ({ telegram_id: u.telegram_id, role: u.role, can_edit: u.can_edit, can_view: u.can_view })) };
       }
       if (sql.includes('FROM settings')) return { results: [] };
       if (sql.includes('FROM records')) return { results: [] };
@@ -187,10 +187,10 @@ test('حارس الخطة: التذكير للمشرفين النشطين بس �
     { telegram_id: 222, role: 'viewer', can_edit: 1, active: 1 },
     { telegram_id: 333, role: 'admin', can_edit: 0, active: 1 },
     { telegram_id: 444, role: 'admin', can_edit: 1, active: 0 },
-    { telegram_id: 555, role: 'owner', can_edit: 0, active: 1 },
+    { telegram_id: 555, role: 'owner', can_edit: 0, can_view: 1, active: 1 }, // مالك قديم بلا can_edit: لا تذكير (10:26 كشف mock يفقد الدور)
   ]);
   const recipients = await reminderRecipients({ OWNER_TELEGRAM_ID: '999', DB });
-  assert.deepEqual(recipients.sort((a, b) => a - b), [111, 555, 999]);
+  assert.deepEqual(recipients.sort((a, b) => a - b), [111, 999]);
 });
 
 test('حارس الخطة: فشل التذكير للجميع يفك الحجز لإعادة المحاولة', async () => {
@@ -2092,4 +2092,11 @@ test('حارس الخطة 09:56: مدى نافذة وقبل الضهر/بعد ا
   assert.equal(normReminderSlot('before noon'), 'morning');
   assert.equal(normReminderSlot('9-21'), '9-21', 'مدى عابر للنافذتين حُسم وهو ملتبس');
   assert.equal(normReminderSlot('1-2'), '1-2', 'مدى بره النوافذ حُسم خانة');
+});
+
+test('حارس الخطة 10:26: تنوين ظرفي خانة معروفة', () => {
+  assert.equal(normReminderSlot('ليليًا'), 'evening');
+  assert.equal(normReminderSlot('صباحيًا'), 'morning');
+  assert.equal(normReminderSlot('مسائيًا'), 'evening');
+  assert.equal(normReminderSlot('الليليا'), 'evening');
 });

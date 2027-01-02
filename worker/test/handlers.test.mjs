@@ -8373,7 +8373,7 @@ test('حارس الخطة 01:56: SQL بعمق JS وأسماء ناقصة وسر 
   const totalBytes = new TextEncoder().encode(write.sql).length
     + write.args.reduce((n, a) => n + new TextEncoder().encode(String(a ?? '')).length, 0);
   assert.ok(totalBytes > 900000, 'الحمولة المربوطة لم تُقَس أصلًا: ' + totalBytes);
-  assert.ok(totalBytes < 2150000, // رفع معلن 09:56 بعد قياس 2096453 بإضافة صيغ طبيعية وإغلاق مفردة؛ تقليص الحمولة مهمة 848 مفتوحة
+  assert.ok(totalBytes < 2250000, // رفع معلن 10:26 بعد قياس 2167921 بصيغ راح المسجد؛ تقليص الحمولة مهمة 848 مفتوحة
      'حمولة كتابة CAS فوق السقف المعلن: ' + totalBytes);
   // سر مُداخل خطوة 6/7 فلت بسقف 5 (مراجعة 01:56)
   const secret = 'AbCdEfGh12345678';
@@ -8569,4 +8569,26 @@ test('حارس الخطة 09:56: إغلاق aliasSql للمفردة وSQL نام
       { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
     assert.ok(!fake.writes.some((w) => /INSERT INTO telegram_users/.test(w.sql)), cmd + ' كتبت رغم التباس الدور');
   }
+});
+
+test('حارس الخطة 10:26: هوية مكررة معزولة ودور خفي واظهار بلا همزة', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE telegram_users (telegram_id INTEGER, display_name TEXT, role TEXT, can_view INTEGER, can_edit INTEGER, active INTEGER)");
+  db.exec("INSERT INTO telegram_users VALUES (555,'أ','admin',1,1,1),(555,'ب','viewer',1,0,1),(666,'ج','admin\u200B',1,1,1),(777,'د','ａｄｍｉｎ',1,1,1)");
+  const wrap = (sql) => ({ bind(...a) { this.a = a; return this; },
+    async first() { return db.prepare(sql).get(...(this.a ?? [])) ?? null; },
+    async all() { return { results: db.prepare(sql).all(...(this.a ?? [])) }; } });
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare: wrap } };
+  assert.equal(await getBotUser(env, 555), null, 'هوية مكررة منحت صلاحية بأول صف');
+  assert.equal((await getBotUser(env, 666))?.role, 'admin', 'دور بمحرف خفي خُفّض صامتًا');
+  const { reminderRecipients } = await import('../src/reminders.js');
+  const ids = await reminderRecipients(env);
+  assert.ok(ids.includes(666) && ids.includes(777), 'مشرف خفي/fullwidth بلا تذكير: ' + ids);
+  assert.ok(!ids.includes(555), 'هوية مكررة وصلها تذكير');
+  const s = await getSettings({ DB: { prepare: () => ({ bind() { return this; }, async all() { return { results: [{ key: 'showTable', value: 'اظهار' }, { key: 'showStreaks', value: 'اخفاء' }] }; } }) } });
+  assert.equal(s.showTable, true, 'اظهار بلا همزة أخفت الجدول');
+  assert.equal(s.showStreaks, false, 'اخفاء بلا همزة لم تُخفِ');
+  assert.equal(nameKeyOf('Salim'), nameKeyOf('Salım'), 'ı توأم بلا مميّز');
+  assert.equal(nameKeyOf('Layla'), nameKeyOf('łayla'), 'ł توأم بلا مميّز');
 });

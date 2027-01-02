@@ -703,7 +703,8 @@ export default {
                   reminder_log: ["dateglob'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'anddate(date)isnotnullanddate(date)=date", "slotin('evening','morning')"], // تاريخ سجل التذكير بلا CHECK كرر الإرسال (تدريب 12:56)
                   processed_updates: ['donein(0,1)'],
                 };
-                const byName = new Map(ddlRows.map((x) => [x.name, x.sql]));
+                const stripSqlComments = (sql) => typeof sql === 'string' ? sql.replace(/'([^']|'')*'/g, (m) => m).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ') : sql; // CHECK/*x*/( وCOLLATE/*x*/NOCASE تجاوزا الحارس (مراجعة 10:26)
+                const byName = new Map(ddlRows.map((x) => [x.name, stripSqlComments(x.sql)]));
                 // معدِّلات دلالية ملزوقة بالتعريف (COLLATE NOCASE على مفتاح
                 // إعدادات) وغياب FK/AUTOINCREMENT مرّت خضراء فوق مخطط
                 // مختلف المعنى: دهس صامت ویتامى وإعادة استعمال معرّف
