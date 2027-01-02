@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "634"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "637"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 634,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 637,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8393,4 +8393,19 @@ test('حارس الخطة 02:26: مربعة سالبة وتبديل كتل وإ�
   assert.equal(norm('هو هو هو هو هو غائب اليوم اليوم اليوم اليوم اليوم'), 'غائب', 'خلط حشو×لاحقة اختلف SQL عن JS');
   assert.equal(norm('غائب خالص'), 'غائب', 'لاحقة خالص غائبة من SQL');
   assert.equal(norm('ماجاش'), 'ماجاش', 'ماجاش تُجرَّد لغير اسمها في SQL');
+});
+test('حارس الخطة 02:56: فصل زوجي/فردي وإزاحة رموز ROT94 محجوبان', async () => {
+  const secret = 'AbCdEfGh12345678';
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'ACEG1357bdfh2468'), '«محجوب»', 'زوجي/فردي فلت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'bdfh2468ACEG1357'), '«محجوب»', 'فردي/زوجي فلت');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['ACEG1357bdfh2468']), true, 'زوجي/فردي فلت مجمّعًا');
+  // طفرة إطفاء rot94 تسربت 02:56 لأن fixture الحروف غطّاه قيصر: رموز فقط تثبّته
+  const sym = 'Ab3!xY9#qW7$zK2&';
+  const shifted = [...sym].map((c) => String.fromCharCode(33 + (c.charCodeAt(0) - 33 + 1) % 94)).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: sym }, shifted), '«محجوب»', 'إزاحة ASCII بالرموز فلتت');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const norm = (s) => db.prepare(`SELECT ${statusNormSql('?')} AS n`).get(s).n;
+  assert.equal(norm('حاضر الحمد لله'), 'حاضر', 'لاحقة الحمد لله غائبة من SQL');
+  assert.equal(norm('صليت الحمد لله'), 'صليت', 'صليت الحمد لله اختلفت SQL عن JS');
 });

@@ -1894,3 +1894,9 @@ test('حارس الخطة 02:26: فشل توصيل في الساعة المكر�
   assert.equal(third.sent, false, 'بعد منتصف الليل أرسل تاني');
   assert.equal(sends, 2, 'نداءات الإرسال مش اتنين');
 });
+test('حارس الخطة 02:56: خانة واحدة المؤنثة صباحية ومرة واحدة ملتبسة', () => {
+  assert.equal(normReminderSlot('واحدة'), 'morning', 'واحدة كررت الصباحي');
+  assert.equal(normReminderSlot('الواحدة'), 'morning', 'الواحدة كررت الصباحي');
+  assert.equal(normReminderSlot('المرة الواحدة'), 'morning', 'المرة الواحدة كررت الصباحي');
+  assert.equal(normReminderSlot('مرة واحدة'), 'مرة واحدة', 'مرة واحدة الملتبسة حُسمت صباحية');
+});
