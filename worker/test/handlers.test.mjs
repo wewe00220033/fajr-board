@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.js';
-import { allowedOrigin, containsJoinedSecret, displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, sendMessage, tg } from '../src/bot.js';
+import { allowedOrigin, containsJoinedSecret, displayLabels, fitTelegramText, isPublicSecret, getBoardData, getBotUser, getSettings, handleUpdate, isValidDateString, nameKeyOf, recordAllPresent, recordStatus, scrubSecrets, statusNormSql, sendMessage, tg } from '../src/bot.js';
 
 // اختبارات معالج حقيقية للمصادقة: الفحص بيحصل قبل أي وصول لقاعدة البيانات،
 // فمش محتاجين D1. الهدف إن تعديل يفتح التسجيل/المشاهدة من غير توكن يقع هنا.
@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "625"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "629"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 625,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 629,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8339,4 +8339,42 @@ test('حارس الخطة 00:56: شك خفي الفاصل وتركيب حشو SQ
     '«محجوب»', 'هروب بايثون \\U اتبث');
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'Ab/CdEfGh1234567' },
     ['Ab&SOL;CdEf', 'Gh1234567']), true, 'كيان مسمى مقسوم عدّى المجمّع');
+});
+
+test('حارس الخطة 01:56: SQL بعمق JS وأسماء ناقصة وسر خطوة 6/7 وحمولة مربوطة مقاسة', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const norm = (s) => db.prepare(`SELECT ${statusNormSql('?')} AS n`).get(s).n;
+  for (const s of ['غائب أكيد أكيد أكيد أكيد', 'أكيد أكيد أكيد أكيد غائب', 'هو هو هو هو غائب اليوم اليوم اليوم اليوم', 'غائب، أكيد', 'فعلا غائب', 'نام عن صلاة الفجر']) {
+    assert.ok(['غائب', 'نام'].includes(norm(s)), s + ' اختلفت SQL عن JS: ' + norm(s));
+  }
+  assert.equal(norm('حضرنا'), 'حضرنا', 'حضرنا تُجرَّد لغير اسمها في SQL');
+  // أسماء SQL الناقصة (حضرنا/غبنا/تأخر/صلينا) كانت تنقلب بلا تسمية:
+  // العضوية تثبت من حمولة الكتابة المربوطة نفسها لا من نص المصدر.
+  const captured = [];
+  const fake = fakeDb();
+  const DB = { prepare: (sql) => { const stmt = fake.DB.prepare(sql); const origBind = stmt.bind.bind(stmt); stmt.bind = (...args) => { captured.push({ sql, args }); return origBind(...args); }; return stmt; } };
+  await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: null, preserveAbsent: true });
+  const write = captured.at(-1);
+  const boundJson = write.args.filter((a) => typeof a === 'string' && a.startsWith('['));
+  const allForms = boundJson.flatMap((j) => JSON.parse(j));
+  for (const w of ['حضرنا', 'حضرن', 'صلينا', 'أدى', 'غبنا', 'تأخر', 'تأخرت', 'نام', 'فاته', 'لسه محضرش']) {
+    assert.ok(allForms.includes(w), w + ' غائبة من قوائم SQL المربوطة');
+  }
+  // تدريب 01:56: قياس نص SQL وحده أعمى عن المعاملات (97% من الحمولة):
+  // البوابة على الإجمالي بسقف معلن، والنمو فوقه قرار لا صمت.
+  const totalBytes = new TextEncoder().encode(write.sql).length
+    + write.args.reduce((n, a) => n + new TextEncoder().encode(String(a ?? '')).length, 0);
+  assert.ok(totalBytes > 900000, 'الحمولة المربوطة لم تُقَس أصلًا: ' + totalBytes);
+  assert.ok(totalBytes < 1900000, 'حمولة كتابة CAS فوق السقف المعلن: ' + totalBytes);
+  // سر مُداخل خطوة 6/7 فلت بسقف 5 (مراجعة 01:56)
+  const secret = 'AbCdEfGh12345678';
+  for (const step of [6, 7]) {
+    let field = '';
+    for (const ch of secret) field += ch + 'XYZWVU'.slice(0, step - 1);
+    assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, field), '«محجوب»', 'سر خطوة ' + step + ' فلت');
+  }
+  // تدريب 01:56: زر تأكيد الحذف عند أقصى معرّف 16 خانة داخل حد 64 بايت
+  const worstCallback = `udel2:${'9'.repeat(16)}:${'a'.repeat(16)}:1:1:1:${'b'.repeat(16)}`;
+  assert.ok(new TextEncoder().encode(worstCallback).length <= 64, 'callback الحذف فوق حد Telegram');
 });

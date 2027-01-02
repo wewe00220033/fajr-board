@@ -1828,3 +1828,14 @@ test('حارس الخطة 01:26: المرة التانية المعرفة لا �
   }
   assert.notEqual(normReminderSlot('مرة تانية'), 'evening', 'مرة تانية الملتبسة حُسمت');
 });
+
+test('حارس الخطة 01:56: خانة فيها الفئتان ملتبسة ومرة أولى والمرة برقم لا تكرر', () => {
+  for (const s of ['مرة أولى', 'المرة ١', 'المرة 1', 'reminder one', '1st reminder', 'reminder #1']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' كررت الصباحي');
+  }
+  for (const s of ['المرة ٢', 'المرة 2', 'reminder two', '2nd reminder']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' كررت المسائي');
+  }
+  assert.notEqual(normReminderSlot('صباحي ومسائي'), 'morning', 'فئتان حُسمتا بالأولى صامتًا');
+  assert.notEqual(normReminderSlot('مسائي وصباحي'), 'evening', 'فئتان حُسمتا بالأولى صامتًا');
+});
