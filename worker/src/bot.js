@@ -906,7 +906,7 @@ export async function getBoardData(env) {
   const conflictCells = new Set();
   // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
   // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
-  const orphanIds = new Set(); let orphanRecordCount = 0; const orphanRecordDates = {}; let invalidRecordCount = 0; let unknownStatusCount = 0; let invalidParticipantFieldCount = 0;
+  const orphanIds = new Set(); let orphanRecordCount = 0; const orphanRecordDates = Object.create(null); let invalidRecordCount = 0; let unknownStatusCount = 0; let invalidParticipantFieldCount = 0;
   const seenRecordRows = new Set();
   for (const row of recordsRes.results) {
     // صف مشارك مكرر متطابق ضاعف كل سجل في JOIN فتضاعفت العدّادات
@@ -918,12 +918,11 @@ export async function getBoardData(env) {
     if (Number.isSafeInteger(row.participant_id) && seenRecordRows.has(rowKey)) continue; // يتيم BLOB متماثل يبقى مميزًا (19:56)
     seenRecordRows.add(rowKey);
     if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
-      orphanRecordCount += 1; if (typeof row.date === 'string') orphanRecordDates[row.date] = (orphanRecordDates[row.date] ?? 0) + 1; // يتيم اليوم يمنع الاكتمال، القديم لا يحبسه للأبد (تدريب 08:26)
+      orphanRecordCount += 1; const orphanDate = dbText(row.date); if (orphanDate && isValidDateString(orphanDate)) orphanRecordDates[orphanDate] = (orphanRecordDates[orphanDate] ?? 0) + 1; // تاريخ يتيم خام (سر ملصوق) خرج للمشاهدين واللوج (مراجعة 11:26) // يتيم اليوم يمنع الاكتمال، القديم لا يحبسه للأبد (تدريب 08:26)
       const rawId = row.raw_participant_id;
       orphanIds.add(typeof rawId === 'string' || typeof rawId === 'number'
         ? `${typeof rawId}:${rawId}` : `blob#${orphanIds.size}:${rawId?.byteLength ?? '?'}`); // يتيم BLOB بنفس الطول انطوى فقلّ العدّ (مراجعة 19:56)
-      console.error('board orphan record without participant dropped:', row.date,
-        typeof rawId === 'string' || typeof rawId === 'number' ? rawId : '[non-text id]');
+      console.error('board orphan record without participant dropped'); // الخام لا يُطبع (مراجعة 11:26)
       continue;
     }
     // حالة بصيغة شاذة ('Absent ') كانت حقيقة مزدوجة بين الأسطح وقلب
@@ -941,7 +940,7 @@ export async function getBoardData(env) {
       // تاريخ بساعة من استيراد جدول بيانات سقط في اللوج بس فالمالك
       // شاف «؟» بلا سبب (تدريب 19:26): عدّاد يصل سطح المالك كاليتيم.
       invalidRecordCount += 1;
-      console.error('board record with invalid date dropped:', rowDate, row.participant_id);
+      console.error('board record with invalid date dropped'); // الخام لا يُطبع (مراجعة 11:26)
       continue;
     }
     if (!Number.isSafeInteger(row.participant_id) || row.participant_id <= 0) continue;
@@ -1681,8 +1680,8 @@ const canEdit = (user) =>
   user.role === 'owner' || (user.role === 'admin' && user.can_edit === 1);
 const isOwner = (user) => user.role === 'owner';
 
-const ROLE_AR = { owner: 'مالك', admin: 'مشرف (admin)', viewer: 'مشاهد (viewer)' };
-const STATUS_AR = { present: 'حاضر ✓', absent: 'غائب #' };
+const ROLE_AR = Object.assign(Object.create(null), { owner: 'مالك', admin: 'مشرف (admin)', viewer: 'مشاهد (viewer)' }); // دور constructor عرض دالة موروثة (مراجعة 11:26)
+const STATUS_AR = Object.assign(Object.create(null), { present: 'حاضر ✓', absent: 'غائب #' });
 // اسم مشارك بسطر جديد زوّر سطور لوحة كاملة واسم 5000 حرف كسر الإرسال
 // برسالة «جرّب تاني» الحتمية (تدريب 14:56 منفذ): تعقيم عند العرض —
 // سطر واحد وسقف طول — مهما كان مصدر الاسم في القاعدة.

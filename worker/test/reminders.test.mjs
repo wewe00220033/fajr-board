@@ -2100,3 +2100,9 @@ test('حارس الخطة 10:26: تنوين ظرفي خانة معروفة', () 
   assert.equal(normReminderSlot('مسائيًا'), 'evening');
   assert.equal(normReminderSlot('الليليا'), 'evening');
 });
+
+test('حارس الخطة 11:26: خانة constructor/__proto__ مجهولة لا قيمة موروثة', () => {
+  assert.equal(normReminderSlot('constructor'), 'constructor');
+  assert.equal(normReminderSlot('__proto__'), '__proto__');
+  assert.equal(normReminderSlot('صباحي'), 'morning');
+});

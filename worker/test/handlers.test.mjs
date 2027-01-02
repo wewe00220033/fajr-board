@@ -3722,7 +3722,7 @@ test('حارس الخطة: اسم تنسيق-فقط وgrapheme ومفتاح تك
     assert.deepEqual(Object.keys(data.records), ['2026-12-30'], 'تاريخ مستحيل وصل لرد اللوحة');
     assert.ok([...data.participants[0].name].length <= 64, 'اسم اللوحة بلا سقف عند حد القراءة');
   } finally { console.error = origError; }
-  assert.ok(errors.some((e) => e.includes('2026-12-99')), 'سجل التاريخ الفاسد سقط بلا لوج');
+  assert.ok(errors.some((e) => e.includes('invalid date')), 'سجل التاريخ الفاسد سقط بلا لوج'); assert.ok(!errors.some((e) => e.includes('2026-12-99')), 'تاريخ فاسد خام اتطبع في اللوج');
 });
 
 test('حارس الخطة: إعادة adduser لمشرف مشاهدته مقفولة تعلن القيد المحفوظ', async () => {
@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "671"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "678"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 671,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 678,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8591,4 +8591,33 @@ test('حارس الخطة 10:26: هوية مكررة معزولة ودور خف�
   assert.equal(s.showStreaks, false, 'اخفاء بلا همزة لم تُخفِ');
   assert.equal(nameKeyOf('Salim'), nameKeyOf('Salım'), 'ı توأم بلا مميّز');
   assert.equal(nameKeyOf('Layla'), nameKeyOf('łayla'), 'ł توأم بلا مميّز');
+});
+
+test('حارس الخطة 11:26: تاريخ يتيم خام لا يخرج للمشاهدين ولا اللوج وسر قصير يُحجب', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA foreign_keys = OFF'); db.exec('PRAGMA ignore_check_constraints = ON');
+  db.prepare("INSERT INTO records (date, participant_id, status) VALUES ('SECRET-XYZ',77,'present'),('__proto__',78,'present'),('2027-01-02',79,'present')").run();
+  db.exec('PRAGMA ignore_check_constraints = OFF');
+  const DB = { prepare: (sql) => ({ bind(...args) { this.args = args; return this; },
+    async all() { return { results: db.prepare(sql).all(...(this.args ?? [])) }; },
+    async first() { return db.prepare(sql).get(...(this.args ?? [])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(this.args ?? [])); return { success: true, meta: { changes: Number(r.changes) } }; } }) };
+  const logs = []; const orig = console.error; console.error = (...a) => logs.push(a.join(' '));
+  let board; try { board = await getBoardData({ DB }); } finally { console.error = orig; }
+  assert.equal(board.orphanRecordDates['SECRET-XYZ'], undefined, 'تاريخ يتيم خام خرج في الحمولة');
+  assert.equal(board.orphanRecordDates['2027-01-02'], 1, 'يتيم صالح التاريخ ضاع');
+  assert.ok(!logs.join('\n').includes('SECRET-XYZ'), 'تاريخ يتيم خام اتطبع في اللوج');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'Ab3xY9' }, 'xx Ab3xY9 yy'), '«محجوب»', 'سر 6 محارف أفلت من الحجب');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'K7zq' }, 'K7zq'), '«محجوب»', 'سر 4 محارف أفلت من الحجب');
+  assert.match(readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8'), /v\.length >= 4 && \(\(foldSecret\(v\)\.length >= 4/, 'حد إبرة الحجب اترفع عن 4 (طفرة M4)');
+  db.close();
+});
+
+test('حارس الخطة 11:26: حد الاختبارات 678 مثبّت في الأسطح الثلاثة', async () => {
+  const { readFileSync } = await import('node:fs');
+  const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  assert.match(pages, /FAJR_MIN_TESTS: "678"/, 'حد الاختبارات في pages.yml تغير');
 });

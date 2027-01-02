@@ -322,7 +322,7 @@ test('حارس الخطة: مفيش اختبار متخطي وعدد الاخت�
   // الحد مثبّت متقاطعًا في pages.yml: تخفيضه هنا وحده كان يعدّي أخضر
   // ويحذف لحد 45 اختبارًا بصمت (طفرة 05:56 تسربت).
   const floor = Number(pagesWorkflow.match(/FAJR_MIN_TESTS: "(\d+)"/)?.[1]);
-  assert.equal(floor, 675, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(floor, 678, 'حد الاختبارات في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(count >= floor, `عدد الاختبارات نقص: ${count} < ${floor}`);
   // backtick داخل نمط grep في run كان يكسر shell في CI فالنشر واقف من
   // v39 رغم خضرة المحلي (اكتُشف 13:26 بفحص حي): لا backtick في workflows.
@@ -610,7 +610,7 @@ test('حارس الخطة: سجل المهام رتيب ومرآة قواعد ا
   // (تدريب 05:56)؛ المرآة المتعقبة حدّها الأدنى 82 قاعدة متسلسلة
   const mirror = read('سجل-الشغل/حارس-الخطة-مرآة.md');
   const rules = [...mirror.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
-  assert.ok(rules.length >= 1148, `قواعد مرآة الحارس نقصت: ${rules.length} < 1130`); // أرضية متأخرة 95 قاعدة حذفت أحدثها أخضر (مراجعة 07:56)
+  assert.ok(rules.length >= 1152, `قواعد مرآة الحارس نقصت: ${rules.length} < 1130`); // أرضية متأخرة 95 قاعدة حذفت أحدثها أخضر (مراجعة 07:56)
   assert.deepEqual(rules, rules.map((_, i) => i + 1), 'أرقام قواعد الحارس مش متسلسلة من 1');
 });
 
@@ -1363,8 +1363,8 @@ test('حارس الخطة: لا تأكيد تافه وحد أدنى لعدد ا�
   assert.doesNotMatch(allTestSources, floorWeaken, 'إضعاف حد الاختبارات بطرح رقم');
   const floors = {
     'test/agreement.test.mjs': 1608,
-    'worker/test/handlers.test.mjs': 1499,
-    'worker/test/reminders.test.mjs': 352,
+    'worker/test/handlers.test.mjs': 1507,
+    'worker/test/reminders.test.mjs': 355,
     'worker/test/streaks.test.mjs': 271,
   };
   for (const [file, floor] of Object.entries(floors)) {
@@ -2340,7 +2340,7 @@ test('حارس الخطة: أزرار التسجيل ترسل حالتها وح�
   // تخفيض حد عدد المهام في ملف الاختبار وحده عدّى أخضر (طفرة 06:56):
   // الحد مثبّت في pages.yml ويطابق هنا.
   const taskFloor = Number(pagesWorkflow.match(/FAJR_MIN_TASKS: "(\d+)"/)?.[1]);
-  assert.equal(taskFloor, 875, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
+  assert.equal(taskFloor, 879, 'حد المهام في pages.yml اختلف عن حد ملف الاختبار');
   assert.ok(tasks.tasks.length >= taskFloor, 'عدد المهام تحت الحد المتقاطع');
 });
 
@@ -4487,10 +4487,10 @@ test('حارس الخطة 06:56: أرضيات بالفعلي وجرد test-tz م
     'claim-failed خارج أسباب 500 فيضيع الأمر بلا إعادة تسليم');
   // سطر أحدث فحص مربوط بالختم والأعداد (مراجعة 06:56: غاب مرتين رغم الختم)
   const progress = read('سجل-الشغل/progress.md');
-  assert.match(progress, /^آخر تحديث: 2027-01-02 10:26\.$/m, 'ختم progress مش 10:26');
+  assert.match(progress, /^آخر تحديث: 2027-01-02 11:26\.$/m, 'ختم progress مش 11:26');
   const lastCheck = progress.trimEnd().split('\n').at(-1);
-  for (const part of ['فحص 10:26', 'v182', 'حد أدنى 675', '247 اتفاق + 428 worker',
-    'قواعد مهارة 1144–1148']) {
+  for (const part of ['فحص 11:26', 'v182', 'حد أدنى 678', '247 اتفاق + 431 worker',
+    'قواعد مهارة 1149–1152']) {
     assert.ok(lastCheck.includes(part), `سطر أحدث فحص ناقص: ${part}`);
   }
   assert.match(appJs, /fajr-ui v182/, 'نسخة واجهة app.js مش v182');
@@ -4830,10 +4830,10 @@ test('حارس الخطة 13:56: رابط CSS خامل لا يزوّر الحز�
     assert.ok(botJs.includes(`'${alias}'`), `${alias} غائبة من قوائم SQL`);
   }
   const progress = read('سجل-الشغل/progress.md');
-  assert.match(progress, /^آخر تحديث: 2027-01-02 10:26\.$/m, 'ختم progress مش 10:26');
+  assert.match(progress, /^آخر تحديث: 2027-01-02 11:26\.$/m, 'ختم progress مش 11:26');
   const lastCheck = progress.trimEnd().split('\n').at(-1);
-  for (const part of ['فحص 10:26', 'v182', 'حد أدنى 675', '247 اتفاق + 428 worker',
-    'قواعد مهارة 1144–1148']) {
+  for (const part of ['فحص 11:26', 'v182', 'حد أدنى 678', '247 اتفاق + 431 worker',
+    'قواعد مهارة 1149–1152']) {
     assert.ok(lastCheck.includes(part), `سطر أحدث فحص ناقص: ${part}`);
   }
   assert.match(appJs, /fajr-ui v182/, 'نسخة واجهة app.js مش v182');
@@ -5352,7 +5352,7 @@ test('حارس الخطة 07:56: ال لا تدمر حشوًا وasync مرفو�
   assert.deepEqual([...sb.r], [false, true], 'app.js async عدّى هوية حزمة فيعلق التحميل');
   assert.match(appJs, /replace\(\/vv\/g, 'w'\)\.replace\(\/cl\/g, 'd'\)/, 'طيّات vv/cl لم تصل مفتاح أسماء الويب');
   assert.match(appJs, /replace\(\/5\/g, 's'\)/, 'طيّ 5/S لم يصل مفتاح أسماء الويب');
-  assert.match(pagesWorkflow, /FAJR_MIN_RULES: "1148"/, 'أرضية مرآة القواعد بلا نظير CI');
+  assert.match(pagesWorkflow, /FAJR_MIN_RULES: "1152"/, 'أرضية مرآة القواعد بلا نظير CI');
   assert.match(appJs, /fajr-ui v182/);
   assert.match(serviceWorker, /fajr-board-v182/);
 });
