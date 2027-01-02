@@ -1,4 +1,4 @@
-/* fajr-ui v171
+/* fajr-ui v172
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -1645,6 +1645,7 @@ function wireEvents() {
   const paintThemeBtn = () => {
     const dark = document.documentElement.dataset.theme === 'dark';
     themeBtn.textContent = dark ? '☀ فاتح' : '🌙 غامق';
+    themeBtn.setAttribute('aria-pressed', String(dark)); // النص يسمّي الهدف لا الحالة (مراجعة 04:56)
     // شريط حالة PWA يتبع الثيم: كان ثابتًا غامقًا حتى في الفاتح (مراجعة 04:26)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#14161a' : '#f6f1e7');
   };

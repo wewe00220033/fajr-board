@@ -556,6 +556,7 @@ export default {
           && secrets.every((s) => typeof s === 'string' && s)
           && new Set(secrets).size === secrets.length
           && /^[1-9]\d*:[A-Za-z0-9_-]+$/.test(secrets[2])
+          && /^[A-Za-z0-9_-]{1,256}$/.test(secrets[3]) // صيغة secret_token عند Telegram؛ غيرها يموت البوت وreadiness خضراء (مراجعة 04:56)
           && !secrets.some((s) => secretIsPublic(env, s))
           // روابط/أوامر موجهة مكسورة وreadiness خضراء (مراجعة 06:26):
           // BOARD_URL/ALLOWED_ORIGIN صالحان معًا وBOT_USERNAME بصيغة بوت.

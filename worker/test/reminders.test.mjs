@@ -1935,3 +1935,13 @@ test('حارس الخطة 04:26: تبكير cron ثوانٍ عند آخر الن
   const far = await runReminders({ ...env, DB: DB2 }, new Date('2027-01-01T08:00:00Z'), okFetch, Date.parse('2027-01-01T09:00:00Z'));
   assert.equal(far.hour, 10, 'جدولة مستقبلية بعيدة قُبلت كوقت فعّال');
 });
+
+test('حارس الخطة 04:56: خانة كساعة وميزانية أسماء 3500', async () => {
+  assert.equal(normReminderSlot('10'), 'morning');
+  assert.equal(normReminderSlot('21:00'), 'evening');
+  assert.equal(normReminderSlot('٩'), 'morning');
+  assert.equal(normReminderSlot('12'), '12', 'خارج النافذتين تبقى مجهولة');
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/reminders.js', import.meta.url), 'utf8');
+  assert.match(src, /used \+ name\.length \+ 2 > 3500/, 'ميزانية أسماء التذكير مش 3500');
+});

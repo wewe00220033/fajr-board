@@ -698,8 +698,8 @@ export async function getSettings(env) {
     if (conflictKeys.has(key)) return false;
     if (raw[key] === undefined) return SETTING_DEFAULTS[key];
     const v = foldNd(String(raw[key]).trim().normalize('NFKC').toLowerCase()); // Nd غير عربية وｔｒｕｅ أخفيا بتشخيص ناقص (مراجعة 01:26)
-    if (['1', 'true', 'yes', 'on', 'نعم', 'صح', 'شغال', 'ظاهر', 'مفعل', 'مفعّل'].includes(v)) return true; // قيم إظهار طبيعية أخفت بتشخيص (مراجعة 01:26)
-    if (['0', 'false', '', 'no', 'off', 'لا', 'مخفي'].includes(v)) return false;
+    if (['1', 'true', 'yes', 'on', 'نعم', 'صح', 'شغال', 'ظاهر', 'ظاهرة', 'إظهار', 'مفعل', 'مفعّل', 'مفعلة', 'مفعّلة'].includes(v)) return true; // قيم إظهار طبيعية أخفت بتشخيص (مراجعة 01:26)
+    if (['0', 'false', '', 'no', 'off', 'لا', 'مخفي', 'مخفية', 'إخفاء', 'معطل', 'معطلة', 'معطّلة'].includes(v)) return false;
     boolInvalidKeys.add(key);
     console.error('settings bool value unknown, hidden:', key);
     return false;

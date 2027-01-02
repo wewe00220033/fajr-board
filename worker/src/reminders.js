@@ -36,6 +36,10 @@ export const normReminderSlot = (v) => {
   if (SLOT_TABLE[bare]) return SLOT_TABLE[bare];
   // فارسية ۱/۲ وصفر بادئ 01 كررا التذكير (مراجعة 23:56): طيّ النظامين وقبول أصفار بادئة.
   const digits = bare.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).replace(/^#/, '').replace(/([12])(?:st|nd)$/, '$1'); // #1/1st كررا التذكير (مراجعة 00:56)
+  // خانة مكتوبة كساعة («10»/«21:00»/«٩») كررت التذكير (تدريب 04:56):
+  // ساعة داخل نافذة معروفة غير ملتبسة، وخارجها تبقى مجهولة.
+  const hourMatch = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?::[0-5]\d)?$/);
+  if (hourMatch) { const h = Number(hourMatch[1]); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; }
   if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
   if (/^0*2$/.test(digits) || digits === 'second') return 'evening';
   // «مرة وحدة» دارجة «مرة واحدة» الملتبسة حُسمت صباحية عبر وحدة

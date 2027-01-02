@@ -60,5 +60,4 @@ DATABASE_ID = "adf55a6d-a47f-4b5d-93bc-850f9d8c0c2f"
 #   VIEW_TOKEN          توكن رابط المشاهدة GET /api/board?view=...
 #   OWNER_TELEGRAM_ID   رقم تليجرام المالك (أرقام فقط)
 #   WEBHOOK_SECRET      سر عشوائي يتحقق منه الـ webhook
-# وبعد النشر، ربط الـ webhook (مرة واحدة، بنفس WEBHOOK_SECRET):
-#   https://api.telegram.org/bot<BOT_TOKEN>/setWebhook?url=https://<worker>/telegram/webhook&secret_token=<WEBHOOK_SECRET>
+# وبعد النشر، ربط الـ webhook مرة واحدة بخطوة SETUP.md الآمنة (لا سر في رابط ولا سطر أمر).

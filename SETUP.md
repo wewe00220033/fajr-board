@@ -130,7 +130,7 @@
    { printf 'url = "https://api.telegram.org/bot%s/setWebhook"\n' "$BOT_TOKEN"
      printf 'data = "url=<WORKER_URL>/telegram/webhook"\n'
      printf 'data = "allowed_updates=[\"message\",\"edited_message\",\"callback_query\"]"\n'
-     printf 'data = "secret_token=%s"\n' "$WEBHOOK_SECRET"
+     printf 'data-urlencode = "secret_token=%s"\n' "$WEBHOOK_SECRET"
    } | curl -s -K -
    unset BOT_TOKEN WEBHOOK_SECRET
    ```
