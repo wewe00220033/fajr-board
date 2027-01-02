@@ -1918,3 +1918,20 @@ test('حارس الخطة 03:56: مرة وحدة ملتبسة ومرة واحد�
   assert.equal(normReminderSlot('مرة وحدة مسائي'), 'evening', 'مرة وحدة مسائي بقيت ملتبسة');
   assert.equal(normReminderSlot('مرة واحدة بس'), 'مرة واحدة بس', 'مرة واحدة بس حُسمت');
 });
+
+test('حارس الخطة 04:26: تبكير cron ثوانٍ عند آخر النافذة لا يضيّع التذكير', async () => {
+  // تدريب 04:26 منفذ: تشغيلة 10:59:50 قاهرة مجدولة 11:00 (ساعة
+  // 2027-01-01 الصباحية) صُنفت not-due وضاع التذكير بلا تعويض.
+  const { DB } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const okFetch = async (url, init) => new Response(JSON.stringify({
+    ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1,
+      text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } },
+  }), { headers: { 'content-type': 'application/json' } });
+  const early = await runReminders(env, new Date('2027-01-01T08:59:50Z'), okFetch, Date.parse('2027-01-01T09:00:00Z'));
+  assert.equal(early.hour, 11, 'تبكير 10 ثوانٍ لم يُحسب بساعة الجدولة');
+  assert.equal(early.sent, true, 'تذكير آخر النافذة ضاع بتبكير ثوانٍ');
+  const { DB: DB2 } = reminderDb([{ telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1, active: 1 }]);
+  const far = await runReminders({ ...env, DB: DB2 }, new Date('2027-01-01T08:00:00Z'), okFetch, Date.parse('2027-01-01T09:00:00Z'));
+  assert.equal(far.hour, 10, 'جدولة مستقبلية بعيدة قُبلت كوقت فعّال');
+});

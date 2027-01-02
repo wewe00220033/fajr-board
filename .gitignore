@@ -40,3 +40,10 @@ credentials*.json
 *.har
 id_ed25519*
 id_ecdsa*
+*.sql
+!worker/schema.sql
+secrets.*
+secret.*
+token.*
+*.ppk
+*.kdbx

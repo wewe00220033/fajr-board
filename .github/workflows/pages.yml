@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -37,7 +39,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "643"
+          FAJR_MIN_TESTS: "645"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -53,9 +55,9 @@ jobs:
       # وحده عدّى أخضر (طفرة M5 فحص 23:26 تسربت).
       - name: Minimum assertion floors
         env:
-          FAJR_MIN_ASSERTS_AGREEMENT: "1525"
+          FAJR_MIN_ASSERTS_AGREEMENT: "1534"
           FAJR_MIN_ASSERTS_HANDLERS: "1450"
-          FAJR_MIN_ASSERTS_REMINDERS: "291"
+          FAJR_MIN_ASSERTS_REMINDERS: "294"
           FAJR_MIN_ASSERTS_STREAKS: "258"
         run: |
           test "$(grep -o 'assert\.' test/agreement.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_AGREEMENT"
@@ -64,7 +66,7 @@ jobs:
           test "$(grep -o 'assert\.' worker/test/streaks.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_STREAKS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "853"
+          FAJR_MIN_TASKS: "862"
         run: |
           test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
@@ -82,6 +84,8 @@ jobs:
       TZ: ${{ matrix.tz }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -107,6 +111,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -200,7 +206,8 @@ jobs:
             const u = new URL(apiBase);
             ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !/[?#\\]/.test(apiBase) && !/\s/.test(apiBase)
               && !u.username && !u.password
-              && typeof viewToken === 'string' && viewToken.length > 0 && !/\s/.test(viewToken) && viewToken.isWellFormed();
+              && typeof viewToken === 'string' && viewToken.length > 0 && !/\s/.test(viewToken) && viewToken.isWellFormed()
+              && !/example/i.test(u.hostname) && !/PUT_|PLACEHOLDER/i.test(viewToken); // قيم المثال الحرفية كانت تعدّي خضراء (مراجعة 04:26)
           } catch { ok = false; }
           if (!ok) {
             console.error('::error::config.js دلاليًا غلط (apiBase لازم أصل https بجذر فقط والتوكن بلا بياض) — النشر واقف');

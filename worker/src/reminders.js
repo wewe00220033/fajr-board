@@ -268,7 +268,9 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // يُتجاهل (تدريب 10:56 منفذ): سماح ساعتين بقرار وقت الجدولة،
   // والاكتمال يُقرأ لحظة التنفيذ فلا إرسال بعد اكتمال فعلي.
   const schedMs = typeof scheduledTime === 'number' ? scheduledTime : Date.parse(scheduledTime ?? '');
-  const effectiveNow = Number.isFinite(schedMs) && now.getTime() - schedMs >= 0 && now.getTime() - schedMs <= 2 * 3600e3
+  // تبكير ثوانٍ عند آخر النافذة ضيّع التذكير بلا تعويض (تدريب 04:26):
+  // سماح انحراف 5 دقائق للأمام، وأبعد من كده جدولة مستقبلية تُتجاهل.
+  const effectiveNow = Number.isFinite(schedMs) && now.getTime() - schedMs >= -5 * 60e3 && now.getTime() - schedMs <= 2 * 3600e3
     ? new Date(schedMs) : now;
   const { date, hour } = cairoNowParts(effectiveNow);
   // سماح التأخير رجع بقرار الاستحقاق لوقت الجدولة فضيّع خانة مستحقة
