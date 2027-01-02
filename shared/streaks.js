@@ -169,7 +169,7 @@ export function normalizeStatus(value) {
     const suffix2 = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري', ' الحمد لله', ' الحمدلله', ' لله الحمد', ' بفضل الله']
       .find((s) => stripped.endsWith(s) && stripped.length > s.length);
     if (suffix2) { stripped = stripped.slice(0, -suffix2.length).trim(); moved = true; }
-    if (stripped.startsWith('ال') && STATUS_ALIASES.has(stripped.slice(2))) { stripped = stripped.slice(2); moved = true; }
+    if (stripped.startsWith('ال') && (STATUS_ALIASES.has(stripped.slice(2)) || stripped.slice(2).startsWith('ال') || ['النهارده ','النهاردة ','اليوم ','هو ','هي ','هم ','هن ','أنا ','انا ','إحنا ','احنا ','نحن ','كان ','كانت ','كانوا ','كنت ','كنا ','كنتم ','كنتن ','أكيد ','اكيد ','طبعا ','طبعًا ','فعلا ','فعلًا ','خلاص ','الحمد لله ','الحمدلله ','لله الحمد ','بفضل الله '].some((f) => stripped.slice(2).startsWith(f)))) { stripped = stripped.slice(2); moved = true; } // ال+حشو: SQL عرفتها وJS جهلتها فخلية عالقة (مراجعة 05:26)
     if (!moved) break;
     const hit = STATUS_ALIASES.get(stripped);
     if (hit) return hit;

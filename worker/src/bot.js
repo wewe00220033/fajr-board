@@ -1297,9 +1297,10 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
   // (مراجعة 06:26 منفذة): المتأخر الناقص بس يُسمّى ناقصًا.
   const late = [];
   for (const x of lateAll) {
-    const st = await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))')
-      .bind(date, x.id, x.id).first().catch(() => null);
-    if (normalizeStatus(dbText(st?.status) ?? st?.status) !== 'present') late.push(x); // BLOB حاضر أُعلن ناقصًا كاذبًا (تدريب 04:56)
+    const rows = await env.DB.prepare('SELECT status FROM records WHERE CAST(date AS TEXT) = ? AND (participant_id = ? OR CAST(participant_id AS TEXT) = CAST(? AS TEXT))')
+      .bind(date, x.id, x.id).all().then((r) => r.results ?? []).catch(() => []);
+    // أول صف بس أخفى تعارض present+absent فأُعلن اكتمال فوق خلية معزولة (مراجعة 05:26)
+    if (!(rows.length && rows.every((st) => normalizeStatus(dbText(st?.status) ?? st?.status) === 'present'))) late.push(x);
   }
   // معزول ظهر أثناء الحلقة اختفى من isolated وlate معًا فأُعلن نجاح
   // كلي ثم حذّرت الشاشة التالية (مراجعة 13:26): إعادة حساب من after.
@@ -1564,9 +1565,10 @@ export function allowedOrigin(env) {
 }
 
 export function safeBoardUrl(env) {
-  if (!env.BOARD_URL || !rawUrlIdentityOk(String(env.BOARD_URL), ['/fajr-board/', '/fajr-board'])) return null;
+  const rawBoard = String(env.BOARD_URL ?? '').trim(); // بياض طرفي كسر الزر بلا تشخيص بياض (مراجعة 05:26)
+  if (!rawBoard || !rawUrlIdentityOk(rawBoard, ['/fajr-board/', '/fajr-board'])) return null;
   try {
-    const url = new URL(env.BOARD_URL);
+    const url = new URL(rawBoard);
     if (url.protocol !== 'https:') return null;
     if (url.username || url.password || url.search || url.hash) return null;
     if (url.pathname !== '/fajr-board/' && url.pathname !== '/fajr-board') return null;

@@ -1945,3 +1945,23 @@ test('حارس الخطة 04:56: خانة كساعة وميزانية أسماء
   const src = readFileSync(new URL('../src/reminders.js', import.meta.url), 'utf8');
   assert.match(src, /used \+ name\.length \+ 2 > 3500/, 'ميزانية أسماء التذكير مش 3500');
 });
+
+test('حارس الخطة 05:26: انتقال توقيت مصر 2027 وبياض BOARD_URL', async () => {
+  const { safeBoardUrl } = await import('../src/bot.js');
+  const env = { BOARD_URL: ' https://wewe00220033.github.io/fajr-board/\n', ALLOWED_ORIGIN: 'https://wewe00220033.github.io' };
+  assert.equal(safeBoardUrl(env), 'https://wewe00220033.github.io/fajr-board/', 'بياض طرفي كسر زر اللوحة');
+  // ساعة محذوفة 2027-04-30 وساعة مكررة 2027-10-28 (تدريب 05:26 صمد): تثبيت انحدار.
+  const hoursOn = (date) => {
+    const seen = [];
+    const start = Date.parse(`${date}T00:00:00Z`) - 12 * 3600000;
+    for (let h = 0; h < 48; h++) {
+      const p = cairoNowParts(new Date(start + h * 3600000));
+      if (p.date === date) seen.push(p.hour);
+    }
+    return seen;
+  };
+  assert.equal(hoursOn('2027-04-30').length, 23, 'يوم الساعة المحذوفة مش 23 ساعة قاهرة');
+  const repeated = hoursOn('2027-10-28');
+  assert.equal(repeated.length, 25, 'يوم الساعة المكررة مش 25 ساعة قاهرة');
+  assert.equal(repeated.filter((h) => h === 23).length, 2, 'ساعة 23 مش مكررة في نهاية التوقيت الصيفي');
+});

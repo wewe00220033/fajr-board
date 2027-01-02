@@ -1,4 +1,4 @@
-/* fajr-ui v172
+/* fajr-ui v173
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -39,7 +39,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isValidKey(key) {
-  if (typeof key !== 'string' || !DATE_RE.test(key)) return false;
+  if (typeof key !== 'string' || !DATE_RE.test(key) || key.startsWith('0000-')) return false; // سنة صفر صالحة واجهةً ومرفوضة خادمًا ومشيت 740 ألف يوم (مراجعة 05:26)
   const d = parseKey(key);
   return toKey(d) === key;
 }
@@ -353,7 +353,7 @@ function normalizeBoard(data, demo = false) {
             if (filler) { rest = rest.slice(filler.length).trim(); moved = true; }
             const suffix = suffixList.find((s) => rest.endsWith(s) && rest.length > s.length);
             if (suffix) { rest = rest.slice(0, -suffix.length).trim(); moved = true; }
-            if (rest.startsWith('ال') && aliasTable[rest.slice(2)]) { rest = rest.slice(2); moved = true; }
+            if (rest.startsWith('ال') && (aliasTable[rest.slice(2)] || rest.slice(2).startsWith('ال') || ['النهارده ','النهاردة ','اليوم ','هو ','هي ','هم ','هن ','أنا ','انا ','إحنا ','احنا ','نحن ','كان ','كانت ','كانوا ','كنت ','كنا ','كنتم ','كنتن ','أكيد ','اكيد ','طبعا ','طبعًا ','فعلا ','فعلًا ','خلاص ','الحمد لله ','الحمدلله ','لله الحمد ','بفضل الله '].some((f) => rest.slice(2).startsWith(f)))) { rest = rest.slice(2); moved = true; } // ال+حشو كـshared/SQL (مراجعة 05:26)
             if (!moved) break;
             if (aliasTable[rest]) return aliasTable[rest];
           }

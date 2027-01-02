@@ -166,7 +166,7 @@ export function missingNames(participants, dayRecords) {
   return missingIds.map((id) => byId.get(String(id)) ?? String(id));
 }
 
-function reminderText(date, missing, isolatedCount = 0, lateDay = false) {
+function reminderText(date, missing, isolatedCount = 0, lateDay = false, hasBoard = true) {
   // أسماء الناقصين بلا سقف تجاوزت حد Telegram 4096 عند النمو فمات
   // التذكير حتميًا كل ساعة (تدريب 17:14 منفذ): قصّ معلن بعدد الباقي.
   const shown = [];
@@ -182,7 +182,7 @@ function reminderText(date, missing, isolatedCount = 0, lateDay = false) {
     missing.length ? `اللي لسه ما اتسجلوش (${missing.length}): ${shown.join('، ')}${rest > 0 ? ` … و${rest} تانيين` : ''}` : 'كل المرئيين مسجلين.',
     // معزول هوية كان يطلع «(0): » بفراغ وأزرار لا تصلحه (مراجعة 11:26)
     ...(isolatedCount ? [`⚠️ وفيه ${isolatedCount} مشارك معزول لتعارض هوية في القاعدة — محتاج إصلاح من المالك.`] : []),
-    'سجّلهم من الزراير تحت أو من اللوحة.',
+    hasBoard ? 'سجّلهم من الزراير تحت أو من اللوحة.' : 'سجّلهم من الزراير تحت. ⚠️ زر اللوحة غايب: BOARD_URL مكسور أو غير مضبوط — محتاج إصلاح من المالك.', // نص وعد بلوحة بلا زر وكسر إعداد صامت في قناة التذكير (تدريب 05:26)
   ].join('\n');
 }
 
@@ -562,7 +562,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-recipients', recipients, failures: [], releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
+  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env));
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
   let saw429 = false; // 429 بلا retry_after حظر قائم برضه (مراجعة 18:56)
@@ -595,7 +595,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
         completedDuringDelivery = true;
         break;
       }
-      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
+      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env));
     } else {
       seenRecipients += 1;
     }
@@ -619,7 +619,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       if (dayCompleteness(lastFresh.participants, lastFresh.records[date]).complete && !(lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length)) {
         completedDuringDelivery = true; break;
       }
-      text = reminderText(date, missingNames(lastFresh.participants, lastFresh.records[date]), lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date);
+      text = reminderText(date, missingNames(lastFresh.participants, lastFresh.records[date]), lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env));
     }
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);

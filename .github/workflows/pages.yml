@@ -39,7 +39,7 @@ jobs:
       # في agreement.test.mjs وحده كان يعدّي أخضر (طفرة 05:56 تسربت).
       - name: Minimum test count floor
         env:
-          FAJR_MIN_TESTS: "647"
+          FAJR_MIN_TESTS: "649"
         run: |
           count=$(grep -rhoE "^test\(['\"]" test worker/test --include='*.test.mjs' | wc -l)
           test "$count" -ge "$FAJR_MIN_TESTS"
@@ -55,9 +55,9 @@ jobs:
       # وحده عدّى أخضر (طفرة M5 فحص 23:26 تسربت).
       - name: Minimum assertion floors
         env:
-          FAJR_MIN_ASSERTS_AGREEMENT: "1543"
+          FAJR_MIN_ASSERTS_AGREEMENT: "1554"
           FAJR_MIN_ASSERTS_HANDLERS: "1450"
-          FAJR_MIN_ASSERTS_REMINDERS: "299"
+          FAJR_MIN_ASSERTS_REMINDERS: "303"
           FAJR_MIN_ASSERTS_STREAKS: "258"
         run: |
           test "$(grep -o 'assert\.' test/agreement.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_AGREEMENT"
@@ -66,7 +66,7 @@ jobs:
           test "$(grep -o 'assert\.' worker/test/streaks.test.mjs | wc -l)" -ge "$FAJR_MIN_ASSERTS_STREAKS"
       - name: Minimum task count floor
         env:
-          FAJR_MIN_TASKS: "864"
+          FAJR_MIN_TASKS: "866"
         run: |
           test "$(python3 -c 'import json;print(len(json.load(open("سجل-الشغل/tasks.json"))["tasks"]))')" -ge "$FAJR_MIN_TASKS"
 
@@ -204,7 +204,7 @@ jobs:
           let ok = false;
           try {
             const u = new URL(apiBase);
-            ok = u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !/[?#\\]/.test(apiBase) && !/\s/.test(apiBase)
+            ok=u.protocol==='https:'&&/^\/+$/.test(u.pathname) && !u.search && !u.hash && !/[?#\\]/.test(apiBase) && !/\s/.test(apiBase)
               && !u.username && !u.password
               && typeof viewToken === 'string' && viewToken.length > 0 && !/\s/.test(viewToken) && viewToken.isWellFormed()
               && !/example/i.test(u.hostname) && !/PUT_|PLACEHOLDER/i.test(viewToken); // قيم المثال الحرفية كانت تعدّي خضراء (مراجعة 04:26)

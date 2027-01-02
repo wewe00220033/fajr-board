@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v172';
+const CACHE = 'fajr-board-v173';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=172',
-  'app.js?v=172',
+  'styles.css?v=173',
+  'app.js?v=173',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -120,7 +120,11 @@ const bundleVersionOk = (html, version) => {
         (_, n) => ({ tab: '\t', newline: '\n', colon: ':', sol: '/', equals: '=', quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' })[n]);
     if (/http-equiv\s*=\s*["']?\s*(?:refresh|content-security-policy)\b/.test(tag)) return false;
   }
-  if (/<plaintext(?=[\s/>])/i.test(bare)) return false; // بقية المستند نص فالمراجع بعده لا تُجلب (مراجعة 12:56)
+  if (/<plaintext(?=[\s/>])/i.test(bare)) return false;
+  // مرجعان في سياق أجنبي (svg/math) أو script ذاتي الإغلاق لا يُنفَّذان
+  // فحزمة بلا JS/CSS زوّرت هوية سليمة (مراجعة 05:26): رفض صريح.
+  if (/<(svg|math)(?=[\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*>(?:(?!<\/\1\s*>)[\s\S])*?<(script|link)(?=[\s/>])/i.test(bare)) return false;
+  if (/<script\b(?:[^>"']|"[^"]*"|'[^']*')*\/>/i.test(bare)) return false; // بقية المستند نص فالمراجع بعده لا تُجلب (مراجعة 12:56)
   const refs = [];
   const tagRe = /<(script|link)(?=[\s/>])/gi;
   let tm;
