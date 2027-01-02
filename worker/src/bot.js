@@ -215,7 +215,7 @@ export const statusNormSql = (col) => {
   // كل Cf في BMP + U+061D/U+034F كـnormalizeStatus: غائب+U+061D/U+2064
   // سقط مجهولًا وانقلب بلا تأكيد (مراجعة 00:56)
   const cf = [0x00AD,0x0600,0x0601,0x0602,0x0603,0x0604,0x0605,0x061C,0x06DD,0x070F,0x0890,0x0891,0x08E2,0x180E,
-    ...Array.from({ length: 16 }, (_, i) => 0x200B + i),
+    ...Array.from({ length: 5 }, (_, i) => 0x200B + i), // 200B–200F فقط: مدى 16 ابتلع شرطات –/— ترقيمًا ليس Cf فاختلف SQL يقينًا عن JS مجهولًا (مراجعة 11:56)
     ...Array.from({ length: 5 }, (_, i) => 0x202A + i),
     ...Array.from({ length: 5 }, (_, i) => 0x2060 + i),
     ...Array.from({ length: 10 }, (_, i) => 0x2066 + i),
@@ -245,7 +245,7 @@ export const statusNormSql = (col) => {
   const trimSet = `${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226)`;
   // «نام بدري» ملتبسة حسمها تجريد الظرف يقينًا في SQL كـJS (مراجعة 09:56)
   const ambiguousSleep = `'نام','نايم','نامت','نايمة','نمت','نمنا','صحي','صحيت','صحينا','قام','قامت','قاموا','قمنا','قمت'`;
-  let expr = `(SELECT CASE WHEN (s LIKE '% بدري' AND substr(s, 1, length(s) - 5) IN (${ambiguousSleep})) OR (s LIKE '% متأخر' AND substr(s, 1, length(s) - 6) IN (${ambiguousSleep})) THEN char(1) WHEN s LIKE '%..%' OR s LIKE '%…%' OR rtrim(s, ${trimSet}) GLOB '-[0-9]' OR rtrim(s, ${trimSet}) GLOB '-[٠-٩]' OR rtrim(s, ${trimSet}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(s, ${trimSet})) END FROM (SELECT ${unbracketed} AS s))`;
+  let expr = `(SELECT CASE WHEN (s LIKE '% بدري' AND substr(s, 1, length(s) - 5) IN (${ambiguousSleep})) OR (s LIKE '% متأخر' AND substr(s, 1, length(s) - 6) IN (${ambiguousSleep})) THEN char(1) WHEN s LIKE '%..%' OR s LIKE '%…%' OR rtrim(ltrim(s, ${SQL_WS}), ${trimSet}) GLOB '-[0-9]' OR rtrim(ltrim(s, ${SQL_WS}), ${trimSet}) GLOB '-[٠-٩]' OR rtrim(ltrim(s, ${SQL_WS}), ${trimSet}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(s, ${trimSet})) END FROM (SELECT ${unbracketed} AS s))`;
   const fillers = ['النهارده ', 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا ', 'كنت ', 'كنا ', 'كنتم ', 'كنتن ', 'أكيد ', 'اكيد ', 'طبعا ', 'طبعًا ', 'فعلا ', 'فعلًا ', 'خلاص ', 'الحمد لله ', 'الحمدلله ', 'لله الحمد ', 'بفضل الله ', 'لسه '] /* لسه حشو مصري سقط مجهولًا فانقلب الغياب حاضرًا بلا تأكيد (مراجعة 08:26) */ /* كنت/أكيد/طبعًا حشو طبيعي سقط مجهولًا فانقلب الغياب حاضرًا (مراجعة 01:26) */;
   const suffixes = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' عن الصبح', ' الصبح', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري', ' الحمد لله', ' الحمدلله', ' لله الحمد', ' بفضل الله', ' لسه'] /* لسه لاحقة كالحشو (مراجعة 08:26) */; // لواحق توكيد/ظرف كـJS (مراجعة 02:26)
   for (let layer = 0; layer < 9; layer += 1) { // طبقات 3 قصّرت عن عمق JS 9 فاختلفت الحقيقة عند 4 لواحق (مراجعة 01:56)
@@ -3325,9 +3325,12 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
           ...(late.length ? [`اتضاف ${late.length} ولسه ناقص`] : []),
           ...(isolated.length ? [`${isolated.length} معزول هوية`] : []),
         ];
+        // زر all قديم من تذكير أمس إجابته بلا تاريخ فيظن المشرف النهاردة
+        // اتسجل، عكس set اللي يسمّي «مش النهاردة» (تدريب 11:56 منفذ)
+        const allDateNote = date === cairoNowParts().date ? '' : ` ليوم ${date} — مش النهاردة`;
         const allAnswered = await answerCallback(allParts.length
-          ? `${failed.length ? '⚠️' : '✅'} اتسجل حاضر (${count}) — ${allParts.join('، و')}.`
-          : count ? `اتسجل الكل حاضر (${count}) ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
+          ? `${failed.length ? '⚠️' : '✅'} اتسجل حاضر (${count})${allDateNote} — ${allParts.join('، و')}.`
+          : count ? `اتسجل الكل حاضر (${count})${allDateNote} ✅` : '⚠️ مفيش مشاركين نشطين — ما اتسجلش حد.');
         if (!allAnswered) return { handled: true, reason: 'rate-limited' };
         const screen = await recordScreen(env, date);
         await reply(env, ctx, screen.text, screen.replyMarkup, fetchFn);

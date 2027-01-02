@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "678"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "679"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 678,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 679,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8616,8 +8616,32 @@ test('حارس الخطة 11:26: تاريخ يتيم خام لا يخرج للم
   db.close();
 });
 
-test('حارس الخطة 11:26: حد الاختبارات 678 مثبّت في الأسطح الثلاثة', async () => {
+test('حارس الخطة 11:56: حد الاختبارات 679 مثبّت في الأسطح الثلاثة', async () => {
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "678"/, 'حد الاختبارات في pages.yml تغير');
+  assert.match(pages, /FAJR_MIN_TESTS: "679"/, 'حد الاختبارات في pages.yml تغير');
+});
+
+test('حارس الخطة 11:56: موقّع محاط ببياض وشرطة –/— مجهولان في SQL كـJS وإجابة all القديمة تسمّي التاريخ', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { normalizeStatus } = await import('../../shared/streaks.js');
+  const db = new DatabaseSync(':memory:');
+  for (const v of [' -1 ', '\t-0\t', ' -١ ', 'غير – حاضر', 'حاضر — أكيد']) {
+    assert.equal(normalizeStatus(v), null, `${JSON.stringify(v)} يقين في JS`);
+    const n = db.prepare(`SELECT ${statusNormSql('?')} AS n`).get(v).n;
+    assert.ok(!['1', '0', '١', 'حاضر', 'غير حاضر'].includes(n), `${JSON.stringify(v)} يقين في SQL: ${n}`);
+  }
+  assert.equal(db.prepare(`SELECT ${statusNormSql('?')} AS n`).get('غير - حاضر').n, 'غير حاضر', 'فاصل الشرطة العادية اتكسر');
+  db.close();
+  const fake = fakeDb();
+  const calls = [];
+  const fetchFn = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(options?.body ?? '{}').text, chat: { id: JSON.parse(options?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+  };
+  await handleUpdate(
+    { callback_query: { id: 'cb-all-old', from: { id: 999 }, data: 'all:2026-12-22', message: { message_id: 12, chat: { id: 999, type: 'private' } } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
+  const answer = calls.find((c) => c.url.endsWith('/answerCallbackQuery'));
+  assert.match(answer?.body.text ?? '', /2026-12-22.*مش النهاردة/, 'إجابة all ليوم فات بلا تسمية تاريخ');
 });
