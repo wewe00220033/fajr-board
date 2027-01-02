@@ -38,8 +38,12 @@ export const normReminderSlot = (v) => {
   const digits = bare.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).replace(/^#/, '').replace(/([12])(?:st|nd)$/, '$1'); // #1/1st كررا التذكير (مراجعة 00:56)
   // خانة مكتوبة كساعة («10»/«21:00»/«٩») كررت التذكير (تدريب 04:56):
   // ساعة داخل نافذة معروفة غير ملتبسة، وخارجها تبقى مجهولة.
+  const glued = bare.match(/^(?:slot|reminder)([12])$/) ?? bare.match(/^(morning|evening)([12])$/); // slot2/evening2 ملزوقة كررت التذكير (مراجعة 07:56)
+  if (glued) { const byNum = glued[glued.length - 1] === '1' ? 'morning' : 'evening'; if (glued.length === 2 || glued[1] === byNum) return byNum; return s; } // morning2 متعارضة ملتبسة
   const hourMatch = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?::[0-5]\d)?$/);
   if (hourMatch) { const h = Number(hourMatch[1]); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; }
+  const ampm = t.match(/^(\d{1,2})(?::[0-5]\d)?\s*(am|pm|a\.m|p\.m)$/); // 9pm ملزوقة كررت التذكير (مراجعة 07:56)
+  if (ampm) { const h = Number(ampm[1]); if (h >= 1 && h <= 12) return ampm[2].startsWith('a') ? 'morning' : 'evening'; }
   if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
   if (/^0*2$/.test(digits) || digits === 'second') return 'evening';
   // «مرة وحدة» دارجة «مرة واحدة» الملتبسة حُسمت صباحية عبر وحدة
@@ -338,7 +342,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // التذكير وزوّرت الفوات (مراجعة 21:26): تطبيع واحد للخانة والتاريخ.
   // خانة fullwidth (ｍｏｒｎｉｎｇ) بلا NFKC أرسلت تذكيرًا مكررًا (مراجعة 21:56)
   const normSlot = normReminderSlot; // سجل BLOB كرر التذكير (مراجعة 03:26)؛ ترقيم طرفي morning. كرره (مراجعة 09:26)
-  const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC')
+  const normLogDate = (v) => (dbText(v) ?? '').normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-') // شرطة مطبعية en-dash في تاريخ سجل كررت التذكير (مراجعة 07:56)
     .replace(/[٠-٩۰-۹]/g, (d) => String(d.codePointAt(0) % 16)) // أرقام عربية/فارسية كـnormDateSql (تدريب 08:56)
     .replace(/[\p{Default_Ignorable_Code_Point}]/gu, '').trim()
     .replace(/^[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+|[\s()\[\]{}<>«»\x22\x27.!؟?،,؛;:…]+$/gu, '') // (2027-01-01) كرر التذكير (مراجعة 09:56)

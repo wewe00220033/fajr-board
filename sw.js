@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v176';
+const CACHE = 'fajr-board-v177';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=176',
-  'app.js?v=176',
+  'styles.css?v=177',
+  'app.js?v=177',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -181,6 +181,7 @@ const bundleVersionOk = (html, version) => {
       const close = bare.toLowerCase().indexOf('</script', i);
       if (close !== -1) tagRe.lastIndex = close;
     }
+    if (tm[1].toLowerCase() === 'script' && attrs.has('async') && /(?:^|\/)app\.js(?:[?#]|$)/.test(attrs.get(want) ?? '')) return false; // app async قد يفوت DOMContentLoaded فيعلق التحميل وهوية الحزمة خضراء (مراجعة 07:56)
     const ref = (attrs.get(want) ?? '').match(/^(?:\.\/)?(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
     if (ref) refs.push(ref);
     else if (attrs.has(want) && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want))) return false;

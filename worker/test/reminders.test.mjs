@@ -1699,6 +1699,11 @@ test('حارس الخطة 14:56: خانة تذكير عربية/fullwidth/منق
   assert.equal(normReminderSlot('صباحي'), 'morning');
   assert.equal(normReminderSlot('مسائي'), 'evening');
   assert.equal(normReminderSlot('pm'), 'evening');
+  assert.equal(normReminderSlot('9pm'), 'evening', '9pm ملزوقة كررت التذكير');
+  assert.equal(normReminderSlot('slot2'), 'evening', 'slot2 ملزوقة كررت التذكير');
+  assert.equal(normReminderSlot('evening2'), 'evening', 'evening2 ملزوقة كررت التذكير');
+  assert.equal(normReminderSlot('morning1'), 'morning', 'morning1 ملزوقة كررت التذكير');
+  assert.notEqual(normReminderSlot('morning2'), 'morning', 'morning2 متعارضة حُسمت صباحية صامتًا');
   assert.equal(dueReminderSlot({ date: '2027-01-01', hour: 11, complete: false, sentSlots: ['ｍｏｒｎｉｎｇ'] }), null, 'fullwidth كررت الصباحي');
   assert.equal(dueReminderSlot({ date: '2027-01-01', hour: 11, complete: false, sentSlots: ['morning.'] }), null, 'منقّطة كررت الصباحي');
   assert.equal(dueReminderSlot({ date: '2027-01-01', hour: 23, complete: false, sentSlots: ['مسائي'] }), null, 'عربية كررت المسائي');

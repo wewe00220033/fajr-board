@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "657"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "658"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 657,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 658,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8324,6 +8324,11 @@ test('حارس الخطة 00:56: شك خفي الفاصل وتركيب حشو SQ
   assert.equal(q('غائب عن الفجر'), 'غائب', 'لاحقة عن الفجر علقت CAS');
   assert.equal(q('أنا غايب'), 'غايب', 'ضمير متكلم علق CAS');
   assert.equal(q('حاضر في المسجد'), 'حاضر', 'لاحقة مسجد علقت CAS');
+  // حشو بعد ضمير بادئ بالتعريف: تجريد ال دمّره فعلق CAS (مراجعة 07:56)
+  assert.equal(q('هو اليوم غائب'), 'غائب', 'هو اليوم غائب علقت CAS');
+  assert.equal(q('هي اليوم غائبة'), 'غائبة', 'هي اليوم غائبة علقت CAS');
+  assert.equal(q('هم النهاردة غائبين'), 'غائبين', 'هم النهاردة غائبين علقت CAS');
+  assert.equal(q('هو الحمد لله غائب'), 'غائب', 'هو الحمد لله غائب علقت CAS');
   db.close();
   const secret = 'AbCdEfGh12345678';
   const neg = [...secret].map((c) => /[A-Za-z]/.test(c)

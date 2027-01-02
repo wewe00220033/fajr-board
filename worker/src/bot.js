@@ -246,7 +246,7 @@ export const statusNormSql = (col) => {
     expr = `(SELECT CASE ${fillerCase} ELSE s END FROM (SELECT ${expr} AS s))`;
     const suffixCase = suffixes.map((f) => `WHEN s LIKE '%${f}' AND length(s) > ${[...f].length} THEN substr(s, 1, length(s) - ${[...f].length})`).join(' ');
     expr = `(SELECT CASE ${suffixCase} ELSE s END FROM (SELECT ${expr} AS s))`;
-    expr = `(SELECT CASE WHEN s LIKE 'ال%' AND length(s) > 2 THEN substr(s, 3) ELSE s END FROM (SELECT ${expr} AS s))`;
+    expr = `(SELECT CASE WHEN s LIKE 'ال%' AND length(s) > 2 AND s NOT LIKE 'اليوم %' AND s NOT LIKE 'النهارده %' AND s NOT LIKE 'النهاردة %' AND s NOT LIKE 'الحمد لله %' AND s NOT LIKE 'الحمدلله %' THEN substr(s, 3) ELSE s END FROM (SELECT ${expr} AS s))`; // تجريد ال غير المشروط دمّر حشوًا بادئًا بها («هو اليوم غائب»→«يوم غائب») فعلق CAS وقائمة تأكيد الكل حاضر (مراجعة 07:56 منفذة)
   }
   return `(SELECT trim(s) FROM (SELECT ${expr} AS s))`; // مسافة الفاصلة الداخلية بقيت ذيلًا «غائب » فلا تطابق alias (مراجعة 01:56) // ترقيم طرفي كـnormalizeStatus، و؟/? علامات شك تبقى فلا تطابق يقينًا (تدريب 22:26)
 };
