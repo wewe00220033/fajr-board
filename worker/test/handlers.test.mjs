@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "652"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "654"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 652,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 654,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8450,4 +8450,28 @@ test('حارس الخطة 05:56: سر منخفض التنوع لا يحجب كل
   assert.equal(reasons.filter((r) => r === 'stale-set-button').length, 1, 'ضغطتان متعاكستان بلا خاسر تعارض واحد بالضبط');
   assert.ok(['present', 'absent'].includes(fake.records['2026-12-28'][1]), 'الحالة النهائية مش حالة فائز');
   assert.equal(fake.records['2026-12-28'][1], r1.reason === 'stale-set-button' ? 'absent' : 'present', 'الحالة النهائية لا تساوي حالة الفائز');
+});
+test('حارس الخطة 06:26: معرّف 16 خانة بسقف 52 بت وهوية قانونية وهيدر رامٍ وحجب مكرر', async () => {
+  // مراجعة 06:26: مالك بمعرّف 16 خانة داخل حد Telegram الموثق كان
+  // مقفولًا بره البوت والتذكير وreadiness بسقف 15 خانة.
+  const cap = 4503599627370495;
+  const owner = await getBotUser({ OWNER_TELEGRAM_ID: String(cap), BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, cap);
+  assert.equal(owner?.role, 'owner', 'مالك 16 خانة داخل 52 بت مرفوض');
+  const over = await getBotUser({ OWNER_TELEGRAM_ID: String(cap + 1), BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, cap + 1);
+  assert.equal(over, null, 'معرّف فوق سقف 52 بت بقى مالكًا');
+  // تدريب 06:26: toString متغير محا مشاركًا من displayLabels صامتًا.
+  let calls = 0;
+  const evil = { toString() { calls += 1; return calls === 1 ? '9' : '2'; } };
+  const labels = displayLabels([{ id: evil, name: 'سارة' }, { id: 2, name: 'أحمد' }]);
+  assert.equal(labels.size, 2, 'هوية متغيرة الصيغة ابتلعت مشاركًا');
+  // تدريب 06:26: headers.get رامٍ استبدل خطأ 429 وضيّع حالة الحظر.
+  const err = await tg({ BOT_TOKEN: '424242424:x' }, 'sendMessage', { chat_id: 1, text: 'x' },
+    async () => ({ ok: false, status: 429, json: async () => ({ ok: false, error_code: 429 }),
+      headers: { get() { throw new Error('headers exploded'); } } })).catch((e) => e);
+  assert.equal(err.errorCode, 429, 'هيدر رامٍ استبدل خطأ Telegram الأصلي');
+  assert.equal(err.retryAfter, 60, 'مهلة الحظر الافتراضية ضاعت مع هيدر رامٍ');
+  // تدريب 06:26: أسماء مكررة كثيرة فجّرت الزوجي وMath.max بالنشر.
+  const fields = Array.from({ length: 500 }, (_, i) => 'أحمد محمد علي حسن ' + (i % 10));
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'xK9mQ2wZ8pL4nR7tY3vB6cF1hJ5sD0gA' }, fields), false,
+    'حجب مجمّع كاذب أو سقوط عند أسماء مكررة كثيرة');
 });

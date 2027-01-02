@@ -575,7 +575,7 @@ export const containsJoinedSecret = (env, fields) => {
     }
   }
   // زوجي في حقل وفردي في آخر: إعادة تداخل كل زوج حقول بالترتيبين
-  const baseCores = fields.map(core).filter(Boolean);
+  const baseCores = [...new Set(fields.map(core).filter(Boolean))]; // حقول مكررة ضخّمت الزوجي تربيعيًا (تدريب 06:26)
   for (const a of baseCores) for (const b of baseCores) {
     let s = '';
     for (let i = 0; i < Math.max(a.length, b.length); i += 1) s += (a[i] ?? '') + (b[i] ?? '');
@@ -603,7 +603,7 @@ export const containsJoinedSecret = (env, fields) => {
       ...derivedJoined.derivedForms.map(core)]
       .filter((t, idx, a) => t.length >= 12 && a.indexOf(t) === idx);
     for (const cv of targets) {
-    const maxPiece = Math.max(0, ...cores.map((c) => c.length));
+    const maxPiece = cores.reduce((m, c) => Math.max(m, c.length), 0); // نشر مصفوفة ضخمة رمى RangeError (تدريب 06:26)
     const reach = new Array(cv.length + 1).fill(false);
     reach[0] = true;
     for (let pos = 0; pos < cv.length; pos += 1) {
@@ -1380,7 +1380,7 @@ export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_T
       : typeof rawRetry === 'string' && /^\d+$/.test(rawRetry) ? Number(rawRetry) : NaN;
     if (retryAfter >= 0) err.retryAfter = retryAfter;
     else {
-      const hs = res?.headers?.get?.('retry-after');
+      let hs = null; try { hs = res?.headers?.get?.('retry-after'); } catch { hs = null; } // هيدر اختياري رامٍ استبدل خطأ 429 وضيّع الحظر (تدريب 06:26)
       if (typeof hs === 'string' && /^\d+$/.test(hs.trim())) err.retryAfter = Number(hs.trim());
       // صيغة HTTP-date الثانية المشروعة لـRetry-After ضاعت مهلتها فلم
       // تُحفظ tg_retry_until وأُعيد الضرب داخل الحظر (تدريب 15:56).
@@ -1606,7 +1606,7 @@ export async function getBotUser(env, telegramId) {
   // Number لرقم غريب فمنحه المالك ورابط المشرف (تدريب 12:56 منفذ):
   // صيغة قانونية واحدة أرقام ASCII فقط، وغيرها لا مالك.
   const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-  const ownerId = /^[1-9]\d{0,14}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صفر بادئ (موبايل) لا يمنح غريبًا المالك (تدريب 13:56)
+  const ownerId = /^[1-9]\d{0,15}$/.test(ownerRaw) && Number(ownerRaw) <= 4503599627370495 ? Number(ownerRaw) : NaN; // معرّف Telegram حتى 52 بت = 16 خانة (مراجعة 06:26) // صفر بادئ (موبايل) لا يمنح غريبًا المالك (تدريب 13:56)
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && Number(telegramId) === ownerId) {
     return {
       telegram_id: ownerId,
@@ -1742,7 +1742,7 @@ export const displayLabels = (items) => {
   // التذكير (تدريب 01:26): تصادم المفتاح رفض معلن لا انطواء صامت.
   // لقطة هوية/اسم مرة واحدة: getter متغير محا مشاركًا وكرر المميز
   // 8 مرات (تدريب 03:26).
-  const snapshot = items.map((it) => ({ id: it.id, name: it.name }));
+  const snapshot = items.map((it) => ({ id: String(it.id), name: it.name })); // الصيغة القانونية مرة واحدة: toString متغير محا مشاركًا (تدريب 06:26)
   const seenKeys = new Set();
   for (const it of snapshot) {
     const k = String(it.id);
@@ -1775,7 +1775,9 @@ export const displayLabels = (items) => {
     if (!dup.length) break;
     for (const l of dup) l.label = `${l.label} (#${l.id})`;
   }
-  return new Map(labels.map((l) => [String(l.id), l.label]));
+  const out = new Map(labels.map((l) => [String(l.id), l.label]));
+  if (out.size !== labels.length) throw new TypeError('displayLabels: id key collision after snapshot');
+  return out;
 };
 const displayNames = (participants) => displayLabels(participants);
 
@@ -2212,7 +2214,7 @@ async function usersScreen(env, page = 0, focusId = null) {
   const lines = ['👥 إدارة المستخدمين', '',
     // مالك البيئة بلا صف كان غائبًا من سطح الإدارة نفسه فلا يُتحقق رقمه
     // المضبوط من البوت (مراجعة 07:26).
-    `• مالك البيئة (OWNER_TELEGRAM_ID) — ${/^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim()) ? String(env.OWNER_TELEGRAM_ID).trim() : 'غير مضبوط أو صيغته غلط ⚠️'}`]; // قيمة خام بسطر جديد زوّرت سطر مالك (مراجعة 15:26)
+    `• مالك البيئة (OWNER_TELEGRAM_ID) — ${/^[1-9]\d{0,15}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim()) && Number(String(env.OWNER_TELEGRAM_ID).trim()) <= 4503599627370495 ? String(env.OWNER_TELEGRAM_ID).trim() : 'غير مضبوط أو صيغته غلط ⚠️'}`]; // قيمة خام بسطر جديد زوّرت سطر مالك (مراجعة 15:26)
   const rows = [];
   if (!results.length) lines.push('مفيش مستخدمين مسجلين لسه غيرك.');
   // شاشة بلا صفحات ماتت نهائيًا بعد ~41 مستخدمًا (حد Telegram 4096،
@@ -2236,7 +2238,7 @@ async function usersScreen(env, page = 0, focusId = null) {
   const seenIds = new Set();
   const userLabels = displayLabels(results.filter((u) => !seenIds.has(String(u.telegram_id)) && seenIds.add(String(u.telegram_id))).map((u) => ({ id: u.telegram_id, name: scrubSecrets(env, u.display_name || u.telegram_id) }))); // display_name خارج الحجب سلّم توكنًا لصاحبه (مراجعة 06:26)
   const roleLabel = (role) => ROLE_AR[roleOf(role)] ?? `${safeName(scrubSecrets(env, dbText(role) ?? role))} ⚠️ دور غير معروف`; // دور ملصوق فيه سر خرج بلا حجب (مراجعة 19:56) // القائمة عرضته خامًا بلا علامة (مراجعة 03:26)
-  const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
+  const envOwnerId = /^[1-9]\d{0,15}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim()) && Number(String(env.OWNER_TELEGRAM_ID).trim()) <= 4503599627370495
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
   for (const u of results.slice(cur * PAGE, cur * PAGE + PAGE)) {
     lines.push(
@@ -2299,7 +2301,7 @@ async function userDetailScreen(env, telegramId) {
     }
   }
 
-  const envOwnerId = /^[1-9]\d{0,14}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim())
+  const envOwnerId = /^[1-9]\d{0,15}$/.test(String(env.OWNER_TELEGRAM_ID ?? '').trim()) && Number(String(env.OWNER_TELEGRAM_ID).trim()) <= 4503599627370495
     ? Number(String(env.OWNER_TELEGRAM_ID).trim()) : NaN;
   const staleOwner = u.role === 'owner' && Number(u.telegram_id) !== envOwnerId;
   const text = [
@@ -2520,10 +2522,10 @@ async function parseAddUser(env, text) {
   // الصيغة العامة (تدريب 09:26 منفذ): تشخيص مسمّى، فالاسم لا يتحول لرقم.
   if (/^@\S/.test(body)) return 'username';
   if (/^\+/.test(body) || /^0020(10|11|12|15)\d{8}\b/.test(body)) return 'phone-plus';
-  // حد أعلى 15 خانة: أطول من كده Number بيقرّب صامتًا لرقم شخص آخر
-  // وتيجي رسالة نجاح بهوية غلط (تدريب 19:26 منفذ برقم 16 خانة).
-  const match = body.match(/^(\d{5,15})\s+(.+)$/s);
-  if (!match) return null;
+  // معرّف Telegram حتى 52 بت (16 خانة بسقف 4503599627370495)؛ فوقه Number
+  // يقرّب صامتًا لشخص آخر (تدريب 19:26، مراجعة 06:26).
+  const match = body.match(/^(\d{5,16})\s+(.+)$/s);
+  if (!match || Number(match[1]) > 4503599627370495) return null;
   // رقم موبايل مصري (01...) بدل معرّف Telegram كان يسقط صفره بالتحويل
   // الرقمي ويمنح صاحب معرّف مصادف admin وتوكن المشرف (تدريب 22:26):
   // معرّف Telegram لا يبدأ بصفر أبدًا فالصفر البادئ رفض صريح.
@@ -3411,7 +3413,7 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
               return { handled: true, reason: staleClaim === null ? 'write-failed' : 'stale-user-button' };
             }
             const envOwnerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-            const envOwnerId = /^[1-9]\d{0,14}$/.test(envOwnerRaw) ? Number(envOwnerRaw) : -1;
+            const envOwnerId = /^[1-9]\d{0,15}$/.test(envOwnerRaw) && Number(envOwnerRaw) <= 4503599627370495 ? Number(envOwnerRaw) : -1;
             const demote = await env.DB.prepare(
               `UPDATE telegram_users SET role = 'admin' WHERE telegram_id = ? AND telegram_id != ? AND lower(trim(role, ${SQL_WS})) = 'owner'`,
             ).bind(targetId, envOwnerId).run();

@@ -201,7 +201,7 @@ function reminderMarkup(env, date) {
 export async function reminderRecipients(env) {
   const ids = new Set();
   const ownerRaw = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-  const ownerId = /^[1-9]\d{0,14}$/.test(ownerRaw) ? Number(ownerRaw) : NaN; // صيغة علمية/صفر بادئ لا يمنح غريبًا تذكير المالك (تدريب 12:56/13:56)
+  const ownerId = /^[1-9]\d{0,15}$/.test(ownerRaw) && Number(ownerRaw) <= 4503599627370495 ? Number(ownerRaw) : NaN; // حتى 52 بت (مراجعة 06:26) // صيغة علمية/صفر بادئ لا يمنح غريبًا تذكير المالك (تدريب 12:56/13:56)
   const botIdEarly = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
   if (Number.isSafeInteger(ownerId) && ownerId > 0 && ownerId !== botIdEarly) ids.add(ownerId);
   const results = assertD1Read(await env.DB.prepare(
@@ -656,7 +656,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // (مراجعة 18:26 منفذة): يُتخطى في نفس التشغيلة والفشل باقٍ بالنتيجة.
   if (permanent.length && !saw429 && retryAfter === null && !failures.some((f) => f.retryAfter !== undefined)) {
     const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
-    const ownerId2 = /^[1-9]\d{0,14}$/.test(ownerRaw2) ? Number(ownerRaw2) : NaN;
+    const ownerId2 = /^[1-9]\d{0,15}$/.test(ownerRaw2) && Number(ownerRaw2) <= 4503599627370495 ? Number(ownerRaw2) : NaN;
     if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {
       try {
         const shown = permanent.slice(0, 10).map((f) => f.chatId).join('، ');

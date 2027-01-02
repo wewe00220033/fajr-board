@@ -1,4 +1,4 @@
-/* fajr-ui v174
+/* fajr-ui v175
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -830,7 +830,10 @@ function knownStart() {
     return state.startDate && state.startDate >= INITIATIVE_START && state.startDate <= state.today
       ? state.startDate : INITIATIVE_START;
   }
-  return dates[0];
+  // احتياط التجريبي بلا بذرة صالحة: سجل سنة 1 جمّد مشي السلاسل آلاف
+  // السنين كل رسم (مراجعة 06:26)؛ نفس أرضية البذرة على الاحتياط.
+  const demoFloor = addDays(state.today, -3660);
+  return dates[0] < demoFloor ? demoFloor : dates[0];
 }
 function isBeforeStart(date) {
   const start = knownStart();
@@ -1173,9 +1176,13 @@ function renderTable() {
   const totalDays = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
   // القصّ من الأول كان يخفي النهاردة نفسه بعد ~5.5 سنة (مراجعة 20:56):
   // النافذة تنتهي عند آخر يوم معروض فالأحدث دايمًا ظاهر، والقصّ يُعلن.
-  const displayStart = totalDays > 2000 ? addDays(end, -1999) : start;
+  // سجل مستقبلي بعيد (9999) أزاح النافذة كلها فاختفى النهاردة (مراجعة
+  // 06:26): النافذة لا تبدأ بعد النهاردة أبدًا.
+  const displayStart = totalDays > 2000 ? (addDays(end, -1999) > state.today ? state.today : addDays(end, -1999)) : start;
   const truncated = totalDays > 2000
-    ? ' ⚠ الجدول يعرض آخر 2000 صف بس — أول ' + (totalDays - 2000) + ' يوم مش معروضين هنا.' : '';
+    ? (addDays(end, -1999) > state.today
+      ? ' ⚠ فيه سجل مستقبلي بعيد — الجدول يعرض 2000 صف من النهاردة والسجل البعيد مش معروض هنا.'
+      : ' ⚠ الجدول يعرض آخر 2000 صف بس — أول ' + (totalDays - 2000) + ' يوم مش معروضين هنا.') : '';
   $('rangeLine').textContent =
     'من ' + formatDate(start, 'short') + ' لحد ' + formatDate(end, 'short') +
     (state.showAll
