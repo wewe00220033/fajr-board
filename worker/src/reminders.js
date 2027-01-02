@@ -38,12 +38,13 @@ export const normReminderSlot = (v) => {
   const digits = bare.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).replace(/^#/, '').replace(/([12])(?:st|nd)$/, '$1'); // #1/1st كررا التذكير (مراجعة 00:56)
   // خانة مكتوبة كساعة («10»/«21:00»/«٩») كررت التذكير (تدريب 04:56):
   // ساعة داخل نافذة معروفة غير ملتبسة، وخارجها تبقى مجهولة.
-  const glued = bare.match(/^(?:slot|reminder)([12])$/) ?? bare.match(/^(morning|evening)([12])$/); // slot2/evening2 ملزوقة كررت التذكير (مراجعة 07:56)
-  if (glued) { const byNum = glued[glued.length - 1] === '1' ? 'morning' : 'evening'; if (glued.length === 2 || glued[1] === byNum) return byNum; return s; } // morning2 متعارضة ملتبسة
+  const gluedBare = bare.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)); // slot١/خانة٢ ملزوقة برقم عربي كررت التذكير (مراجعة 09:26)
+  const glued = gluedBare.match(/^(?:slot|reminder|خانة|الخانة)([12])$/) ?? gluedBare.match(/^(morning|evening|صباحي|صباحية|مسائي|مسائية)([12])$/); // slot2/evening2 وصباحي١ ملزوقة كررت التذكير (مراجعة 07:56/09:26)
+  if (glued) { const byNum = glued[glued.length - 1] === '1' ? 'morning' : 'evening'; const byWord = { morning: 'morning', evening: 'evening', 'صباحي': 'morning', 'صباحية': 'morning', 'مسائي': 'evening', 'مسائية': 'evening' }[glued[1]]; if (glued.length === 2 || byWord === byNum) return byNum; return s; } // morning2 متعارضة ملتبسة
   const hourMatch = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?:[:.][0-5]\d(?::[0-5]\d)?)?$/); // صيغة SQLite HH:MM:SS والنقطة الأوروبية كررتا التذكير (تدريب 08:56)
   if (hourMatch) { const h = Number(hourMatch[1]); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; }
-  const ampm = t.match(/^(\d{1,2})(?:[:.][0-5]\d(?::[0-5]\d)?)?\s*(am|pm|a\.m|p\.m)$/); // 9pm ملزوقة كررت التذكير (مراجعة 07:56)
-  if (ampm) { const h12 = Number(ampm[1]); if (h12 >= 1 && h12 <= 12) { const h = (h12 % 12) + (ampm[2].startsWith('p') ? 12 : 0); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; } } // 3pm/12am خارج النوافذ كتمتا خانة لم تُرسل، عكس 15/3 المجهولتين (تدريب 08:26): صيغتان مكافئتان بنفس البوابة
+  const ampm = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?:[:.][0-5]\d(?::[0-5]\d)?)?\s*(am|pm|a\.m|p\.m|ص|م)$/); // 9pm و9ص/٩م ملزوقة كررت التذكير (مراجعة 07:56/09:26)
+  if (ampm) { const h12 = Number(ampm[1]); if (h12 >= 1 && h12 <= 12) { const h = (h12 % 12) + ((ampm[2].startsWith('p') || ampm[2] === 'م') ? 12 : 0); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; } } // 3pm/12am خارج النوافذ كتمتا خانة لم تُرسل، عكس 15/3 المجهولتين (تدريب 08:26): صيغتان مكافئتان بنفس البوابة
   if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
   if (/^0*2$/.test(digits) || digits === 'second') return 'evening';
   // «مرة وحدة» دارجة «مرة واحدة» الملتبسة حُسمت صباحية عبر وحدة
@@ -657,17 +658,20 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   // الكل، وقائمته بلا سقف تتجاوز 4096 فتُبتلع (مراجعة 10:26): الإشعار
   // قبل الفرع وبقائمة مقصوصة معلنة العدد.
   const permanent = failures.filter((f) => f.permanent);
+  const ambiguous = failures.filter((f) => f.ambiguous); // غامض بلا إشعار مالك صمت رغم بقاء الحجز (تدريب 09:26)
   let ownerNotified = false;
   // إشعار مالك بعد 429 رسالة إضافية أثناء flood-wait تفاقم الحظر
   // (مراجعة 18:26 منفذة): يُتخطى في نفس التشغيلة والفشل باقٍ بالنتيجة.
-  if (permanent.length && !saw429 && retryAfter === null && !failures.some((f) => f.retryAfter !== undefined)) {
+  if ((permanent.length || ambiguous.length) && !saw429 && retryAfter === null && !failures.some((f) => f.retryAfter !== undefined)) {
     const ownerRaw2 = String(env.OWNER_TELEGRAM_ID ?? '').trim();
     const ownerId2 = /^[1-9]\d{0,15}$/.test(ownerRaw2) && Number(ownerRaw2) <= 4503599627370495 ? Number(ownerRaw2) : NaN;
-    if (Number.isSafeInteger(ownerId2) && !permanent.some((f) => f.chatId === ownerId2)) {
+    if (Number.isSafeInteger(ownerId2) && [...permanent, ...ambiguous].some((f) => f.chatId !== ownerId2)) { // مالك غامض نفسه لا يحجب إشعاره عن محظور آخر (09:26)
       try {
         const shown = permanent.slice(0, 10).map((f) => f.chatId).join('، ');
+        const shownAmb = ambiguous.slice(0, 10).map((f) => f.chatId).join('، ');
         await sendMessage(env, ownerId2,
-          `⚠️ التذكير ما وصلش لـ${shown}${permanent.length > 10 ? ` و${permanent.length - 10} تانيين` : ''}: غالبًا حظر البوت أو لسه ما بعتش /start. خليه يفك الحظر ويبعت /start.`,
+          [permanent.length ? `⚠️ التذكير ما وصلش لـ${shown}${permanent.length > 10 ? ` و${permanent.length - 10} تانيين` : ''}: غالبًا حظر البوت أو لسه ما بعتش /start. خليه يفك الحظر ويبعت /start.` : '',
+            ambiguous.length ? `⚠️ توصيل التذكير غامض لـ${shownAmb}${ambiguous.length > 10 ? ` و${ambiguous.length - 10} تانيين` : ''}: ممكن يكون وصل فعلًا (نتيجة Telegram غير مؤكدة/انحراف تاريخ)، فالحجز باقي ومفيش إعادة في نفس الخانة.` : ''].filter(Boolean).join('\n'),
           undefined, fetchFn);
         ownerNotified = true;
       } catch { /* الإشعار أفضل جهد؛ الفشل نفسه في failures ويُرمى في scheduled */ }

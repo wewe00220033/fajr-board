@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v179';
+const CACHE = 'fajr-board-v180';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=179',
-  'app.js?v=179',
+  'styles.css?v=180',
+  'app.js?v=180',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -511,7 +511,7 @@ self.addEventListener('fetch', (event) => {
   const requestPrivate = request.headers?.get?.('authorization') || request.headers?.get?.('cookie');
   /* باقي ملفات الواجهة المعروفة: الكاش الأول، وبعدين الشبكة مع تحديث الكاش */
   event.respondWith(
-    safeCacheMatch(request).then((rawCached) => {
+    safeCacheMatch(request, { ignoreSearch: true }).then((rawCached) => { // كتابة بمفتاح قانوني وقراءة بلا ignoreSearch: أيقونة ?v= ماتت أوفلاين رغم وجودها (تدريب 09:26)
       // فرع cache-first قدّم المخزّن بلا فحص نوع عكس الفرع الرئيسي
       // (مراجعة 20:56): المخالف miss والشبكة تحدّث الكاش.
       const cached = !requestPrivate && rawCached && typeMatches(request, rawCached) ? rawCached : undefined;

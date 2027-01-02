@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "664"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "667"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 664,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 667,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8510,4 +8510,32 @@ test('حارس الخطة 08:56: IPv4 بديل مرفوض وقنبلة تشكي�
   assert.notEqual(safeName('أ' + '\u064B'.repeat(400)), 'بدون اسم', 'قنبلة تشكيل محَت الهوية');
   assert.ok(safeName('أ' + '\u064B'.repeat(400)).startsWith('أ'), 'رأس العنقود ضاع');
   assert.equal(safeName('أَحْمَد'), 'أَحْمَد', 'اسم مشكّل طبيعي اتغير');
+});
+
+test('حارس الخطة 09:26: gzip يترفض 415 مسمّى وانحراف تاريخ نتيجة Telegram مسمّى وتكرار مركّب الفجر معروف SQL', async () => {
+  // تدريب 09:26: جسم مضغوط سليم اترفض «مش UTF-8» مضللًا.
+  const gz = await worker.fetch(new Request('https://x.test/api/record', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-encoding': 'gzip', authorization: `Bearer ${env.ADMIN_TOKEN}` },
+    body: JSON.stringify({ date: '2026-12-28', participantId: 1, status: 'present' }),
+  }), env);
+  assert.equal(gz.status, 415, 'gzip ما اترفضش 415');
+  assert.match((await gz.json()).error, /Content-Encoding|ترميز نقل/, 'رفض gzip بلا تسمية');
+  // تدريب 09:26: هوية نتيجة سليمة وتاريخ بعيد = غموض مسمّى dateSkew لا عقد عام.
+  const skewFetch = async (url, init) => new Response(JSON.stringify({
+    ok: true,
+    result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000) - 3600, message_id: 7, text: JSON.parse(init.body).text, chat: { id: 999 } },
+  }), { headers: { 'content-type': 'application/json' } });
+  await assert.rejects(
+    sendMessage({ BOT_TOKEN: '424242424:x' }, 999, 'سلام', undefined, skewFetch),
+    (e) => e.ambiguous === true && e.dateSkew === true && /date skew/.test(e.message),
+    'انحراف التاريخ وحده ما اتسمّاش',
+  );
+  // مراجعة 09:26: SQL تقصّ لاحقة التكرار المركّب فالصيغة المجرّدة لازم
+  // تكون داخل قائمة alias المولّدة (إغلاق اللواحق في aliasSql).
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const norm = (v) => db.prepare(`SELECT ${statusNormSql('?')} AS s`).get(v).s;
+  assert.equal(norm('غائب الفجر غائب الفجر'), 'غائب الفجر غائب', 'تطبيع SQL للتكرار المركّب اتغير');
+  assert.equal(norm('حاضر الفجر حاضر الفجر'), 'حاضر الفجر حاضر', 'تطبيع SQL لتكرار الحضور اتغير');
 });

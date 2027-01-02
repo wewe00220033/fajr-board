@@ -1,4 +1,4 @@
-/* fajr-ui v179
+/* fajr-ui v180
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -252,7 +252,7 @@ function normalizeBoard(data, demo = false) {
   const SMALL_CAPS = { '\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D18':'p','\uA7AF':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z','\u0251':'a','\u0261':'g' }; // توائم small-caps/ɑ وصلت البوت 03:56 ولم تصل الويب (مراجعة 04:26)
   const nameKey = (n) => n.normalize('NFKC')
     .replace(/[\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\uA7AF\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22\u0251\u0261]/g, (c) => SMALL_CAPS[c])
-    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/gu, '') // علامات قرآنية وحشوات هانغول/برايل آخر الاسم توأم بلا مميّز (تدريب 14:26، مراجعة 12:56)
+    .replace(/[\u{1F3FB}-\u{1F3FF}\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\u061D\u0640\u0674\u06D6-\u06ED\u2800\u3164\uFFA0\u115F\u1160\uFFFC]/gu, '') // لون بشرة توأم في الويب وحده (مراجعة 09:26) // علامات قرآنية وحشوات هانغول/برايل آخر الاسم توأم بلا مميّز (تدريب 14:26، مراجعة 12:56)
     .replace(/[\u06CC\u06D2\u06C7\u06D3]/g, '\u064A').replace(/[\u06A9\u06AA]/g, '\u0643').replace(/[\u06C0\u06C3]/g, '\u0647').replace(/[\u2C80\u2C81]/g, 'a') // ڪ/ے/ۀ/ⲁ (09:56) وٷ/ۓ (تدريب 10:26)
     .replace(/[\u0672\u0673]/g, '\u0627') // ٲ/ٳ توأم آ/إ (تدريب 10:26)
     .replace(/[\u06C1\u06BE\u06D5]/g, '\u0647') // ھ/ہ/ە توائم ه (تدريب 17:26)

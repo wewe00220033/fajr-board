@@ -297,6 +297,12 @@ async function handleRecord(request, env, url) {
     console.error('token config error: VIEW_TOKEN equals ADMIN_TOKEN; record blocked');
     return json(request, env, { error: 'غير مصرح بالتسجيل.', code: 'auth-rejected' }, 401); // نفس شكل الرفض العادي (مراجعة 15:26)
   }
+  // جسم مضغوط gzip سليم اترفض «مش UTF-8» مضللًا (تدريب 09:26): عقد
+  // ترميز النقل صريح كـcharset — 415 يسمّي Content-Encoding، بلا كتابة.
+  const contentEncoding = (request.headers.get('content-encoding') ?? '').trim().toLowerCase();
+  if (contentEncoding && contentEncoding !== 'identity') {
+    return json(request, env, { error: `ترميز نقل الجسم (${contentEncoding}) غير مدعوم — ابعت JSON بلا ضغط.` }, 415);
+  }
   // ترميز معلن غير UTF-8 (UTF-16) كان يُقرأ UTF-8 فيُرفض JSON سليم
   // برسالة «مش JSON صالح» المضللة (تدريب 08:26 منفذ): عقد الترميز
   // صريح — 415 يسمي الترميز غير المدعوم، بلا كتابة.
@@ -450,7 +456,8 @@ async function handleWebhook(request, env, url) {
   // (مراجعة 01:26). الإسقاط بـ200 كالجسم السام حتى لا تعيد Telegram
   // تسليم ما لن يُنفَّذ أبدًا، وبلا أي تنفيذ.
   const webhookCt = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-  if (webhookCt !== 'application/json' || url?.search) {
+  const webhookEncoding = (request.headers.get('content-encoding') ?? '').trim().toLowerCase();
+  if (webhookCt !== 'application/json' || url?.search || (webhookEncoding && webhookEncoding !== 'identity')) { // gzip ويبهوك كمسار التسجيل (تدريب 09:26)
     console.error('webhook bad content-type/query dropped');
     return textResponse('ok', 200);
   }

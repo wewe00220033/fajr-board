@@ -1064,6 +1064,21 @@ const aliasSql = (words, symbols, extra, compounds = []) => {
     if (/^[\u0600-\u06FF]/.test(w)) forms.add(`ال${w}`);
   }
   for (const f of extra) forms.add(f);
+  // تكرار مركّب منتهٍ بلاحقة («حاضر الفجر حاضر الفجر») قصّت SQL لاحقته
+  // الأخيرة فدمّرت صيغة التكرار المولّدة وانقلب الغياب حاضرًا (مراجعة
+  // 09:26 بتنفيذ تفاضلي): إغلاق الصيغ تحت تجريد اللواحق نفسه كـSQL.
+  {
+    const suffixes = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري', ' الحمد لله', ' الحمدلله', ' لله الحمد', ' بفضل الله', ' لسه'];
+    for (const f of [...forms]) {
+      let cur = f;
+      for (let layer = 0; layer < 9; layer += 1) {
+        const hit = suffixes.find((x) => cur.endsWith(x) && cur.length > x.length);
+        if (!hit) break;
+        cur = cur.slice(0, -hit.length);
+        if (cur.includes(' ')) forms.add(cur); // مفردة موجودة أصلًا؛ الإغلاق للمركّب بس حتى لا تتضخم حمولة CAS فوق سقفها
+      }
+    }
+  }
   // قائمة حرفية في نص الجملة بلغت 640–903KB وحد D1 الرسمي 100KB فأول
   // نشر كان هيكسر كل تسجيل (مراجعة 22:26 منفذة): JSON معامل مربوط
   // عبر json_each، ونص الجملة ثابت الحجم مهما كبرت العائلة.
@@ -1477,10 +1492,16 @@ export async function sendMessage(env, chatId, text, replyMarkup, fetchFn, threa
       || !result.from || typeof result.from !== 'object'
       || (botIdFromToken(env) !== null
         && (Number(result.from?.id) !== botIdFromToken(env) || result.from?.is_bot !== true))
-      || !Number.isSafeInteger(result.date)
-      || Math.abs(result.date - Math.floor(Date.now() / 1000)) > 300;
-    if (bad) {
-      const err = new Error('Telegram sendMessage result contract mismatch');
+      || !Number.isSafeInteger(result.date);
+    // انحراف تاريخ وحده (>5 دقائق) قلب توصيلًا مؤكد الهوية لغموض صامت
+    // بلا تمييز عن إعادة قديمة (تدريب 09:26): يبقى غامضًا حمايةً من
+    // الإعادة، لكنه مسمّى dateSkew في الخطأ والإشعار.
+    const dateSkew = !bad && Math.abs(result.date - Math.floor(Date.now() / 1000)) > 300;
+    if (bad || dateSkew) {
+      const err = new Error(dateSkew
+        ? 'Telegram sendMessage result date skew (identity ok, date off by >300s)'
+        : 'Telegram sendMessage result contract mismatch');
+      if (dateSkew) err.dateSkew = true;
       err.ambiguous = true;
       throw err;
     }

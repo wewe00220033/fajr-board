@@ -2067,3 +2067,17 @@ test('حارس الخطة 08:56: خانة بثوانٍ SQLite ونقطة أور�
   assert.equal(normReminderSlot('15:00:00'), '15:00:00', 'خارج النوافذ تبقى مجهولة بنفس البوابة');
   assert.equal(normReminderSlot('3.00pm'), '3.00pm', '3pm خارج النافذة لا تكتم مسائيًا');
 });
+
+test('حارس الخطة 09:26: خانة ملزوقة برقم عربي و9ص/٩م لا تكرر التذكير', () => {
+  // مراجعة 09:26 بتنفيذ: slot١/خانة٢/صباحي١ و9ص/٩م كانت مجهولة فتكرر.
+  assert.equal(normReminderSlot('slot١'), 'morning');
+  assert.equal(normReminderSlot('خانة٢'), 'evening');
+  assert.equal(normReminderSlot('الخانة١'), 'morning');
+  assert.equal(normReminderSlot('صباحي١'), 'morning');
+  assert.equal(normReminderSlot('مسائي٢'), 'evening');
+  assert.equal(normReminderSlot('صباحي٢'), 'صباحي٢', 'تعارض كلمة×رقم ملتبس يبقى');
+  assert.equal(normReminderSlot('9ص'), 'morning');
+  assert.equal(normReminderSlot('٩م'), 'evening');
+  assert.equal(normReminderSlot('3م'), '3م', 'خارج النوافذ تبقى مجهولة بنفس البوابة');
+  assert.equal(normReminderSlot('12ص'), '12ص', '12ص خارج النافذة لا تكتم صباحيًا');
+});
