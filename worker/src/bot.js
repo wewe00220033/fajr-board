@@ -227,7 +227,7 @@ export const statusNormSql = (col) => {
   let collapsed = wsFold;
   for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
   const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39,42,95,126,96] // *_~` تغليف Markdown كـJS (مراجعة 19:26)
-    .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed).replace(/^/, 'replace(replace(').replace(/$/, ", char(1548), ' '), char(44), ' ')"); // فاصلة داخلية مسافة كـJS (مراجعة 01:56) // أقواس/اقتباس تُحذف كليًا كJS
+    .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed).replace(/^/, 'replace(replace(replace(replace(replace(replace(').replace(/$/, ", char(1548), ' '), char(44), ' '), char(1563), ' '), char(59), ' '), char(58), ' '), ' - ', ' ')"); // فواصل داخلية ،,؛;: وشرطة محاطة مسافة كـJS (01:56/03:56) // أقواس/اقتباس تُحذف كليًا كJS
   // قص النقطة الطرفية حوّل «غائب...» غائبًا في SQL ومجهولًا في JS فعلق
   // CAS (مراجعة 23:26): نقطتان فأكثر/… شك لا يطابق أي alias.
   // موقّع ملزوق (-1) مجهول كـJS لا حاضر بعد تجريد الشرطة (مراجعة 23:56)

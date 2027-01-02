@@ -1,4 +1,4 @@
-/* fajr-ui v169
+/* fajr-ui v170
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -324,7 +324,7 @@ function normalizeBoard(data, demo = false) {
         // نفس مجموعة shared/streaks بالضبط: نسخة الواجهة نقصت
         // LRM/RLM/WJ/SHY/ALM فسقط غياب حقيقي ناقصًا (تدريب 20:26 منفذ)
         const normRaw = typeof status === 'string'
-          ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F\u20E3\u{1F3FB}-\u{1F3FF}]/gu, '').replace(/[،,]/g, ' ').replace(/\s+/g, ' ').trim() : ''; // فاصلة داخلية كـshared (مراجعة 01:56)
+          ? status.normalize('NFKC').toLowerCase().replace(/[\u0640\u064B-\u065F\u0670\u061D\u034F\p{Cf}\uFE0E\uFE0F\u20E3\u{1F3FB}-\u{1F3FF}]/gu, '').replace(/[،,؛;:]/g, ' ').replace(/\s-\s/g, ' ') /* فواصل حالة كـshared (مراجعة 03:56) */.replace(/\s+/g, ' ').trim() : ''; // فاصلة داخلية كـshared (مراجعة 01:56)
         const norm = normRaw.replace(/[()[\]{}<>«»\x22\x27*_~`]/g, '').replace(/^[\s.!؟?،,؛;:…\-•]+|[\s.!؟?،,؛;:…\-•]+$/gu, '') || normRaw; // Markdown/قائمة كـshared (مراجعة 19:26) // أقواس كليًا+ترقيم طرفي كـshared (06:26+10:26)
         const signedProbe = normRaw.replace(/[()[\]{}<>«»\x22\x27*_~`]/g, '').replace(/[\s.!؟?،,؛;:…\-•]+$/gu, '');
         const alias = /^[-+][0-9٠-٩۰-۹]$/.test(signedProbe) && signedProbe !== '+1' ? undefined // موقّع ملزوق/مغلَّف/منقّط كـshared (مراجعة 23:56+00:56)

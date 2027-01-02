@@ -83,7 +83,7 @@ SELECT * FROM (VALUES
   (2, 'أحمد',  15, 2, 1),
   (3, 'كارما', 15, 3, 1))
 WHERE NOT EXISTS (SELECT 1 FROM participants)
-  AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'participants_seeded');
+  AND NOT EXISTS (SELECT 1 FROM settings WHERE lower(trim(key, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) = 'participants_seeded'); -- شاهد مطوي الحالة/البياض لم يُرَ فأُحييت البذرة بعد حذف الكل (مراجعة 03:56)
 INSERT OR IGNORE INTO settings (key, value)
 SELECT 'participants_seeded', '1' WHERE EXISTS (SELECT 1 FROM participants);
 

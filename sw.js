@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v169';
+const CACHE = 'fajr-board-v170';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=169',
-  'app.js?v=169',
+  'styles.css?v=170',
+  'app.js?v=170',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -439,7 +439,7 @@ self.addEventListener('fetch', (event) => {
             const storablePath = isNavigate || request.mode !== 'navigate';
             // كتابة عائمة قد يقطعها إنهاء SW قبل put (مراجعة 06:56)
             event.waitUntil?.(runtimeVersionOk(request, copy, isNavigate)
-              .then((ok) => ok && storablePath && storable(request, response) && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : request, copy)))
+              .then((ok) => ok && storablePath && storable(request, response) && caches.open(CACHE).then((cache) => cache.put(isNavigate ? 'index.html' : `${pathname.split('/').pop()}?v=${CACHE.match(/v(\d+)$/)[1]}`, copy) /* query عشوائي صنع مفاتيح كاش بلا سقف وسرًّا في المفتاح (مراجعة 03:56): الهوية المعروفة بس */))
               .catch(() => {})); // رفض put (امتلاء/Vary) كان unhandled صامتًا (تدريب 12:56)
             return response;
           }
@@ -474,6 +474,10 @@ self.addEventListener('fetch', (event) => {
           return home && typeMatches(htmlRequest, home) ? home : undefined;
         })
         .finally(() => { if (hangTimer) clearTimeout(hangTimer); });
+      // سباق البطء حسم للكاش قبل وصول الترويسات فلا waitUntil مسجل
+      // بعدُ وإنهاء SW يقطع تحديث الكاش صامتًا (مراجعة 03:56): إبقاء
+      // الشبكة حية من لحظة إنشائها كفرع cache-first.
+      try { event.waitUntil?.(network.catch(() => {})); } catch { /* حدث منتهٍ: الرد نفسه ماشي */ }
       if (!exactCached) return network;
       return Promise.race([
         network,
@@ -507,7 +511,7 @@ self.addEventListener('fetch', (event) => {
             const copy = response.clone();
             // وعد waitUntil(network) لم يشمل put المتسلسل (مراجعة 06:56)
             event.waitUntil?.(runtimeVersionOk(request, copy, false)
-              .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(request, copy)))
+              .then((ok) => ok && caches.open(CACHE).then((cache) => cache.put(pathname.endsWith('/icons/icon.svg') ? 'icons/icon.svg' : pathname.split('/').pop(), copy)) /* query عشوائي على أصل معروف صنع مفاتيح بلا سقف (مراجعة 03:56) */)
               .catch(() => {}));
           }
           return response;

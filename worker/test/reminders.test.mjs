@@ -1910,3 +1910,11 @@ test('حارس الخطة 03:26: مرة واحدة بس ملتبسة وخانا�
   assert.equal(normReminderSlot('🌄'), 'morning', '🌄 كررت الصباحي');
   assert.equal(normReminderSlot('🌇'), 'evening', '🌇 كررت المسائي');
 });
+test('حارس الخطة 03:56: مرة وحدة ملتبسة ومرة واحدة بخانة صريحة تحسم', () => {
+  assert.equal(normReminderSlot('مرة وحدة'), 'مرة وحدة', 'مرة وحدة حُسمت صباحية');
+  assert.equal(normReminderSlot('مرة وحده'), 'مرة وحده', 'مرة وحده حُسمت صباحية');
+  assert.equal(normReminderSlot('مرة واحدة صباحي'), 'morning', 'مرة واحدة صباحي بقيت ملتبسة فتكرر');
+  assert.equal(normReminderSlot('مرة واحدة مسائي'), 'evening', 'مرة واحدة مسائي بقيت ملتبسة فتكرر');
+  assert.equal(normReminderSlot('مرة وحدة مسائي'), 'evening', 'مرة وحدة مسائي بقيت ملتبسة');
+  assert.equal(normReminderSlot('مرة واحدة بس'), 'مرة واحدة بس', 'مرة واحدة بس حُسمت');
+});

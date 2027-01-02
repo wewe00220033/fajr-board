@@ -38,7 +38,17 @@ export const normReminderSlot = (v) => {
   const digits = bare.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).replace(/^#/, '').replace(/([12])(?:st|nd)$/, '$1'); // #1/1st كررا التذكير (مراجعة 00:56)
   if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
   if (/^0*2$/.test(digits) || digits === 'second') return 'evening';
-  if (bare === 'مرة واحدة' || bare.startsWith('مرة واحدة ')) return s; // «مرة واحدة بس» تجاوزت التباس مرة واحدة فكتمت الصباحي (مراجعة 03:26)
+  // «مرة وحدة» دارجة «مرة واحدة» الملتبسة حُسمت صباحية عبر وحدة
+  // (مراجعة 03:56 منفذة)، و«مرة واحدة صباحي» الصريحة بقيت ملتبسة
+  // فتكرر: الملتبس بلا خانة صريحة، والصريحة بعده تحسم.
+  if (bare === 'مرة وحدة' || bare === 'مرة وحده' || bare.startsWith('مرة وحدة ') || bare.startsWith('مرة وحده ')) {
+    const rest = bare.split(/\s+/).slice(2).join(' ');
+    return SLOT_TABLE[rest] ?? s;
+  }
+  if (bare === 'مرة واحدة' || bare.startsWith('مرة واحدة ')) {
+    const rest = bare.split(/\s+/).slice(2).join(' ');
+    return SLOT_TABLE[rest] ?? s; // «مرة واحدة بس» ملتبسة و«مرة واحدة صباحي» صريحة (03:26/03:56)
+  }
   if (/^(?:second|evening|two) one$/.test(bare)) return 'evening'; // one بعد فئة مسائية قلبتها ملتبسة (مراجعة 03:26)
   if (/^(?:first|morning) one$/.test(bare)) return 'morning';
   const found = [...new Set(bare.split(/\s+/).map((w) => SLOT_TABLE[w] ?? SLOT_TABLE[w.replace(/^و(?=\S)/, '')]).filter(Boolean))]; // «صباحي ومسائي» حُسمت بالأولى صامتًا: الفئتان معًا ملتبسة (مراجعة 01:56)

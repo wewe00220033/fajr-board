@@ -561,7 +561,7 @@ export default {
           // BOARD_URL/ALLOWED_ORIGIN صالحان معًا وBOT_USERNAME بصيغة بوت.
           && Boolean(safeBoardUrl(env))
           && /^(?!.*__)[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '')));
-        const readyKey = [ownerRaw, ...secrets.map((s) => String(s ?? '')), String(env.BOARD_URL ?? ''), String(env.ALLOWED_ORIGIN ?? ''), String(env.BOT_USERNAME ?? '')].join('\n');
+        const readyKey = [ownerRaw, ...secrets.map((s) => String(s ?? '')), String(env.BOARD_URL ?? ''), String(env.ALLOWED_ORIGIN ?? ''), String(env.BOT_USERNAME ?? ''), String(env.API_BASE ?? '')].join('\n'); // أصل الطلب المشتق بره مفتاح كاش readiness فورث مضيف خضرة مضيف آخر (مراجعة 03:56)
         const cachedReady = env.DB && typeof env.DB === 'object' ? readinessCache.get(env.DB) : null;
         if (ready && cachedReady && cachedReady.key === readyKey && cachedReady.expires > Date.now()) {
           ready = cachedReady.ready;
