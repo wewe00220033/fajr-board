@@ -2081,3 +2081,15 @@ test('حارس الخطة 09:26: خانة ملزوقة برقم عربي و9ص/�
   assert.equal(normReminderSlot('3م'), '3م', 'خارج النوافذ تبقى مجهولة بنفس البوابة');
   assert.equal(normReminderSlot('12ص'), '12ص', '12ص خارج النافذة لا تكتم صباحيًا');
 });
+
+test('حارس الخطة 09:56: مدى نافذة وقبل الضهر/بعد العشا خانات معروفة', () => {
+  assert.equal(normReminderSlot('9-11'), 'morning');
+  assert.equal(normReminderSlot('21-23'), 'evening');
+  assert.equal(normReminderSlot('٩-١١'), 'morning');
+  assert.equal(normReminderSlot('قبل الضهر'), 'morning');
+  assert.equal(normReminderSlot('قبل الظهر'), 'morning');
+  assert.equal(normReminderSlot('بعد العشا'), 'evening');
+  assert.equal(normReminderSlot('before noon'), 'morning');
+  assert.equal(normReminderSlot('9-21'), '9-21', 'مدى عابر للنافذتين حُسم وهو ملتبس');
+  assert.equal(normReminderSlot('1-2'), '1-2', 'مدى بره النوافذ حُسم خانة');
+});

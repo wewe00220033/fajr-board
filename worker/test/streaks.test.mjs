@@ -630,3 +630,19 @@ test('حارس الخطة 08:26: لسه حشو ولاحقة بلا كسر لسه
   assert.equal(normalizeStatus('لسه جاي'), STATUS.FUTURE ?? 'future', 'لسه جاي انكسرت بالحشو');
   assert.equal(normalizeStatus('لسه ما حضرش'), STATUS.ABSENT);
 });
+
+test('حارس الخطة 09:56: الصبح لاحقة ونام بدري ملتبسة ورمز ثلاثي بمسافات فوق السقف', () => {
+  for (const s of ['حضر الصبح', 'صلى الصبح', 'حاضر الصبح', 'أدرك الفجر', 'لحق الفجر', 'صلى معانا', 'حضر معانا', 'قام صلى', 'here', 'checked in', 'present at fajr', 'attended fajr']) {
+    assert.equal(normalizeStatus(s), STATUS.PRESENT, s + ' سقطت مجهولة');
+  }
+  for (const s of ['نام عن الصبح', 'غائب الصبح', 'ما صلاش الصبح', 'فاتها الصبح', 'لم يأت', 'لم تأت', 'ما لحقش الفجر', 'غاب عنا', 'no-show', 'noshow', 'missed fajr']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, s + ' سقطت مجهولة فانقلبت حاضرًا');
+  }
+  for (const s of ['نام بدري', 'نايم بدري', 'نام متأخر', 'صحي متأخر', 'قام متأخر', '❌ ❌ ❌', '✅ ✅ ✅']) {
+    assert.equal(normalizeStatus(s), null, s + ' حُسمت يقينًا وهي ملتبسة/فوق السقف');
+  }
+  assert.equal(normalizeStatus('حاضر متأخر'), STATUS.PRESENT, 'حاضر متأخر انكسرت باستثناء النوم');
+  assert.equal(normalizeStatus('غائب بدري'), STATUS.ABSENT, 'غائب بدري انكسرت باستثناء النوم');
+  assert.equal(normalizeStatus('❌❌'), STATUS.ABSENT, 'رمز مضاعف انكسر بسقف الثلاثي');
+  assert.equal(normalizeStatus('حاضر حاضر حاضر'), STATUS.PRESENT, 'تكرار كلمة ثلاثي انكسر بسقف الرمز');
+});

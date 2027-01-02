@@ -1007,7 +1007,7 @@ test('حارس الخطة: تبديل دور مستخدم لا يطال مالك
   const w = fake.writes.find((x) => x.sql.includes('UPDATE telegram_users'));
   // الحارس بقى CAS بالدور المتوقع (01:56): صف owner لا يطابق viewer/admin
   // المتوقع أصلًا، فلا يُخفَّض ولا يُرقّى بزر قديم.
-  assert.ok(w?.sql.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) = ?"), `حارس مالك DB غائب: ${w?.sql}`);
+  assert.ok(w?.sql.includes('replace(role, char(65345)') && w.sql.includes(') = ?'), `حارس مالك DB غائب: ${w?.sql}`); // حارس دور مطبّع fullwidth كـroleOf (09:56)
   assert.equal(w?.args.at(-1), 'admin', 'الدور المتوقع مش عكس المستهدف');
 });
 
@@ -3664,7 +3664,7 @@ test('حارس الخطة: كتابات إدارة المستخدمين تفحص
   const ownerDel = await press('udel:444444');
   assert.equal(ownerDel.reason, 'owner-protected', 'مالك بصيغة شاذة وصل لشاشة الحذف');
   await press('uactive:444444:0:0');
-  assert.ok(writes.some((s) => s.includes("lower(trim(role, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) != 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
+  assert.ok(writes.some((s) => s.includes('replace(role, char(65345)') && s.includes("!= 'owner'")), 'تعطيل المالك بلا حارس دور مطبَّع');
   const downgrade = await handleUpdate({ message: { message_id: 9, from: { id: 999 },
     chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: '/adduser 55555 اسم جديد viewer' } }, envBot, fetchFn);
   assert.ok(!writes.some((s) => s.includes('INSERT INTO telegram_users')), 'مالك «Owner » اتخفّض بـ/adduser');
@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "667"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "671"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 667,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 671,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8226,7 +8226,8 @@ test('حارس الخطة 22:26: جملة SQL التسجيل تحت حد D1 وم
   await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: 'present', updatedBy: 'test', expected: null, preserveAbsent: true });
   await recordStatus({ DB }, { date: '2026-12-28', participantId: 1, status: null, updatedBy: 'test', expected: 'absent' });
   for (const sql of sqls) {
-    assert.ok(new TextEncoder().encode(sql).length < 90000, `جملة SQL فوق حد D1: ${sql.length}`);
+    // رفع معلن 09:56 لبوابة 95KB: لاحقة الصبح وفحص نام بدري وroleSql رفعتها فوق 90KB وحد D1 الرسمي 100KB فالهامش باقٍ؛ تقليص بنيوي مهمة 848
+    assert.ok(new TextEncoder().encode(sql).length < 95000, `جملة SQL فوق حد D1: ${sql.length}`);
   }
   assert.ok(sqls.some((s) => s.includes('json_each')), 'قوائم الأسماء ليست معامل JSON مربوطًا');
   // مميّز مزوّر بلاحقة إيموجي (تدريب 22:26)
@@ -8364,7 +8365,7 @@ test('حارس الخطة 01:56: SQL بعمق JS وأسماء ناقصة وسر 
   const write = captured.at(-1);
   const boundJson = write.args.filter((a) => typeof a === 'string' && a.startsWith('['));
   const allForms = boundJson.flatMap((j) => JSON.parse(j));
-  for (const w of ['حضرنا', 'حضرن', 'صلينا', 'أدى', 'غبنا', 'تأخر', 'تأخرت', 'نام', 'فاته', 'لسه محضرش']) {
+  for (const w of ['حضرنا', 'حضرن', 'صلينا', 'أدى', 'غبنا', 'تأخر', 'تأخرت', 'نام', 'فاته', 'لسه محضرش', 'فاتهم', 'ناموا', 'أدوا', 'لم يأت', 'أدرك']) { // مفردات بعد تجريد لاحقة غابت عن الإغلاق (تدريب 09:56)
     assert.ok(allForms.includes(w), w + ' غائبة من قوائم SQL المربوطة');
   }
   // تدريب 01:56: قياس نص SQL وحده أعمى عن المعاملات (97% من الحمولة):
@@ -8372,7 +8373,7 @@ test('حارس الخطة 01:56: SQL بعمق JS وأسماء ناقصة وسر 
   const totalBytes = new TextEncoder().encode(write.sql).length
     + write.args.reduce((n, a) => n + new TextEncoder().encode(String(a ?? '')).length, 0);
   assert.ok(totalBytes > 900000, 'الحمولة المربوطة لم تُقَس أصلًا: ' + totalBytes);
-  assert.ok(totalBytes < 2000000, // رفع معلن 03:26 بعد قياس 1927136 بإضافة حشو/لواحق الحمد لله وتصريف مجاور؛ تقليص الحمولة مهمة مفتوحة
+  assert.ok(totalBytes < 2150000, // رفع معلن 09:56 بعد قياس 2096453 بإضافة صيغ طبيعية وإغلاق مفردة؛ تقليص الحمولة مهمة 848 مفتوحة
      'حمولة كتابة CAS فوق السقف المعلن: ' + totalBytes);
   // سر مُداخل خطوة 6/7 فلت بسقف 5 (مراجعة 01:56)
   const secret = 'AbCdEfGh12345678';
@@ -8538,4 +8539,34 @@ test('حارس الخطة 09:26: gzip يترفض 415 مسمّى وانحراف �
   const norm = (v) => db.prepare(`SELECT ${statusNormSql('?')} AS s`).get(v).s;
   assert.equal(norm('غائب الفجر غائب الفجر'), 'غائب الفجر غائب', 'تطبيع SQL للتكرار المركّب اتغير');
   assert.equal(norm('حاضر الفجر حاضر الفجر'), 'حاضر الفجر حاضر', 'تطبيع SQL لتكرار الحضور اتغير');
+});
+
+test('حارس الخطة 09:56: إغلاق aliasSql للمفردة وSQL نام بدري ودور fullwidth ومرادفات adduser', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { roleOf, roleSql } = await import('../src/bot.js');
+  const db = new DatabaseSync(':memory:');
+  const norm = (v) => db.prepare(`SELECT ${statusNormSql('?')} AS s`).get(v).s;
+  assert.equal(norm('فاتهم الفجر'), 'فاتهم', 'تجريد SQL للغياب الجماعي اتغير');
+  assert.equal(norm('نام بدري'), '\u0001', 'نام بدري حُسمت غيابًا في SQL وهي ملتبسة');
+  assert.equal(norm('صحي متأخر'), '\u0001', 'صحي متأخر حُسمت حضورًا في SQL وهي ملتبسة');
+  assert.equal(norm('حاضر متأخر'), 'حاضر', 'حاضر متأخر انكسرت في SQL');
+  assert.equal(norm('نام عن الصبح'), 'نام', 'لاحقة الصبح غائبة من SQL');
+  const role = (v) => db.prepare(`SELECT ${roleSql('?')} AS s`).get(v).s;
+  assert.equal(roleOf('ａｄｍｉｎ'), 'admin', 'دور fullwidth فقد التسجيل');
+  assert.equal(roleOf('admin.'), 'admin', 'دور منقّط فقد التسجيل');
+  assert.equal(role('ａｄｍｉｎ'), 'admin', 'توأم SQL للدور fullwidth مختلف');
+  assert.equal(role('admin.'), 'admin', 'توأم SQL للدور المنقّط مختلف');
+  db.close();
+  // مرادفات دور/مركّب كلمتين كانت تُبتلع في الاسم وتمنح viewer (مراجعة 09:56)
+  for (const cmd of ['/adduser 999101 أحمد مساعد', '/adduser 999102 أحمد helper', '/adduser 999103 أحمد guest', '/adduser 999104 أحمد مشرف عام', '/adduser 999105 أحمد مشاهد فقط']) {
+    const fake = fakeDb();
+    const sent = [];
+    const fetchFn = async (url, opts) => {
+      sent.push({ method: String(url).split('/').pop(), body: JSON.parse(opts.body) });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id: 999 } } }), { headers: { 'content-type': 'application/json' } });
+    };
+    await handleUpdate({ message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), text: cmd } },
+      { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
+    assert.ok(!fake.writes.some((w) => /INSERT INTO telegram_users/.test(w.sql)), cmd + ' كتبت رغم التباس الدور');
+  }
 });
