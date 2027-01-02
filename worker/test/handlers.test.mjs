@@ -7042,9 +7042,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "629"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "634"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 629,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 634,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8377,4 +8377,20 @@ test('حارس الخطة 01:56: SQL بعمق JS وأسماء ناقصة وسر 
   // تدريب 01:56: زر تأكيد الحذف عند أقصى معرّف 16 خانة داخل حد 64 بايت
   const worstCallback = `udel2:${'9'.repeat(16)}:${'a'.repeat(16)}:1:1:1:${'b'.repeat(16)}`;
   assert.ok(new TextEncoder().encode(worstCallback).length <= 64, 'callback الحذف فوق حد Telegram');
+});
+
+test('حارس الخطة 02:26: مربعة سالبة وتبديل كتل وإزاحة ASCII كاملة محجوبة', async () => {
+  const secret = 'AbCdEfGh12345678';
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, '🅰🅱🅲🅳🅴🅵🅶🅷12345678'), '«محجوب»', 'مربعة سالبة بثّت السر مقروءًا');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, ['🅰🅱🅲🅳', '🅴🅵🅶🅷12345678']), true, 'مربعة سالبة مجمّعة عدّت');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, 'EfGhAbCd56781234'), '«محجوب»', 'تبديل أرباع عدّى الحجب');
+  const shifted = [...secret].map((c) => String.fromCharCode(c.charCodeAt(0) + 1)).join('');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: secret }, shifted), '«محجوب»', 'إزاحة ASCII +1 عدّت الحجب');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: secret }, [shifted.slice(0, 8), shifted.slice(8)]), true, 'إزاحة +1 مجمّعة عدّت');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const norm = (s) => db.prepare(`SELECT ${statusNormSql('?')} AS n`).get(s).n;
+  assert.equal(norm('هو هو هو هو هو غائب اليوم اليوم اليوم اليوم اليوم'), 'غائب', 'خلط حشو×لاحقة اختلف SQL عن JS');
+  assert.equal(norm('غائب خالص'), 'غائب', 'لاحقة خالص غائبة من SQL');
+  assert.equal(norm('ماجاش'), 'ماجاش', 'ماجاش تُجرَّد لغير اسمها في SQL');
 });

@@ -417,10 +417,14 @@ test('حارس الخطة: ساعة 23 المكررة ليلة انتهاء ال
   DB.prepare = (sql) => {
     const stmt = origPrepare(sql);
     if (sql.includes('FROM reminder_log')) {
-      stmt.all = async () => ({
-        results: writes.filter((w) => w.sql.includes('INSERT OR IGNORE INTO reminder_log'))
-          .map((w) => ({ slot: w.args[1] })),
-      });
+      stmt.all = async () => {
+        const slots = new Set();
+        for (const w of writes) {
+          if (w.sql.includes('INSERT OR IGNORE INTO reminder_log')) slots.add(w.args[1]);
+          if (w.sql.includes('DELETE FROM reminder_log')) slots.delete(w.args[1]);
+        }
+        return { results: [...slots].map((slot) => ({ slot })) };
+      };
     }
     return stmt;
   };
@@ -1838,4 +1842,55 @@ test('حارس الخطة 01:56: خانة فيها الفئتان ملتبسة �
   }
   assert.notEqual(normReminderSlot('صباحي ومسائي'), 'morning', 'فئتان حُسمتا بالأولى صامتًا');
   assert.notEqual(normReminderSlot('مسائي وصباحي'), 'evening', 'فئتان حُسمتا بالأولى صامتًا');
+});
+
+test('حارس الخطة 02:26: مرة برقم وفواصل خانة لا تكرر وتعارض رقم×فئة ملتبس', () => {
+  for (const s of ['مرة ١', 'مرة 1', 'slot-1', 'slot:1', 'خانة-١']) {
+    assert.equal(normReminderSlot(s), 'morning', s + ' كررت الصباحي');
+  }
+  for (const s of ['مرة ٢', 'مرة 2', 'slot_2']) {
+    assert.equal(normReminderSlot(s), 'evening', s + ' كررت المسائي');
+  }
+  for (const s of ['٢ صباحي', '١ مسائي', 'first evening', '2 morning']) {
+    assert.notEqual(normReminderSlot(s), 'morning', s + ' حُسمت صباحية صامتًا');
+    assert.notEqual(normReminderSlot(s), 'evening', s + ' حُسمت مسائية صامتًا');
+  }
+});
+
+test('حارس الخطة 02:26: فشل توصيل في الساعة المكررة يسترد في التكرار بلا إرسالين', async () => {
+  // تدريب 02:26 منفذ وصمد: 403 في أول 23:00 ليلة انتهاء الصيفي فكّ
+  // الحجز، والتانية المكررة أرسلت مرة واحدة، وبعد منتصف الليل لا نداء.
+  const { DB, writes } = reminderDb([]);
+  const origPrepare = DB.prepare;
+  DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    if (sql.includes('FROM reminder_log')) {
+      stmt.all = async () => {
+        const slots = new Set();
+        for (const w of writes) {
+          if (w.sql.includes('INSERT OR IGNORE INTO reminder_log')) slots.add(w.args[1]);
+          if (w.sql.includes('DELETE FROM reminder_log')) slots.delete(w.args[1]);
+        }
+        return { results: [...slots].map((slot) => ({ slot })) };
+      };
+    }
+    return stmt;
+  };
+  let sends = 0;
+  const fetchFn = async (url, init) => {
+    sends += 1;
+    if (sends === 1) {
+      return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }),
+        { status: 403, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB };
+  const first = await runReminders(env, new Date('2027-10-28T20:00:00Z'), fetchFn);
+  assert.equal(first.sent, false, 'فشل التوصيل أُعلن إرسالًا');
+  const second = await runReminders(env, new Date('2027-10-28T21:00:00Z'), fetchFn);
+  assert.equal(second.sent, true, 'الساعة المكررة ما استردتش بعد فشل التوصيل');
+  const third = await runReminders(env, new Date('2027-10-28T22:00:00Z'), fetchFn);
+  assert.equal(third.sent, false, 'بعد منتصف الليل أرسل تاني');
+  assert.equal(sends, 2, 'نداءات الإرسال مش اتنين');
 });

@@ -61,7 +61,7 @@ const STATUS_ALIASES = new Map([
   ['غائبون', STATUS.ABSENT], ['غائبين', STATUS.ABSENT], ['غائبات', STATUS.ABSENT], ['غايبون', STATUS.ABSENT], ['غايبين', STATUS.ABSENT], ['غايبات', STATUS.ABSENT], ['متغيبون', STATUS.ABSENT], ['متغيبين', STATUS.ABSENT], ['متغيبات', STATUS.ABSENT], ['غابوا', STATUS.ABSENT], ['غير حاضرون', STATUS.ABSENT], ['غير حاضرين', STATUS.ABSENT], ['غير حاضرات', STATUS.ABSENT], ['مش حاضرون', STATUS.ABSENT], ['مش حاضرين', STATUS.ABSENT], ['مش حاضرات', STATUS.ABSENT], ['مش موجودون', STATUS.ABSENT], ['مش موجودين', STATUS.ABSENT], ['مش موجودات', STATUS.ABSENT], ['غير موجودون', STATUS.ABSENT], ['غير موجودين', STATUS.ABSENT], ['غير موجودات', STATUS.ABSENT], ['غائبان', STATUS.ABSENT], ['غائبتان', STATUS.ABSENT], ['غائبتين', STATUS.ABSENT], ['متغيبان', STATUS.ABSENT], ['متغيبتان', STATUS.ABSENT], ['متغيبتين', STATUS.ABSENT], ['لم يحضروا', STATUS.ABSENT], ['لم يحضرن', STATUS.ABSENT], ['ما حضروش', STATUS.ABSENT], ['ما حضرنش', STATUS.ABSENT], ['محضروش', STATUS.ABSENT], ['محضرنش', STATUS.ABSENT], // مثنى مؤنث ونفي جمع انقلبا حاضرًا في الكل حاضر (مراجعة 14:56)
   ['ناقصا', STATUS.MISSING], ['ناقصون', STATUS.MISSING], ['ناقصين', STATUS.MISSING], ['ناقصات', STATUS.MISSING], ['ناقصان', STATUS.MISSING], ['ناقصتان', STATUS.MISSING], ['ناقصتين', STATUS.MISSING], ['لسه جايين', STATUS.FUTURE], ['لسه جايتان', STATUS.FUTURE], ['لسه جايتين', STATUS.FUTURE], // تنوين ناقصًا سقط مجهولًا فنقصت السلسلة (مراجعة 15:56)
   ['جه', STATUS.PRESENT], ['جت', STATUS.PRESENT], ['جاء', STATUS.PRESENT], ['جاءت', STATUS.PRESENT], // دارجة المجيء سقطت مجهولة فلا سلسلة ولا اكتمال (تدريب 16:56)
-  ['مجاش', STATUS.ABSENT], ['ما جاش', STATUS.ABSENT], ['لسه مجاش', STATUS.ABSENT], ['لسه ما جاش', STATUS.ABSENT], ['مجاتش', STATUS.ABSENT], ['ما جاتش', STATUS.ABSENT], ['لسه مجاتش', STATUS.ABSENT], ['لسه ما جاتش', STATUS.ABSENT],
+  ['مجاش', STATUS.ABSENT], ['ماجاش', STATUS.ABSENT], ['ما جاش', STATUS.ABSENT], ['لسه مجاش', STATUS.ABSENT], ['لسه ماجاش', STATUS.ABSENT], /* ماجاش بمد الألف سقطت مجهولة (مراجعة 02:26) */ ['لسه ما جاش', STATUS.ABSENT], ['مجاتش', STATUS.ABSENT], ['ما جاتش', STATUS.ABSENT], ['لسه مجاتش', STATUS.ABSENT], ['لسه ما جاتش', STATUS.ABSENT],
   ['حاضره', STATUS.PRESENT], ['موجوده', STATUS.PRESENT], ['غائبه', STATUS.ABSENT], ['غايبه', STATUS.ABSENT], ['متغيبه', STATUS.ABSENT], ['غير حاضره', STATUS.ABSENT], ['مش حاضره', STATUS.ABSENT], ['مش موجوده', STATUS.ABSENT], ['غير موجوده', STATUS.ABSENT], ['ليست حاضره', STATUS.ABSENT], ['ليست موجوده', STATUS.ABSENT], ['غيرحاضره', STATUS.ABSENT], ['مشحاضره', STATUS.ABSENT], ['غيرموجوده', STATUS.ABSENT], ['مشموجوده', STATUS.ABSENT], ['ناقصه', STATUS.MISSING], ['لسه جايه', STATUS.FUTURE], // هاء بدل تاء مربوطة إملاء مصري شائع سقط مجهولًا (مراجعة 16:56)
   ['حاضر ✅', STATUS.PRESENT], ['حاضرة ✅', STATUS.PRESENT], ['present ✅', STATUS.PRESENT], // مركّب اسم+إيموجي من استيراد جدول سقط مجهولًا (تدريب 06:26)
   ['غائب ❌', STATUS.ABSENT], ['غائبة ❌', STATUS.ABSENT], ['absent ❌', STATUS.ABSENT],
@@ -159,12 +159,17 @@ export function normalizeStatus(value) {
     // سقط مجهولًا فلا تصفير ولا اكتمال (تدريب 23:26): يُجرَّد كاللواحق،
     // والمتعارض («حاضر غائب اليوم») يبقى مجهولًا لأن الباقي لا يطابق.
     const filler = ['النهارده ' /* مصري سقط مجهولًا (تدريب 23:56) */, 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا ', 'كنت ', 'كنا ', 'كنتم ', 'كنتن ', 'أكيد ', 'اكيد ', 'طبعا ', 'طبعًا ', 'فعلا ', 'فعلًا ', 'خلاص '] /* فعلا/خلاص حشو طبيعي سقط مجهولًا (مراجعة 01:56) */ /* كنت/أكيد/طبعًا حشو طبيعي سقط مجهولًا فانقلب الغياب حاضرًا (مراجعة 01:26) */ /* ضمير متكلم وكان سقطا مجهولين فلا تصفير (تدريب 00:56) */.find((s) => stripped.startsWith(s));
-    const suffix = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص']
+    const suffix = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري'] // لواحق توكيد/ظرف طبيعية سقطت مجهولة (مراجعة 02:26)
       .find((s) => stripped.endsWith(s) && stripped.length > s.length);
-    if (filler) stripped = stripped.slice(filler.length).trim();
-    else if (suffix) stripped = stripped.slice(0, -suffix.length).trim();
-    else if (stripped.startsWith('ال') && STATUS_ALIASES.has(stripped.slice(2))) stripped = stripped.slice(2);
-    else break;
+    // طبقة SQL تجرّد حشوًا ولاحقة و«ال» معًا في الدورة الواحدة فخلط 5+5
+    // عرفتها SQL وجهلتها JS فخلية عالقة (مراجعة 02:26): نفس الثلاثة هنا.
+    let moved = false;
+    if (filler) { stripped = stripped.slice(filler.length).trim(); moved = true; }
+    const suffix2 = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري']
+      .find((s) => stripped.endsWith(s) && stripped.length > s.length);
+    if (suffix2) { stripped = stripped.slice(0, -suffix2.length).trim(); moved = true; }
+    if (stripped.startsWith('ال') && STATUS_ALIASES.has(stripped.slice(2))) { stripped = stripped.slice(2); moved = true; }
+    if (!moved) break;
     const hit = STATUS_ALIASES.get(stripped);
     if (hit) return hit;
   }
