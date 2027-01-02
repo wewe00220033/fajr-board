@@ -1,4 +1,4 @@
-/* fajr-ui v182
+/* fajr-ui v183
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -278,7 +278,7 @@ function normalizeBoard(data, demo = false) {
     for (const p of participants) nameCounts.set(nameKey(p.name), (nameCounts.get(nameKey(p.name)) ?? 0) + 1);
     let changed = false;
     for (const p of participants) {
-      const forged = foldForged(p.name).match(/[\(\[\{]\s*#\s*(\d+)\s*[\)\]\}][\s.!؟?،,؛;:…]*$/); // محرف خفي/رقم نظام آخر/مسافة في مميّز مزوّر (تدريب 21:26)
+      const forged = foldForged(p.name).match(/[\(\[\{]\s*#\s*(\d+)\s*[\)\]\}][\s.!؟?،,؛;:…#\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}‍️]*$/u); // لاحقة إيموجي/لون بشرة/# أفلتت المزوّر في الويب (مراجعة 12:26)
       if ((nameCounts.get(nameKey(p.name)) > 1 || (forged && forged[1] !== String(p.id)))
         && !p.name.endsWith(`(#${p.id})`)) { p.name = `${p.name} (#${p.id})`; changed = true; }
     }

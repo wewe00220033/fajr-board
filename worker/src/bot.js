@@ -1793,7 +1793,7 @@ export const displayLabels = (items) => {
     for (const l of labels) {
       // مميّز مزوّر بأرقام عربية/مشرقية/كاملة العرض فلت من \d ASCII
       // فبدا مميَّزًا بمعرّف غيره (تدريب 15:56): طيّ الأرقام قبل الفحص.
-      const forged = foldForgedLabel(l.label).match(/[\(\[\{]\s*#\s*(\d+)\s*[\)\]\}][\s.!؟?،,؛;:…\p{Extended_Pictographic}‍️]*$/u); // لاحقة إيموجي بعد القوس أفلتت المزوّر (تدريب 22:26) // محرف خفي أخير/رقم نظام آخر/مسافة داخل القوس أفلتت (تدريب 21:26)
+      const forged = foldForgedLabel(l.label).match(/[\(\[\{]\s*#\s*(\d+)\s*[\)\]\}][\s.!؟?،,؛;:…#\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}‍️]*$/u); // لاحقة إيموجي بعد القوس أفلتت المزوّر (تدريب 22:26) // محرف خفي أخير/رقم نظام آخر/مسافة داخل القوس أفلتت (تدريب 21:26)
       if (counts.get(labelKeyOf(l.label)) > 1 || (forged && forged[1] !== String(l.id))) {
         if (!l.label.endsWith(`(#${l.id})`)) { l.label = `${l.label} (#${l.id})`; changed = true; }
       }

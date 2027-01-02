@@ -2106,3 +2106,9 @@ test('حارس الخطة 11:26: خانة constructor/__proto__ مجهولة ل�
   assert.equal(normReminderSlot('__proto__'), '__proto__');
   assert.equal(normReminderSlot('صباحي'), 'morning');
 });
+
+test('حارس الخطة 12:26: ساعات تذكير أيام بعينها مثبّتة بالمرساة', () => {
+  assert.deepEqual(reminderTimesForDate('2026-01-01'), { morning: { slot: 'morning', hour: 9 }, evening: { slot: 'evening', hour: 23 } });
+  assert.deepEqual(reminderTimesForDate('2026-06-15'), { morning: { slot: 'morning', hour: 11 }, evening: { slot: 'evening', hour: 23 } });
+  assert.deepEqual(reminderTimesForDate('2025-12-31'), { morning: { slot: 'morning', hour: 11 }, evening: { slot: 'evening', hour: 21 } });
+});

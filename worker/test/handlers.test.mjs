@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "679"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "682"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 679,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 682,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8616,10 +8616,10 @@ test('حارس الخطة 11:26: تاريخ يتيم خام لا يخرج للم
   db.close();
 });
 
-test('حارس الخطة 11:56: حد الاختبارات 679 مثبّت في الأسطح الثلاثة', async () => {
+test('حارس الخطة 11:56: حد الاختبارات 682 مثبّت في الأسطح الثلاثة', async () => {
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "679"/, 'حد الاختبارات في pages.yml تغير');
+  assert.match(pages, /FAJR_MIN_TESTS: "682"/, 'حد الاختبارات في pages.yml تغير');
 });
 
 test('حارس الخطة 11:56: موقّع محاط ببياض وشرطة –/— مجهولان في SQL كـJS وإجابة all القديمة تسمّي التاريخ', async () => {
@@ -8644,4 +8644,13 @@ test('حارس الخطة 11:56: موقّع محاط ببياض وشرطة –/�
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB }, fetchFn);
   const answer = calls.find((c) => c.url.endsWith('/answerCallbackQuery'));
   assert.match(answer?.body.text ?? '', /2026-12-22.*مش النهاردة/, 'إجابة all ليوم فات بلا تسمية تاريخ');
+});
+
+test('حارس الخطة 12:26: مميّز مزوّر بلاحقة لون بشرة أو # وسر مجمّع بقطع 5', () => {
+  for (const name of ['أحمد (#2) 🌙', 'أحمد (#2)\u{1F3FD}', 'أحمد (#2) #']) {
+    const labels = displayLabels([{ id: 1, name }, { id: 2, name: 'أحمد' }]);
+    assert.ok(labels.get('1').endsWith('(#1)'), 'مزوّر فلت بلا مميّز حقيقي: ' + labels.get('1'));
+  }
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'abcdefghijklmnop' }, ['abcde', 'fghij', 'klmno', 'p']), true, 'سر مجمّع بقطع 5+5+5+1 فلت');
+  assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'abcdefghijklmnop' }, ['عنوان', 'أحمد', 'سليم']), false, 'أسماء سليمة حُجبت');
 });
