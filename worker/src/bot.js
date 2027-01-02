@@ -224,10 +224,12 @@ export const statusNormSql = (col) => {
   // كل بياض JS لمسافة ثم طيّ المتتالي، كـ\\s+ في normalizeStatus.
   const wsFold = [9,10,11,12,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279]
     .reduce((expr, cp) => `replace(${expr}, char(${cp}), ' ')`, fullwidthFoldSql(stripMarks));
-  let collapsed = wsFold;
-  for (let i = 0; i < 16; i += 1) collapsed = `replace(${collapsed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
-  const unbracketed = [40,41,91,93,123,125,60,62,171,187,34,39,42,95,126,96] // *_~` تغليف Markdown كـJS (مراجعة 19:26)
-    .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, collapsed).replace(/^/, 'replace(replace(replace(replace(replace(replace(').replace(/$/, ", char(1548), ' '), char(44), ' '), char(1563), ' '), char(59), ' '), char(58), ' '), ' - ', ' ')"); // فواصل داخلية ،,؛;: وشرطة محاطة مسافة كـJS (01:56/03:56) // أقواس/اقتباس تُحذف كليًا كJS
+  const unbracketed0 = [40,41,91,93,123,125,60,62,171,187,34,39,42,95,126,96] // *_~` تغليف Markdown كـJS (مراجعة 19:26)
+    .reduce((e, cp) => `replace(${e}, char(${cp}), '')`, wsFold).replace(/^/, 'replace(replace(replace(replace(replace(replace(').replace(/$/, ", char(1548), ' '), char(44), ' '), char(1563), ' '), char(59), ' '), char(58), ' '), ' - ', ' ')"); // فواصل داخلية ،,؛;: وشرطة محاطة مسافة كـJS (01:56/03:56) // أقواس/اقتباس تُحذف كليًا كJS
+  // الفواصل بعد طيّ البياض صنعت مسافات متعددة («غير ، حاضر» 3 مسافات)
+  // فلا alias وخلية عالقة لا تُقلب ولا تُمسح (مراجعة 08:26): الطيّ بعدها.
+  let unbracketed = unbracketed0;
+  for (let i = 0; i < 16; i += 1) unbracketed = `replace(${unbracketed}, '  ', ' ')`; // 16 طيّة: 8 غطت 256 بياضًا بس فمركّب أطول اختلف SQL عن JS (مراجعة 09:56)
   // قص النقطة الطرفية حوّل «غائب...» غائبًا في SQL ومجهولًا في JS فعلق
   // CAS (مراجعة 23:26): نقطتان فأكثر/… شك لا يطابق أي alias.
   // موقّع ملزوق (-1) مجهول كـJS لا حاضر بعد تجريد الشرطة (مراجعة 23:56)
@@ -239,8 +241,8 @@ export const statusNormSql = (col) => {
   // متداخلة كحلقة JS لا تعداد تركيبات في JSON المربوط (مراجعة 00:56).
   const trimSet = `${SQL_WS} || char(46,33,1548,44,59,1563,58,45,8226)`;
   let expr = `(SELECT CASE WHEN s LIKE '%..%' OR s LIKE '%…%' OR rtrim(s, ${trimSet}) GLOB '-[0-9]' OR rtrim(s, ${trimSet}) GLOB '-[٠-٩]' OR rtrim(s, ${trimSet}) GLOB '-[۰-۹]' THEN char(1) ELSE lower(trim(s, ${trimSet})) END FROM (SELECT ${unbracketed} AS s))`;
-  const fillers = ['النهارده ', 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا ', 'كنت ', 'كنا ', 'كنتم ', 'كنتن ', 'أكيد ', 'اكيد ', 'طبعا ', 'طبعًا ', 'فعلا ', 'فعلًا ', 'خلاص ', 'الحمد لله ', 'الحمدلله ', 'لله الحمد ', 'بفضل الله '] /* كنت/أكيد/طبعًا حشو طبيعي سقط مجهولًا فانقلب الغياب حاضرًا (مراجعة 01:26) */;
-  const suffixes = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري', ' الحمد لله', ' الحمدلله', ' لله الحمد', ' بفضل الله']; // لواحق توكيد/ظرف كـJS (مراجعة 02:26)
+  const fillers = ['النهارده ', 'النهاردة ', 'اليوم ', 'هو ', 'هي ', 'هم ', 'هن ', 'أنا ', 'انا ', 'إحنا ', 'احنا ', 'نحن ', 'كان ', 'كانت ', 'كانوا ', 'كنت ', 'كنا ', 'كنتم ', 'كنتن ', 'أكيد ', 'اكيد ', 'طبعا ', 'طبعًا ', 'فعلا ', 'فعلًا ', 'خلاص ', 'الحمد لله ', 'الحمدلله ', 'لله الحمد ', 'بفضل الله ', 'لسه '] /* لسه حشو مصري سقط مجهولًا فانقلب الغياب حاضرًا بلا تأكيد (مراجعة 08:26) */ /* كنت/أكيد/طبعًا حشو طبيعي سقط مجهولًا فانقلب الغياب حاضرًا (مراجعة 01:26) */;
+  const suffixes = [' عن صلاة الفجر', ' عن الفجر', ' في المسجد', ' صلاة الفجر', ' في الجماعة', ' جماعة', ' للفجر', ' الفجر', ' النهارده', ' النهاردة', ' اليوم', ' أكيد', ' اكيد', ' طبعا', ' طبعًا', ' فعلا', ' فعلًا', ' خلاص', ' جدا', ' خالص', ' أوي', ' اوي', ' نهائيا', ' تماما', ' متأخر', ' بدري', ' الحمد لله', ' الحمدلله', ' لله الحمد', ' بفضل الله', ' لسه'] /* لسه لاحقة كالحشو (مراجعة 08:26) */; // لواحق توكيد/ظرف كـJS (مراجعة 02:26)
   for (let layer = 0; layer < 9; layer += 1) { // طبقات 3 قصّرت عن عمق JS 9 فاختلفت الحقيقة عند 4 لواحق (مراجعة 01:56)
     const fillerCase = fillers.map((f) => `WHEN s LIKE '${f}%' THEN substr(s, ${[...f].length + 1})`).join(' ');
     expr = `(SELECT CASE ${fillerCase} ELSE s END FROM (SELECT ${expr} AS s))`;
@@ -899,7 +901,7 @@ export async function getBoardData(env) {
   const conflictCells = new Set();
   // يتيم = سجل بلا صف مشارك أصلًا (شبح)، غير المعطّل/المعزول اللي له
   // صف ويرشّح بـvalidIds (مراجعة 17:56): عدّاد + لوج بالمعرّف الخام.
-  const orphanIds = new Set(); let orphanRecordCount = 0; let invalidRecordCount = 0; let unknownStatusCount = 0; let invalidParticipantFieldCount = 0;
+  const orphanIds = new Set(); let orphanRecordCount = 0; const orphanRecordDates = {}; let invalidRecordCount = 0; let unknownStatusCount = 0; let invalidParticipantFieldCount = 0;
   const seenRecordRows = new Set();
   for (const row of recordsRes.results) {
     // صف مشارك مكرر متطابق ضاعف كل سجل في JOIN فتضاعفت العدّادات
@@ -911,7 +913,7 @@ export async function getBoardData(env) {
     if (Number.isSafeInteger(row.participant_id) && seenRecordRows.has(rowKey)) continue; // يتيم BLOB متماثل يبقى مميزًا (19:56)
     seenRecordRows.add(rowKey);
     if ('raw_participant_id' in row && (row.participant_id === null || row.participant_id === undefined)) {
-      orphanRecordCount += 1;
+      orphanRecordCount += 1; if (typeof row.date === 'string') orphanRecordDates[row.date] = (orphanRecordDates[row.date] ?? 0) + 1; // يتيم اليوم يمنع الاكتمال، القديم لا يحبسه للأبد (تدريب 08:26)
       const rawId = row.raw_participant_id;
       orphanIds.add(typeof rawId === 'string' || typeof rawId === 'number'
         ? `${typeof rawId}:${rawId}` : `blob#${orphanIds.size}:${rawId?.byteLength ?? '?'}`); // يتيم BLOB بنفس الطول انطوى فقلّ العدّ (مراجعة 19:56)
@@ -1011,6 +1013,7 @@ export async function getBoardData(env) {
       .map(({ id, reason }) => ({ id, reason })),
     orphanParticipantCount: orphanIds.size,
     orphanRecordCount,
+    orphanRecordDates,
     invalidRecordCount,
     unknownStatusCount,
     invalidParticipantFieldCount,
@@ -1984,7 +1987,7 @@ function menuText(env, user, greeting) {
 }
 
 async function boardText(env, user) {
-  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, invalidRecordCount = 0, unknownStatusCount = 0, invalidParticipantFieldCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [], settingsBoolInvalidKeys = [] } = await getBoardData(env);
+  const { participants, records, settings, startDate, startDateInvalid, startDateOutOfRange, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, isolatedDiagnostics = [], orphanParticipantCount = 0, orphanRecordCount = 0, orphanRecordDates = {}, invalidRecordCount = 0, unknownStatusCount = 0, invalidParticipantFieldCount = 0, settingsTypeInvalidKeys = [], settingsConflictKeys = [], settingsNearMatchKeys = [], settingsBoolInvalidKeys = [] } = await getBoardData(env);
   const today = cairoNowParts().date;
   // السلاسل تتحسب من تاريخ البداية (لو المالك ضبطه، وإلا من أول يوم مسجل)
   // لحد النهاردة، وكل يوم في النص من غير تسجيل يتحسب ؟ مؤقت.
@@ -2008,7 +2011,7 @@ async function boardText(env, user) {
   }
   const streaks = computeStreaks(participants, records, dates);
   const { complete } = dayCompleteness(participants, records[today]);
-  const dayComplete = complete && !isolatedCount; // معزول هوية لا يُعلن اليوم مكتملًا بدونه (مراجعة 10:56)
+  const dayComplete = complete && !isolatedCount && !(orphanRecordDates?.[today] ?? 0); // معزول/يتيم اليوم لا يُعلن اليوم مكتملًا بدونهما (مراجعة 10:56، تدريب 08:26)
 
   const showStreaks = settings.showStreaks || isOwner(user);
   const names = displayNames(participants);

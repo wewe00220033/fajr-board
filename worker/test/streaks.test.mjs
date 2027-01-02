@@ -619,3 +619,14 @@ test('حارس الخطة 03:56: فواصل حالة ؛ : وشرطة محاطة 
   }
   assert.equal(normalizeStatus('حاضر؛ غائب'), null, 'متعارض بفاصلة منقوطة قُبل يقينًا');
 });
+
+test('حارس الخطة 08:26: لسه حشو ولاحقة بلا كسر لسه جاي', () => {
+  // مراجعة 08:26: «لسه غائب» سقطت مجهولة فانقلبت حاضرًا بلا تأكيد
+  // رغم أن «لسه ما حضرش» و«لسه جاي» معروفتان.
+  for (const s of ['لسه غائب', 'لسه نايم', 'لسه ما قامش', 'غائب لسه', 'نايم لسه']) {
+    assert.equal(normalizeStatus(s), STATUS.ABSENT, `${s} سقطت مجهولة`);
+  }
+  assert.equal(normalizeStatus('لسه حاضر'), STATUS.PRESENT);
+  assert.equal(normalizeStatus('لسه جاي'), STATUS.FUTURE ?? 'future', 'لسه جاي انكسرت بالحشو');
+  assert.equal(normalizeStatus('لسه ما حضرش'), STATUS.ABSENT);
+});

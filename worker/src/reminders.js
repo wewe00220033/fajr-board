@@ -43,7 +43,7 @@ export const normReminderSlot = (v) => {
   const hourMatch = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?::[0-5]\d)?$/);
   if (hourMatch) { const h = Number(hourMatch[1]); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; }
   const ampm = t.match(/^(\d{1,2})(?::[0-5]\d)?\s*(am|pm|a\.m|p\.m)$/); // 9pm ملزوقة كررت التذكير (مراجعة 07:56)
-  if (ampm) { const h = Number(ampm[1]); if (h >= 1 && h <= 12) return ampm[2].startsWith('a') ? 'morning' : 'evening'; }
+  if (ampm) { const h12 = Number(ampm[1]); if (h12 >= 1 && h12 <= 12) { const h = (h12 % 12) + (ampm[2].startsWith('p') ? 12 : 0); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; } } // 3pm/12am خارج النوافذ كتمتا خانة لم تُرسل، عكس 15/3 المجهولتين (تدريب 08:26): صيغتان مكافئتان بنفس البوابة
   if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
   if (/^0*2$/.test(digits) || digits === 'second') return 'evening';
   // «مرة وحدة» دارجة «مرة واحدة» الملتبسة حُسمت صباحية عبر وحدة
@@ -170,7 +170,7 @@ export function missingNames(participants, dayRecords) {
   return missingIds.map((id) => byId.get(String(id)) ?? String(id));
 }
 
-function reminderText(date, missing, isolatedCount = 0, lateDay = false, hasBoard = true) {
+function reminderText(date, missing, isolatedCount = 0, lateDay = false, hasBoard = true, orphanCount = 0) {
   // أسماء الناقصين بلا سقف تجاوزت حد Telegram 4096 عند النمو فمات
   // التذكير حتميًا كل ساعة (تدريب 17:14 منفذ): قصّ معلن بعدد الباقي.
   const shown = [];
@@ -186,6 +186,7 @@ function reminderText(date, missing, isolatedCount = 0, lateDay = false, hasBoar
     missing.length ? `اللي لسه ما اتسجلوش (${missing.length}): ${shown.join('، ')}${rest > 0 ? ` … و${rest} تانيين` : ''}` : 'كل المرئيين مسجلين.',
     // معزول هوية كان يطلع «(0): » بفراغ وأزرار لا تصلحه (مراجعة 11:26)
     ...(isolatedCount ? [`⚠️ وفيه ${isolatedCount} مشارك معزول لتعارض هوية في القاعدة — محتاج إصلاح من المالك.`] : []),
+    ...(orphanCount ? [`⚠️ وفيه ${orphanCount} سجل يتيم بتاريخ اليوم بلا صف مشارك — محتاج إصلاح من المالك.`] : []), // يتيم اليوم بلا سطر تفسير تذكير بلا سبب ظاهر (تدريب 08:26)
     hasBoard ? 'سجّلهم من الزراير تحت أو من اللوحة.' : 'سجّلهم من الزراير تحت. ⚠️ زر اللوحة غايب: BOARD_URL مكسور أو غير مضبوط — محتاج إصلاح من المالك.', // نص وعد بلوحة بلا زر وكسر إعداد صامت في قناة التذكير (تدريب 05:26)
   ].join('\n');
 }
@@ -313,7 +314,8 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
   if (date < INITIATIVE_START) {
     return { sent: false, date, hour, reason: 'not-started', times: date >= '2025-01-01' && date <= '2100-12-31' ? reminderTimesForDate(date) : null }; // قبل 2025 رمي بدل not-started (مراجعة 06:56)
   }
-  const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
+  const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, orphanRecordDates = {} } = await getBoardData(env);
+  const orphanOn = (d) => orphanRecordDates[d] ?? 0; // يتيم النهاردة أعلن complete صامتًا (تدريب 08:26)
   // start_date مستقبلي بغلطة سنة: التذكير طالب بتسجيل أزراره مرفوضة
   // before-start مرتين يوميًا وcron أخضر (تدريب 07:26 منفذ). «يوم
   // قابل للتسجيل» محمول واحد: بداية مستقبلية = لسه ما بدأناش.
@@ -372,7 +374,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     // اكتمال أمس بلا خصم المعزول بلّغ «مفيش فوات» رغم أن تذكير المساء
     // كان مستحقًا بسببه وحده (مراجعة 23:26 بتنفيذ): نفس دلالة اليوم.
     const yesterdayComplete = participants.length
-      ? dayCompleteness(participants, records[yesterday]).complete && !isolatedCount
+      ? dayCompleteness(participants, records[yesterday]).complete && !isolatedCount && !orphanOn(yesterday)
       : Object.keys(records[yesterday] ?? {}).length > 0;
     // أمس قبل start_date المضبوط كان مكبوتًا not-started فبلاغ فوته
     // كاذب وcron أحمر عن يوم غير قابل للتسجيل (مراجعة 11:26)
@@ -408,7 +410,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     return { sent: false, date, hour, reason: due ? 'no-participants' : 'not-due', ...missedEveningPart, times: reminderTimesForDate(date) };
   }
   const { complete: completeVisible } = dayCompleteness(participants, records[date]);
-  const complete = completeVisible && !isolatedCount; // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56)
+  const complete = completeVisible && !isolatedCount && !orphanOn(date); // معزول هوية أوقف التذكير باكتمال كاذب (مراجعة 10:56) ويتيم اليوم مثله مقيّدًا بتاريخه لا كل التاريخ (تدريب 08:26)
 
   const slot = dueEither(complete, sentSlots);
   // إقرار فوات صباح اليوم: بلاغ واحد لا أحمر كل ساعة (مراجعة 20:26)
@@ -522,7 +524,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...missedEveningPart };
   }
-  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length)) {
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length) && !(fresh.orphanRecordDates?.[date] ?? 0)) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...missedEveningPart };
   }
@@ -551,7 +553,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-participants', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length)) {
+  if (dayCompleteness(fresh.participants, fresh.records[date]).complete && !(fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length) && !(fresh.orphanRecordDates?.[date] ?? 0)) {
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'complete', releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
@@ -566,7 +568,7 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
     await releaseClaim();
     return { sent: false, date, hour, slot, reason: 'no-recipients', recipients, failures: [], releaseFailed, ...(missedMorningFlag ? { missedMorning: true } : {}), ...missedEveningPart };
   }
-  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env));
+  let text = reminderText(date, missingNames(fresh.participants, fresh.records[date]), fresh.isolatedCount ?? fresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env), fresh.orphanRecordDates?.[date] ?? 0);
   const markup = reminderMarkup(env, date);
   let retryAfter = null;
   let saw429 = false; // 429 بلا retry_after حظر قائم برضه (مراجعة 18:56)
@@ -595,11 +597,11 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
         noParticipantsDuringDelivery = true;
         break;
       }
-      if (dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete && !(nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length)) {
+      if (dayCompleteness(nowFresh.participants, nowFresh.records[date]).complete && !(nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length) && !(nowFresh.orphanRecordDates?.[date] ?? 0)) {
         completedDuringDelivery = true;
         break;
       }
-      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env));
+      text = reminderText(date, missingNames(nowFresh.participants, nowFresh.records[date]), nowFresh.isolatedCount ?? nowFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env), nowFresh.orphanRecordDates?.[date] ?? 0);
     } else {
       seenRecipients += 1;
     }
@@ -620,10 +622,10 @@ async function runRemindersInner(env, now = new Date(), fetchFn = fetch, schedul
       const lastFresh = await getBoardData(env).catch(() => null);
       if (!lastFresh) { recheckFailed = true; break; }
       if (!lastFresh.participants.length) { noParticipantsDuringDelivery = true; break; }
-      if (dayCompleteness(lastFresh.participants, lastFresh.records[date]).complete && !(lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length)) {
+      if (dayCompleteness(lastFresh.participants, lastFresh.records[date]).complete && !(lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length) && !(lastFresh.orphanRecordDates?.[date] ?? 0)) {
         completedDuringDelivery = true; break;
       }
-      text = reminderText(date, missingNames(lastFresh.participants, lastFresh.records[date]), lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env));
+      text = reminderText(date, missingNames(lastFresh.participants, lastFresh.records[date]), lastFresh.isolatedCount ?? lastFresh.isolatedParticipantIds?.length ?? 0, actualParts.date !== date, !!safeBoardUrl(env), lastFresh.orphanRecordDates?.[date] ?? 0);
     }
     try {
       await sendMessage(env, chatId, text, markup, fetchFn);

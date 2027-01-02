@@ -2008,3 +2008,52 @@ test('حارس الخطة 07:26: توزيع ساعات التذكير شبه م�
     ] }; } }) } };
   assert.deepEqual(await reminderRecipients(env), [999, 111], 'مستلم فوق سقف 52 بت دخل التذكير');
 });
+
+test('حارس الخطة 08:26: يتيم اليوم يمنع الاكتمال وخانة am/pm خارج النوافذ مجهولة', async () => {
+  // تدريب 08:26: سجل يتيم اليوم مع كل المرئيين حاضرين رجع complete
+  // صامتًا، و3pm كتمت مسائيًا لم يُرسل عكس 15 المجهولة.
+  for (const s of ['3pm', '3am', '12pm', '12am']) assert.equal(normReminderSlot(s), s, `${s} خارج النوافذ كتمت خانة`);
+  assert.equal(normReminderSlot('9pm'), 'evening');
+  assert.equal(normReminderSlot('11am'), 'morning');
+  const mkEnv = (orphanDate) => {
+    const prepare = (sql) => ({
+      bind() { return this; },
+      async all() {
+        if (sql.includes('FROM participants')) return { results: [{ id: 1, name: 'سليم', base_streak: 0, sort: 1, active: 1 }] };
+        if (sql.includes('FROM records')) return { results: [
+          { date: '2027-01-02', participant_id: 1, raw_participant_id: 1, status: 'present' },
+          { date: '2027-01-01', participant_id: 1, raw_participant_id: 1, status: 'present' },
+          { date: orphanDate, participant_id: null, raw_participant_id: 99, status: 'present' },
+        ] };
+        if (sql.includes('FROM telegram_users')) return { results: [{ telegram_id: 111 }] };
+        return { results: [] };
+      },
+      async run() { return { success: true, meta: { changes: 1 } }; },
+    });
+    return { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: { prepare } };
+  };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { headers: { 'content-type': 'application/json' } });
+  };
+  // 08:00 UTC شتاءً = 10:00 القاهرة، خانة الصباح مستحقة على الأقل بفواتها
+  const today = await runReminders(mkEnv('2027-01-02'), new Date('2027-01-02T08:00:00Z'), fetchFn);
+  assert.notEqual(today.reason, 'complete', 'يتيم اليوم أعلن اكتمالًا صامتًا');
+  assert.ok(sent.some((m) => String(m.text).includes('يتيم')), 'التذكير بلا تفسير اليتيم');
+  const old = await runReminders(mkEnv('2026-12-30'), new Date('2027-01-02T08:00:00Z'), fetchFn);
+  assert.equal(old.reason, 'complete', 'يتيم قديم حبس اكتمال اليوم للأبد');
+});
+
+test('حارس الخطة 08:26: محاكاة انتقالي DST المصري 2027 خانة واحدة لكل تاريخ', () => {
+  // تدريب 08:26 صمد: أول DST منذ النشر يُثبَّت قبل حدوثه لا بعده.
+  for (const [from, to] of [['2027-04-29', '2027-05-01'], ['2027-10-27', '2027-10-30']]) {
+    const got = new Map();
+    for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T23:00:00Z`); t += 3600e3) {
+      const p = cairoNowParts(new Date(t));
+      const slot = dueReminderSlot({ date: p.date, hour: p.hour, complete: false, sentSlots: [...(got.get(p.date) ?? [])] });
+      if (slot) { if (!got.has(p.date)) got.set(p.date, new Set()); got.get(p.date).add(slot); }
+    }
+    for (const [date, slots] of got) assert.deepEqual([...slots].sort(), ['evening', 'morning'], `${date} خانات DST: ${[...slots]}`);
+  }
+});

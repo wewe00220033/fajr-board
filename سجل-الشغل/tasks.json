@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-02 07:56",
+  "updated": "2027-01-02 08:26",
   "states": [
     "مفتوح",
     "شغال",
@@ -4023,7 +4023,7 @@
       "id": 668,
       "title": "نقل الواجهة لـWorkers Static Assets على نفس الـWorker بدل Pages",
       "state": "متأجل",
-      "why": "بحث 06:26 بدليل Cloudflare الرسمي: أصول ثابتة داخل نفس Worker الـAPI بهيدرات _headers حقيقية (frame-ancestors) وطلبات أصول مجانية غير محدودة، فيبقى نشر واحد مبوّب وأصل واحد بلا CORS وrollback واحد؛ قرار zizo لأنه يغيّر الأصل القانوني github.io لـworkers.dev فتوكن المشرف وPWA لا ينتقلان والرابط يُعاد توزيعه، وrun_worker_first يقتصر على /api/* والويبهوك لا /* (429 عند تجاوز الحصة)، ومجلد الأصول staging بقائمة سماح لا جذر الريبو (developers.cloudflare.com/workers/static-assets) بحث 01:56: بلاغات انتهاك CSP عبر Reporting API (report-to + Reporting-Endpoints، MDN/Chrome رسميًا) لا تدعمها meta أصلًا، فانتهاك عند مشارك يحجب الطلب قبل الخادم ولا يراه سجل ولا بلاغ أخطاء 505؛ بند قبول إلزامي عند النقل: نقطة /api/csp-report بسقف بايتات وقائمة سماح حقول وقص query/fragment وبلا report-sample، واختبار عقد يطابق اسم report-to باسم النقطة وfixture سر في blockedURL لا يصل للتخزين. لو رُفض النقل تُغلق الفكرة صراحة لا يُدّعى بديل meta."
+      "why": "بحث 06:26 بدليل Cloudflare الرسمي: أصول ثابتة داخل نفس Worker الـAPI بهيدرات _headers حقيقية (frame-ancestors) وطلبات أصول مجانية غير محدودة، فيبقى نشر واحد مبوّب وأصل واحد بلا CORS وrollback واحد؛ قرار zizo لأنه يغيّر الأصل القانوني github.io لـworkers.dev فتوكن المشرف وPWA لا ينتقلان والرابط يُعاد توزيعه، وrun_worker_first يقتصر على /api/* والويبهوك لا /* (429 عند تجاوز الحصة)، ومجلد الأصول staging بقائمة سماح لا جذر الريبو (developers.cloudflare.com/workers/static-assets) بحث 01:56: بلاغات انتهاك CSP عبر Reporting API (report-to + Reporting-Endpoints، MDN/Chrome رسميًا) لا تدعمها meta أصلًا، فانتهاك عند مشارك يحجب الطلب قبل الخادم ولا يراه سجل ولا بلاغ أخطاء 505؛ بند قبول إلزامي عند النقل: نقطة /api/csp-report بسقف بايتات وقائمة سماح حقول وقص query/fragment وبلا report-sample، واختبار عقد يطابق اسم report-to باسم النقطة وfixture سر في blockedURL لا يصل للتخزين. لو رُفض النقل تُغلق الفكرة صراحة لا يُدّعى بديل meta. بحث 08:26: Fetch Metadata (Sec-Fetch-Site/Mode/Dest، web.dev/W3C) تُلحق هنا لا تنفيذ فوري — الواجهة cross-site حاليًا فالفرض يكسرها أو بلا أثر؛ بعد النقل: report-only أولًا بصفر إيجابيات كاذبة، رفض cross-site POST على /api/* قبل المصادقة، قرار same-site صريح (الأشد same-origin+none)، Vary أو no-store، طفرة قلب القرار، مفتاح إيقاف، والتحقق أن الهيدرز تصل الـWorker أصلًا في مرحلة المراقبة وإلا تُلغى بدليل. الويبهوك بلا هيدر يعدّي وsecret_token يبقى المصادقة."
     },
     {
       "id": 669,
