@@ -1,4 +1,4 @@
-/* fajr-ui v173
+/* fajr-ui v174
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -812,7 +812,10 @@ function knownStart() {
   const dates = recordDates();
   // مرساة التجريبي ثابتة حتى لو اتمسح يوم البذرة كله: الفجوة تفضل ؟
   // والأساس ما يبقاش كاملًا بلا يومه (مراجعة 08:26).
-  if (state.mode !== 'api' && state.demoSeedDay) return state.demoSeedDay;
+  // بذرة تجريبي أقدم من ~10 سنوات (ساعة شاذة) جمّدت حلقة السلاسل عند
+  // سقف 40000 قبل النهاردة فاختفت أرقامها (مراجعة 05:56): مرساة أقدم
+  // من الحد تُهمل وتبدأ البداية من أول سجل فعلي بلا مسح بيانات.
+  if (state.mode !== 'api' && state.demoSeedDay && state.demoSeedDay >= addDays(state.today, -3660)) return state.demoSeedDay;
   if (!dates.length) return null;
   // مسح أول يوم كله كان يحرّك بداية الجدول وبحث الناقص ومرساة baseStreak
   // لليوم اللي بعده صامتًا (مراجعة 19:26): بداية المبادرة ثابتة في وضع API،

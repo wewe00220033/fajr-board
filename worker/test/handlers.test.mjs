@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "649"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "652"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 649,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 652,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8421,4 +8421,33 @@ test('حارس الخطة 03:26: نص حر شبه إعلان حضور يرد م�
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB ?? fake }, cap);
   assert.ok(sent.some((m) => String(m.text ?? '').includes('ما اتسجلش')),
     'نص حر رجع قائمة بلا قول إنه ما اتسجلش');
+});
+test('حارس الخطة 05:56: سر منخفض التنوع لا يحجب كل الأسماء وضغطتان متعاكستان فائز واحد', async () => {
+  // مراجعة 05:56 منفذة: إبرة punctSquash فارغة/قصيرة طابقت كل حقل فظهر
+  // كل اسم وعنوان «محجوب» بسر حرف مكرر؛ الإبرة نفسها لها حد أدنى.
+  for (const weak of ['a'.repeat(64), '1'.repeat(32), '.'.repeat(32), '-'.repeat(32), 'ab'.repeat(16), '\u200b'.repeat(16)]) {
+    assert.equal(scrubSecrets({ ADMIN_TOKEN: weak }, 'سليم'), 'سليم', 'سر منخفض التنوع حجب اسمًا سليمًا');
+  }
+  const real = 'xK9mQ2wZ8pL4nR7tY3vB6cF1hJ5sD0gA';
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: real }, real.split('').join('.')), '«محجوب»', 'سر حقيقي مفصول بنقط مرّ بعد حد الإبرة');
+  assert.equal(scrubSecrets({ ADMIN_TOKEN: 'a'.repeat(64) }, 'a'.repeat(64)), '«محجوب»', 'سر منخفض التنوع حرفيًا مرّ');
+  // تدريب 05:56 منفذ: ضغطتا حاضر/غائب متزامنتان من نفس اللقطة (expected=n)
+  // فائز واحد وخاسر تعارض صريح، لا دهس صامت ولا نجاحان متناقضان.
+  const fake = fakeDb();
+  const env3 = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fake.DB };
+  const fetchFn = async (url, init) =>
+    new Response(JSON.stringify({ ok: true, result: { from: { id: 424242424, is_bot: true }, date: Math.floor(Date.now() / 1000), message_id: 1, text: JSON.parse(init?.body ?? '{}').text, chat: { id: JSON.parse(init?.body ?? '{}').chat_id ?? 999 } } }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const press = (id, data) => handleUpdate(
+    { callback_query: { id, from: { id: 999 }, data, message: { message_id: 5, chat: { id: 999, type: 'private' } } } },
+    env3, fetchFn);
+  const [r1, r2] = await Promise.all([
+    press('cb-race-1', 'set:2026-12-28:1:present:0:n'),
+    press('cb-race-2', 'set:2026-12-28:1:absent:0:n'),
+  ]);
+  const reasons = [r1.reason, r2.reason];
+  assert.equal(reasons.filter((r) => r === 'stale-set-button').length, 1, 'ضغطتان متعاكستان بلا خاسر تعارض واحد بالضبط');
+  assert.ok(['present', 'absent'].includes(fake.records['2026-12-28'][1]), 'الحالة النهائية مش حالة فائز');
+  assert.equal(fake.records['2026-12-28'][1], r1.reason === 'stale-set-button' ? 'absent' : 'present', 'الحالة النهائية لا تساوي حالة الفائز');
 });

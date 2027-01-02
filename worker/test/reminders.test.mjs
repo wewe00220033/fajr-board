@@ -1965,3 +1965,14 @@ test('حارس الخطة 05:26: انتقال توقيت مصر 2027 وبياض 
   assert.equal(repeated.length, 25, 'يوم الساعة المكررة مش 25 ساعة قاهرة');
   assert.equal(repeated.filter((h) => h === 23).length, 2, 'ساعة 23 مش مكررة في نهاية التوقيت الصيفي');
 });
+
+test('حارس الخطة 05:56: حدود ساعة التذكير ونافذة الساعة المكررة', () => {
+  // طفرة 05:56 تسربت: إرخاء hour>23 إلى >24 عدّى أخضر لأن حدي النطاق
+  // 24 و-1 غير مثبتين؛ الرفض الصريح عقد يكشف خطأ توقيت/منطقة.
+  assert.throws(() => dueReminderSlot({ date: '2026-12-31', hour: 24, complete: false, sentSlots: [] }), /reminder hour invalid/, 'ساعة 24 اتقبلت');
+  assert.throws(() => dueReminderSlot({ date: '2026-12-31', hour: -1, complete: false, sentSlots: [] }), /reminder hour invalid/, 'ساعة -1 اتقبلت');
+  // تدريب 05:56 منفذ: اكتمال عند 23 الأولى ثم حذف قبل 23 المكررة يُلتقط
+  // لأن النافذة المسائية تتمدد ساعة حقيقية يوم نهاية التوقيت الصيفي.
+  assert.equal(dueReminderSlot({ date: '2027-10-28', hour: 23, complete: true, sentSlots: [] }), null, 'يوم مكتمل عند 23 الأولى استحق تذكيرًا');
+  assert.equal(dueReminderSlot({ date: '2027-10-28', hour: 23, complete: false, sentSlots: [] }), 'evening', 'حذف بين 23 المكررتين لم يُلتقط');
+});

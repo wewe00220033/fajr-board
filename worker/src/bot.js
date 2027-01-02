@@ -499,28 +499,30 @@ export const scrubSecrets = (env, text) => {
     // نصفا سر في حقلين اتبثا قابلين للتركيب (مراجعة 14:56): أي حقل
     // مقطع متصل طويل من سر يُحجب وحده.
     const seg = out.trim();
-    if (v.length >= 4 && (foldedForms.some((f) => f.includes(foldSecret(v)))
-      || (seg.length >= 12 && foldSecret(v).includes(foldSecret(seg))))) {
+    // إبرة فارغة/قصيرة بعد الطي تطابق كل حقل (مراجعة 05:56): حد أدنى للإبرة نفسها
+    if (v.length >= 4 && ((foldSecret(v).length >= 4 && foldedForms.some((f) => f.includes(foldSecret(v))))
+      || (seg.length >= 12 && foldSecret(seg).length >= 4 && foldSecret(v).includes(foldSecret(seg))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
     if ((seg.length >= 12 && v.includes(seg)) || (v && out.trim() === v)
-      || (v.length >= 4 && (forms.some((f) => f.includes(v) || f.includes(squash(v)) || (reversed && (f.includes(reversed) || f.includes(squash(reversed))))
+      || (v.length >= 4 && (forms.some((f) => f.includes(v) || (squash(v).length >= 4 && f.includes(squash(v))) || (reversed && (f.includes(reversed) || (squash(reversed).length >= 4 && f.includes(squash(reversed)))))
           || b64Forms.some((b) => b.length >= 8 && f.includes(b))
           || (hex.length >= 8 && f.toLowerCase().includes(hex))
           || (hexReversed.length >= 8 && f.toLowerCase().includes(hexReversed))
           || (hexOfReversed.length >= 8 && f.toLowerCase().includes(hexOfReversed))
           || (b64OfReversed.length >= 8 && f.includes(b64OfReversed)))
-        || punctForms.some((f) => f.includes(punctSquash(v)))
+        // سر منخفض التنوع تجريده فارغ/قصير فحجب كل الأسماء (مراجعة 05:56): إبرة >=8
+        || (punctSquash(v).length >= 8 && punctForms.some((f) => f.includes(punctSquash(v))))
         || (coreSquash(v).length >= 4 && coreForms.some((f) => f.includes(coreSquash(v))))
         || (coreSquash(v).length >= 4 && !/\p{Script=Arabic}/u.test(v)
             && coreNoArabic.some((f) => f.includes(coreSquash(v))))
         // base64 مفصول بشرطات ومعكوس مرّا لأن تجريد الفواصل لم يطبق
         // عليهما (مراجعة 07:56): نفس التجريد على كل صيغة مشتقة.
-        || b64Forms.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
-        || b64Reversed.some((b) => b.length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
-        || derivedForms.some((b) => forms.some((f) => f.includes(b) || f.toLowerCase().includes(b.toLowerCase()))
-          || punctForms.some((f) => f.toLowerCase().includes(punctSquash(b).toLowerCase())))
+        || b64Forms.some((b) => b.length >= 8 && punctSquash(b).length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
+        || b64Reversed.some((b) => b.length >= 8 && punctSquash(b).length >= 8 && punctForms.some((f) => f.includes(punctSquash(b))))
+        || derivedForms.some((b) => (b.length >= 4 && forms.some((f) => f.includes(b) || f.toLowerCase().includes(b.toLowerCase())))
+          || (punctSquash(b).length >= 8 && punctForms.some((f) => f.toLowerCase().includes(punctSquash(b).toLowerCase()))))
         // hex بفواصل نقطتين ومعكوس مفصول بشرطات فلتا (مراجعة 07:26):
         // نفس تجريد الفواصل على صيغتي hex والعكس لا الخام بس.
         || (hex.length >= 8 && punctForms.some((f) => f.toLowerCase().includes(hex)))
@@ -530,7 +532,7 @@ export const scrubSecrets = (env, text) => {
           .some((b) => coreSquash(b).length >= 8 && (coreForms.some((f) => f.includes(coreSquash(b)))
             || coreNoArabic.some((f) => f.includes(coreSquash(b))))) // بوابة عربي-الخام منعت مشتقة سر عربي مفصولة بعربي (مراجعة 05:26)
         || (morse && forms.some((f) => { const mf = f.replace(/•/g, '.').replace(/[−–—]/g, '-').replace(/[\/_]/g, ' '); return mf.includes(morse) || squash(mf).includes(squash(morse)); })) // مورس بفاصل / أو _ أو •/− أفلت (مراجعة 18:26)
-        || (reversed && punctForms.some((f) => f.includes(punctSquash(reversed))))))) {
+        || (reversed && punctSquash(reversed).length >= 8 && punctForms.some((f) => f.includes(punctSquash(reversed))))))) {
       console.error('display field contained env secret, redacted:', k);
       return '«محجوب»';
     }
