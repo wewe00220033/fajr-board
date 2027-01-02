@@ -1,4 +1,4 @@
-/* fajr-ui v178
+/* fajr-ui v179
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -223,7 +223,7 @@ function normalizeBoard(data, demo = false) {
         // (مراجعة 20:26 منفذة) — سقف ثانٍ بوحدات UTF-16.
         let out = '';
         for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
-          if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(out) ? out + '…' : 'بدون اسم'; // «…» وحدها ليست هوية (تدريب 20:56)
+          if (out.length + unit.length > 255) { if (/[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(out)) return out + '…'; const head = [...unit].slice(0, 32).join(''); return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(head) ? head + '…' : 'بدون اسم'; } // قنبلة تشكيل أول حرف محَت الاسم في الويب كالبوت (تدريب 08:56)
           out += unit;
         }
         return units.length > 64 ? out.slice(0, 255) + '…' : out;
@@ -435,6 +435,8 @@ function normalizeBoard(data, demo = false) {
       ? [...new Set(data.settingsBoolInvalidKeys.filter((k) => ['showStreaks', 'showTable', 'showRecordCard'].includes(k)))] : [],
     orphanParticipantCount: Number.isSafeInteger(data.orphanParticipantCount) && data.orphanParticipantCount >= 0 ? data.orphanParticipantCount : 0,
     orphanRecordCount: Number.isSafeInteger(data.orphanRecordCount) && data.orphanRecordCount >= 0 ? data.orphanRecordCount : 0,
+    orphanRecordDates: (data.orphanRecordDates && typeof data.orphanRecordDates === 'object' && !Array.isArray(data.orphanRecordDates))
+      ? Object.fromEntries(Object.entries(data.orphanRecordDates).filter(([d, n]) => isValidKey(d) && Number.isSafeInteger(n) && n > 0).slice(0, 4000)) : {}, // يتيم اليوم منع الاكتمال في البوت/التذكير وشارة الويب أعلنته مكتملًا (مراجعة 08:56)
     invalidRecordCount: Number.isSafeInteger(data.invalidRecordCount) && data.invalidRecordCount >= 0 ? data.invalidRecordCount : 0,
     unknownStatusCount: Number.isSafeInteger(data.unknownStatusCount) && data.unknownStatusCount >= 0 ? data.unknownStatusCount : 0,
     invalidParticipantFieldCount: Number.isSafeInteger(data.invalidParticipantFieldCount) && data.invalidParticipantFieldCount >= 0 ? data.invalidParticipantFieldCount : 0,
@@ -514,6 +516,7 @@ function applyBoard(board, keepSelected) {
   state.settingsBoolInvalidKeys = board.settingsBoolInvalidKeys || [];
   state.orphanParticipantCount = board.orphanParticipantCount || 0;
   state.orphanRecordCount = board.orphanRecordCount || 0;
+  state.orphanRecordDates = board.orphanRecordDates || {};
   state.invalidRecordCount = board.invalidRecordCount || 0;
   state.unknownStatusCount = board.unknownStatusCount || 0;
   state.invalidParticipantFieldCount = board.invalidParticipantFieldCount || 0;
@@ -844,13 +847,13 @@ function isBeforeStart(date) {
 }
 function isMissingDay(date) {
   if (date > state.today || isBeforeStart(date)) return false;
-  return state.participants.some((p) => !statusOn(date, p.id));
+  return (state.orphanRecordDates?.[date] ?? 0) > 0 || state.participants.some((p) => !statusOn(date, p.id)); // بحث الناقص تخطى يوم اليتيم كأنه مكتمل (مراجعة 08:56)
 }
 function isCompleteDay(date) {
   // صفر مشاركين اكتمال فراغي كاذب (تدريب 16:56: لوحة مرفوضة فارغة
   // أعلنت «مكتمل»): الاكتمال يحتاج مشاركًا واحدًا على الأقل.
   // معزول هوية اختفى من الحساب فأُعلن اليوم مكتملًا (مراجعة 10:56):
-  return !(state.isolatedCount) && state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id));
+  return !(state.isolatedCount) && !(state.orphanRecordDates?.[date] ?? 0) && state.participants.length > 0 && state.participants.every((p) => statusOn(date, p.id)); // شارة «مكتمل» فوق يتيم نفس اليوم (مراجعة 08:56)
 }
 function searchLowerBound() {
   // صفر سجلات: ما نخترعش بداية قبل النهاردة، وإلا «أقدم ناقص»

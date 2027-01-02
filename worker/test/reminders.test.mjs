@@ -2057,3 +2057,13 @@ test('حارس الخطة 08:26: محاكاة انتقالي DST المصري 20
     for (const [date, slots] of got) assert.deepEqual([...slots].sort(), ['evening', 'morning'], `${date} خانات DST: ${[...slots]}`);
   }
 });
+
+test('حارس الخطة 08:56: خانة بثوانٍ SQLite ونقطة أوروبية لا تكرر التذكير', () => {
+  // تدريب 08:56: HH:MM:SS هي صيغة time() في SQLite فأرجح خانة يدوية.
+  assert.equal(normReminderSlot('21:00:00'), 'evening');
+  assert.equal(normReminderSlot('09:00:00'), 'morning');
+  assert.equal(normReminderSlot('9.00'), 'morning');
+  assert.equal(normReminderSlot('21.30'), 'evening');
+  assert.equal(normReminderSlot('15:00:00'), '15:00:00', 'خارج النوافذ تبقى مجهولة بنفس البوابة');
+  assert.equal(normReminderSlot('3.00pm'), '3.00pm', '3pm خارج النافذة لا تكتم مسائيًا');
+});

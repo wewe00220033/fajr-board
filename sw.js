@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v178';
+const CACHE = 'fajr-board-v179';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=178',
-  'app.js?v=178',
+  'styles.css?v=179',
+  'app.js?v=179',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -383,6 +383,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (pathname.includes('/api/')) return;                     // أي API على نفس الأصل: شبكة بس
+  // أصل مشروع شقيق على نفس الأصل كُتب فوق مفتاح أيقونة اللوحة القانوني
+  // باللاحقة وحدها (مراجعة 08:56): خارج نطاق التسجيل شبكة بس، لا كاش.
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!pathname.startsWith(scopePath)) return;
 
   if (request.mode === 'navigate' || pathname.endsWith('/app.js') || pathname.endsWith('/styles.css')) {
     /* الشبكة الأول عشان أي نشر جديد يبان، والكاش بديل أوفلاين.
@@ -390,7 +394,6 @@ self.addEventListener('fetch', (event) => {
        'index.html' فيقدَّم مصدر JS بدل اللوحة أول فتح أوفلاين (تدريب 10:56). */
     // تنقّل لملف معروف غير اللوحة (manifest/styles) كان يدهس بديل
     // الأوفلاين بمحتواه (تدريب 15:56): الكتابة فوق index.html لمسار اللوحة بس.
-    const scopePath = new URL(self.registration.scope).pathname;
     const isNavigate = request.mode === 'navigate' &&
       (pathname === scopePath || pathname === scopePath + 'index.html');
     // شبكة معلّقة لا فاشلة كانت تحبس التنقل رغم نسخة مخزنة (مراجعة

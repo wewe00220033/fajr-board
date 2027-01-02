@@ -40,9 +40,9 @@ export const normReminderSlot = (v) => {
   // ساعة داخل نافذة معروفة غير ملتبسة، وخارجها تبقى مجهولة.
   const glued = bare.match(/^(?:slot|reminder)([12])$/) ?? bare.match(/^(morning|evening)([12])$/); // slot2/evening2 ملزوقة كررت التذكير (مراجعة 07:56)
   if (glued) { const byNum = glued[glued.length - 1] === '1' ? 'morning' : 'evening'; if (glued.length === 2 || glued[1] === byNum) return byNum; return s; } // morning2 متعارضة ملتبسة
-  const hourMatch = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?::[0-5]\d)?$/);
+  const hourMatch = t.replace(/[٠-٩۰-۹]/g, (c) => String(c.codePointAt(0) % 16)).match(/^(\d{1,2})(?:[:.][0-5]\d(?::[0-5]\d)?)?$/); // صيغة SQLite HH:MM:SS والنقطة الأوروبية كررتا التذكير (تدريب 08:56)
   if (hourMatch) { const h = Number(hourMatch[1]); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; }
-  const ampm = t.match(/^(\d{1,2})(?::[0-5]\d)?\s*(am|pm|a\.m|p\.m)$/); // 9pm ملزوقة كررت التذكير (مراجعة 07:56)
+  const ampm = t.match(/^(\d{1,2})(?:[:.][0-5]\d(?::[0-5]\d)?)?\s*(am|pm|a\.m|p\.m)$/); // 9pm ملزوقة كررت التذكير (مراجعة 07:56)
   if (ampm) { const h12 = Number(ampm[1]); if (h12 >= 1 && h12 <= 12) { const h = (h12 % 12) + (ampm[2].startsWith('p') ? 12 : 0); if (h >= 9 && h <= 11) return 'morning'; if (h >= 21 && h <= 23) return 'evening'; } } // 3pm/12am خارج النوافذ كتمتا خانة لم تُرسل، عكس 15/3 المجهولتين (تدريب 08:26): صيغتان مكافئتان بنفس البوابة
   if (/^0*1$/.test(digits) || digits === 'first') return 'morning';
   if (/^0*2$/.test(digits) || digits === 'second') return 'evening';

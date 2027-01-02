@@ -238,7 +238,7 @@ test('حارس الخطة: شكل رد اللوحة الناجح ثابت الح
   assert.equal(res.status, 200);
   const body = await res.json();
   // إعادة تسمية records إلى rows كانت بتعدّي واللوحة تفضى بصمت (طفرة M2)
-  assert.deepEqual(Object.keys(body).sort(), ['isolatedCount', 'isolatedParticipantIds', 'participants', 'records', 'serverDate', 'settings', 'startDate']);
+  assert.deepEqual(Object.keys(body).sort(), ['isolatedCount', 'isolatedParticipantIds', 'orphanRecordDates', 'participants', 'records', 'serverDate', 'settings', 'startDate']);
   assert.deepEqual(Object.keys(body.participants[0]).sort(), ['baseStreak', 'id', 'name', 'sort']);
   // قلب افتراضي showTable كان بيعدّي رغم إن settings الوهمية فارغة (طفرة M6)
   assert.deepEqual(body.settings, {
@@ -4174,7 +4174,7 @@ test('حارس الخطة: توائم بصرية عربية وغير مرئية 
   const labels = displayLabels([{ id: 7, name: 'أحمد' }, { id: 8, name: 'احمد\u200C' }]);
   assert.match(labels.get('7'), /\(#7\)$/);
   assert.match(labels.get('8'), /\(#8\)$/);
-  assert.equal(safeName('أ' + '\u064B'.repeat(500)), 'بدون اسم');
+  assert.ok(safeName('أ' + '\u064B'.repeat(500)).startsWith('أ'), 'قنبلة تشكيل أول حرف محَت الاسم (تدريب 08:56، كان «بدون اسم»)');
   assert.notEqual(nameKeyOf('سليم'), nameKeyOf('أحمد'), 'أسماء متميزة انهارت لمفتاح واحد');
 });
 
@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "661"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "664"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 661,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 664,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8498,4 +8498,16 @@ test('حارس الخطة 07:26: سقف 52 بت لصفوف DB وتوكن الب�
     { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, failFetch);
   assert.equal(warned.reason, 'auto-delete-warn-failed', 'فشل إرسال تحذير الحذف التلقائي ضاع بلا تصنيف');
   assert.equal(warned.handled, false, 'فشل التحذير اتختم متممًا فلا إعادة تسليم');
+});
+
+test('حارس الخطة 08:56: IPv4 بديل مرفوض وقنبلة تشكيل أول حرف لا تمحو الاسم', async () => {
+  // تدريب 08:56: new URL طبّع البديل لـ127.0.0.1 فعدّى فحوص المضيف.
+  for (const u of ['https://2130706433', 'https://0x7f000001', 'https://0177.0.0.1', 'http://2130706433', 'https://3232235521']) {
+    assert.equal(allowedOrigin({ ALLOWED_ORIGIN: u }), null, `IPv4 بديل عدّى: ${u}`);
+  }
+  assert.equal(allowedOrigin({ ALLOWED_ORIGIN: 'http://127.0.0.1:8787' }), 'http://127.0.0.1:8787', 'القانوني المحلي انكسر');
+  const { safeName } = await import('../src/bot.js');
+  assert.notEqual(safeName('أ' + '\u064B'.repeat(400)), 'بدون اسم', 'قنبلة تشكيل محَت الهوية');
+  assert.ok(safeName('أ' + '\u064B'.repeat(400)).startsWith('أ'), 'رأس العنقود ضاع');
+  assert.equal(safeName('أَحْمَد'), 'أَحْمَد', 'اسم مشكّل طبيعي اتغير');
 });

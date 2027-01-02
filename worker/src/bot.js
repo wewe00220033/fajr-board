@@ -1537,6 +1537,13 @@ const rawUrlIdentityOk = (raw, paths) => {
   if (/[\t\r\n]/.test(raw)) return false;
   const m = raw.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/i);
   if (!m || m[1].includes('%')) return false;
+  // IPv4 بصيغة بديلة (2130706433/0x7f000001/0177.0.0.1) طبّعها new URL
+  // لـ127.0.0.1 فعدّت كل فحوص المضيف وhttp المحلي (تدريب 08:56):
+  // الخام غير القانوني يُرفض، والقانوني الرباعي وحده يمر.
+  const host = m[1].split('@').pop().replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase();
+  if (/^0x[0-9a-f]+$/.test(host)) return false;
+  if (/^[0-9.]+$/.test(host) && !/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host)) return false;
+  if (host.split('.').some((p) => /^0x[0-9a-f]+$/.test(p))) return false;
   return paths.includes(m[2]);
 };
 export function allowedOrigin(env) {
@@ -1696,7 +1703,7 @@ export const safeName = (name) => {
   // سقف ثانٍ بوحدات UTF-16 بحدود غرافيم.
   let out = '';
   for (const unit of units.slice(0, units.length > 64 ? 63 : 64)) {
-    if (out.length + unit.length > 255) return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(out) ? out + '…' : 'بدون اسم'; // عنقود أول ضخم كان يرجع «…» فقط فتضيع الهوية (تدريب 20:56)
+    if (out.length + unit.length > 255) { if (/[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(out)) return out + '…'; const head = [...unit].slice(0, 32).join(''); return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(head) ? head + '…' : 'بدون اسم'; } // قنبلة تشكيل على أول حرف محَت الاسم كله «بدون اسم» (تدريب 08:56): رأس العنقود يبقى بهويته
     out += unit;
   }
   return units.length > 64 ? out.slice(0, 255) + '…' : out;
@@ -2091,7 +2098,7 @@ async function nameTag(name) {
 }
 
 async function recordScreen(env, date, page = 0) {
-  const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length } = await getBoardData(env);
+  const { participants, records, startDate, isolatedParticipantIds = [], isolatedCount = isolatedParticipantIds.length, orphanRecordDates = {} } = await getBoardData(env);
   const names = displayNames(participants);
   const itemLines = [];
   const rows = [];
@@ -2127,7 +2134,8 @@ async function recordScreen(env, date, page = 0) {
     ? `${missingNames.slice(0, 20).join('، ')} … و${missingNames.length - 20} تانيين`
     : missingNames.join('، ');
   // شاشة التسجيل أعلنت اكتمالًا فوق معزول هوية مخفي (مراجعة 11:26)
-  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : isolatedCount ? `⚠️ ${isolatedCount} مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.` : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
+  const orphanToday = orphanRecordDates?.[date] ?? 0; // شاشة التسجيل أعلنت اكتمالًا فوق يتيم نفس اليوم رغم حسم 08:26 في التذكير (مراجعة 08:56)
+  const tail = ['', !participants.length ? '⚠️ مفيش مشاركين نشطين أصلًا.' : isolatedCount ? `⚠️ ${isolatedCount} مشارك معزول لتعارض هوية — اليوم مش مكتمل لحد ما يتصلح.` : orphanToday ? `⚠️ اليوم فيه ${orphanToday} سجل يتيم بلا مشارك — مش مكتمل لحد ما يتصلح.` : complete ? '✅ اليوم ده اكتمل.' : `⏳ باقي ${missingNames.length}: ${missingText}`];
   if (pages > 1) {
     const nav = [];
     if (cur > 0) nav.push(btn('⬅️ السابق', `rec:${date}:${cur - 1}`));
