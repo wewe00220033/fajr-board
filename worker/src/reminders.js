@@ -222,7 +222,7 @@ export async function reminderRecipients(env) {
     // التذكير كـadmin بأعلامه، لا بصلاحية مالك.
     // معرّف فوق 2^53 يُقرَّب عند القراءة فيروح التذكير لشخص آخر
     // صامتًا (تدريب 04:00 منفذ): بوابة عدد آمن عند حد القراءة.
-    if (!Number.isSafeInteger(id)) { console.error('reminder recipient unsafe id dropped'); continue; }
+    if (!Number.isSafeInteger(id) || id > 4503599627370495) { console.error('reminder recipient unsafe id dropped'); continue; } // فوق سقف Telegram 52 بت (مراجعة 07:26)
     if (id > 0 && id !== botId && (!staleOwner || (row.can_edit === 1 && row.can_view === 1))) ids.add(id);
   }
   return [...ids];

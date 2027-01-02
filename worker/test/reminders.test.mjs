@@ -1976,3 +1976,30 @@ test('حارس الخطة 05:56: حدود ساعة التذكير ونافذة �
   assert.equal(dueReminderSlot({ date: '2027-10-28', hour: 23, complete: true, sentSlots: [] }), null, 'يوم مكتمل عند 23 الأولى استحق تذكيرًا');
   assert.equal(dueReminderSlot({ date: '2027-10-28', hour: 23, complete: false, sentSlots: [] }), 'evening', 'حذف بين 23 المكررتين لم يُلتقط');
 });
+
+test('حارس الخطة 07:26: توزيع ساعات التذكير شبه منتظم وسقف معرّف المستلمين', async () => {
+  // تدريب 07:26 صمد: صفر تكرار متتالٍ لا يثبت انتظام التوزيع، فيُثبَّت عدّيًا.
+  const counts = { morning: [0, 0, 0], evening: [0, 0, 0] };
+  let prev = null;
+  for (let i = 0; i < 3653; i++) {
+    const d = new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10);
+    const t = reminderTimesForDate(d);
+    counts.morning[t.morning.hour - 9] += 1;
+    counts.evening[t.evening.hour - 21] += 1;
+    if (prev) {
+      assert.notEqual(t.morning.hour, prev.morning.hour, `تكرار صباحي متتالٍ ${d}`);
+      assert.notEqual(t.evening.hour, prev.evening.hour, `تكرار مسائي متتالٍ ${d}`);
+    }
+    prev = t;
+  }
+  for (const slot of ['morning', 'evening']) {
+    for (const c of counts[slot]) assert.ok(c > 3653 * 0.30 && c < 3653 * 0.37, `انحياز توزيع ${slot}: ${counts[slot]}`);
+  }
+  const cap = 4503599627370495;
+  const env = { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x',
+    DB: { prepare: () => ({ async all() { return { results: [
+      { telegram_id: 111, role: 'admin', can_edit: 1, can_view: 1 },
+      { telegram_id: cap + 1, role: 'admin', can_edit: 1, can_view: 1 },
+    ] }; } }) } };
+  assert.deepEqual(await reminderRecipients(env), [999, 111], 'مستلم فوق سقف 52 بت دخل التذكير');
+});

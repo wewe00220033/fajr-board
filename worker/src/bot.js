@@ -1317,7 +1317,8 @@ export async function recordAllPresent(env, date, updatedBy, flipIds = []) {
 export async function tg(env, method, payload, fetchFn = fetch, timeoutMs = TG_TIMEOUT_MS) {
   // توكن مشوّه فيه ../ كان يحوّل sendMessage لـgetMe ويُحسب «وصل»
   // (مراجعة 01:26 منفذة): صيغة BotFather فقط، فشل مغلق قبل أي نداء.
-  if (!/^[1-9]\d*:[A-Za-z0-9_-]+$/.test(String(env.BOT_TOKEN ?? '').trim())) { // صفر بادئ معرّف بوت مستحيل كـreadiness (مراجعة 15:26)
+  const botTok = String(env.BOT_TOKEN ?? '').trim();
+  if (!/^[1-9]\d{0,15}:[A-Za-z0-9_-]+$/.test(botTok) || Number(botTok.split(':')[0]) > 4503599627370495) { // صفر بادئ/فوق 52 بت معرّف بوت مستحيل كـreadiness (مراجعتا 15:26 و07:26)
     throw new Error('BOT_TOKEN صيغته غلط — لازم يكون بصيغة رقم:سر من BotFather.');
   }
   // خطأ تسلسل الحمولة (BigInt) صُنّف غامضًا كأنه قد وصل فحبس حجز
@@ -1597,7 +1598,7 @@ function boardUrlButton(env) {
 export async function getBotUser(env, telegramId) {
   // هوية نصية بصفر بادئ ("012345") أكرهها Number لمالك كامل برابط مشرف
   // (تدريب 13:56): النوع جزء من إثبات الهوية، فشل مغلق كـupdate_id.
-  if (!Number.isSafeInteger(telegramId) || telegramId <= 0) return null;
+  if (!Number.isSafeInteger(telegramId) || telegramId <= 0 || telegramId > 4503599627370495) return null; // صف DB فوق سقف 52 بت مشرف مستحيل وتذكير يفشل دائمًا (مراجعة 07:26)
   // رقم البوت نفسه في OWNER_TELEGRAM_ID بالغلط كان يبقى مالكًا ويقفل
   // المالك الحقيقي (مراجعة 19:54): البوت مش شخص أبدًا.
   const botId = Number(String(env.BOT_TOKEN ?? '').split(':')[0]);
@@ -3022,9 +3023,16 @@ async function handleUpdateInner(update, env, fetchFn = fetch) {
     // رسالة خدمة تغيّر دلالات الاحتفاظ تغيير حالة لا ضجيج — تحذير للمسجل فقط.
     if (earlyServiceKind === 'message_auto_delete_timer_changed'
       && Number(message.message_auto_delete_timer_changed?.message_auto_delete_time) > 0) {
-      const svcUser = await getBotUser(env, fromId).catch(() => null);
+      // فشل قراءة الهوية عومل كغير مسجل فخُتم التحديث وضاع التحذير
+      // الوحيد، وفشل إرساله خرج استثناءً وابتلعه 200 (تدريب 07:26):
+      // الفشلان مصنفان عابرين فيرد الويبهوك 500 لإعادة التسليم.
+      let svcUser = null;
+      try { svcUser = await getBotUser(env, fromId); }
+      catch { return { handled: false, reason: 'auto-delete-warn-failed' }; }
       if (svcUser) {
-        await sendMessage(env, chatId, '⚠️ الحذف التلقائي اتفعّل في المحادثة دي — التذكيرات وشاشات التسجيل ورسالة رابط المشرف هتتمسح بعد المهلة. لو مش قصدك، اقفله من إعدادات المحادثة.', mainMenu(env, svcUser), fetchFn, threadId);
+        try {
+          await sendMessage(env, chatId, '⚠️ الحذف التلقائي اتفعّل في المحادثة دي — التذكيرات وشاشات التسجيل ورسالة رابط المشرف هتتمسح بعد المهلة. لو مش قصدك، اقفله من إعدادات المحادثة.', mainMenu(env, svcUser), fetchFn, threadId);
+        } catch { return { handled: false, reason: 'auto-delete-warn-failed' }; }
         return { handled: true, reason: 'auto-delete-warned' };
       }
     }

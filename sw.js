@@ -9,7 +9,7 @@
 */
 'use strict';
 
-const CACHE = 'fajr-board-v175';
+const CACHE = 'fajr-board-v176';
 // علامة v136 طابقت v1360 كبادئة فعدّى أصل أحدث بهوية أقدم (مراجعة 09:56): حد رقمي صريح.
 const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).test(text.slice(0, 64));
 // حرجة ذرّيًا وغير حرجة أفضل-جهد: أيقونة 404 كانت تجمّد تحديث SW
@@ -17,8 +17,8 @@ const hasUiMark = (text, version) => new RegExp(`fajr-ui v${version}(?!\\d)`).te
 const ASSETS = [
   './',
   'index.html',
-  'styles.css?v=175',
-  'app.js?v=175',
+  'styles.css?v=176',
+  'app.js?v=176',
 ];
 const OPTIONAL_ASSETS = [
   'manifest.webmanifest',
@@ -174,7 +174,7 @@ const bundleVersionOk = (html, version) => {
         || !['', 'text/css'].includes((attrs.get('type') ?? '').trim().toLowerCase()) // type=text/plain خامل (مراجعة 13:56)
         || /(?:^|\s)alternate(?:\s|$)/.test((attrs.get('rel') ?? '').toLowerCase())
         || (attrs.has('media') && !['', 'all', 'screen'].includes(attrs.get('media').trim().toLowerCase()));
-    if (inert && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want) ?? '')) return false;
+    if (inert && /(?:^|\/)(app\.js|styles\.css|config\.js)(?:[?#]|$)/.test(attrs.get(want) ?? '')) return false;
     if (tm[1].toLowerCase() === 'script') {
       // سلسلة داخل سكربت حقيقي فيها وسما المرجعين زوّرت الهوية
       // (مراجعة 12:26): محتوى السكربت لا يُمسح، الوسم الافتتاحي فقط.
@@ -184,8 +184,15 @@ const bundleVersionOk = (html, version) => {
     const ref = (attrs.get(want) ?? '').match(/^(?:\.\/)?(app\.js|styles\.css)\?v=(\d+)(?:[&#]|$)/);
     if (ref) refs.push(ref);
     else if (attrs.has(want) && /(?:^|\/)(app\.js|styles\.css)(?:[?#]|$)/.test(attrs.get(want))) return false;
+    // هوية الحزمة بلا config.js: صفحة بلا إعداد أو config async بعد
+    // app المؤجل خُزّنت وحذفت السابق السليم ثم عملت تجريبيًا (مراجعة
+    // 07:26): config مرة واحدة قبل app وبلا async، وتكرار أي مرجع رفض.
+    if (tm[1].toLowerCase() === 'script' && /^(?:\.\/)?config\.js(?:[?#]|$)/.test(attrs.get(want) ?? '')) {
+      if (attrs.has('async') || refs.some((m) => m[1] === 'config.js') || refs.some((m) => m[1] === 'app.js')) return false;
+      refs.push([null, 'config.js', version]); // نفس شكل match: [كامل، اسم، نسخة]
+    } else if (attrs.has(want) && /(?:^|\/)config\.js(?:[?#]|$)/.test(attrs.get(want))) return false;
   }
-  return Boolean(version) && refs.some((m) => m[1] === 'app.js') && refs.some((m) => m[1] === 'styles.css')
+  return Boolean(version) && ['config.js', 'app.js', 'styles.css'].every((n) => refs.filter((m) => m[1] === n).length === 1)
     && refs.every((m) => m[2] === version);
 };
 const precacheOne = async (cache, asset, generation) => {

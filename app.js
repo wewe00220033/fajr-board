@@ -1,4 +1,4 @@
-/* fajr-ui v175
+/* fajr-ui v176
   مبادرة رجال الفجر — واجهة اللوحة (GitHub Pages)
   الباك إند: Cloudflare Worker/D1 API + بوت تيليجرام (بره الملف ده).
 
@@ -63,11 +63,14 @@ function todayLocalKey() {
   const now = new Date();
   return String(now.getFullYear()).padStart(4, '0') + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
 }
+// منسّق Intl لكل صف وكل استطلاع: 4000 إنشاء 465ms مقابل 7ms مخزّنًا
+// (مراجعة 07:26): منسّقان على مستوى الوحدة.
+const dateFormatters = {
+  short: new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' }),
+  long: new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+};
 function formatDate(key, style) {
-  const opts = style === 'short'
-    ? { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' }
-    : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' };
-  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', opts).format(parseKey(key));
+  return (style === 'short' ? dateFormatters.short : dateFormatters.long).format(parseKey(key));
 }
 
 function el(tag, className, text) {
@@ -1801,9 +1804,12 @@ function wireEvents() {
     showMessage(
       state.mode === 'demo'
         ? 'وضع المشرف التجريبي مفعّل — التسجيل هيتحفظ محليًا بس.'
-        : 'وضع المشرف مفعّل. التوكن هيتأكد منه الخادم مع جلب اللوحة والتسجيل.',
+        : 'اتحفظ توكن المشرف — بنتأكد منه من الخادم دلوقتي.',
       'ok'
     );
+    // نجاح أخضر بلا تحقق: توكن غلط ظهر بعد دقيقة استطلاع (مراجعة
+    // 07:26): جلب فوري يجيب adminTokenValid فيظهر التحذير حالًا.
+    if (state.mode !== 'demo') void refresh();
   });
 }
 

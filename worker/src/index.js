@@ -494,7 +494,7 @@ async function handleWebhook(request, env, url) {
     // فشل عابر غير ملتزم بـ200 منع إعادة تسليم Telegram فضاع الأمر
     // صامتًا رغم فك الحجز (مراجعة 03:56): 500 للعابر فقط، والتجاهل
     // الدائم (غير مدعوم/بوت/غريب) يفضل 200.
-    if (['edited-reply-failed', 'edited-claim-error', 'claim-error', 'claim-failed'].includes(result?.reason) // claim-failed عابر كرمي الحجز: 200 ضيّع الأمر (مراجعة 06:56)
+    if (['edited-reply-failed', 'edited-claim-error', 'claim-error', 'claim-failed', 'auto-delete-warn-failed'].includes(result?.reason) // claim-failed عابر كرمي الحجز: 200 ضيّع الأمر (مراجعة 06:56)
       || (result?.reason === 'error' && !result?.committed)) return textResponse('transient failure', 500);
   } catch (err) {
     console.error('webhook error:', err);
@@ -555,7 +555,8 @@ export default {
           && Number(ownerRaw) !== Number(String(secrets[2] ?? '').split(':')[0])
           && secrets.every((s) => typeof s === 'string' && s)
           && new Set(secrets).size === secrets.length
-          && /^[1-9]\d*:[A-Za-z0-9_-]+$/.test(secrets[2])
+          && /^[\x21-\x7E]+$/.test(secrets[0]) && /^[\x21-\x7E]+$/.test(secrets[1]) // مسافة/غير ASCII: الويب يرفض وreadiness خضراء (مراجعة 07:26)
+          && /^[1-9]\d{0,15}:[A-Za-z0-9_-]+$/.test(secrets[2]) && Number(secrets[2].split(':')[0]) <= 4503599627370495 // معرّف بوت فوق 52 بت كسر عقد from.id (مراجعة 07:26)
           && /^[A-Za-z0-9_-]{1,256}$/.test(secrets[3]) // صيغة secret_token عند Telegram؛ غيرها يموت البوت وreadiness خضراء (مراجعة 04:56)
           && !secrets.some((s) => secretIsPublic(env, s))
           // روابط/أوامر موجهة مكسورة وreadiness خضراء (مراجعة 06:26):
@@ -563,8 +564,11 @@ export default {
           && Boolean(safeBoardUrl(env))
           && /^(?!.*__)[A-Za-z][A-Za-z0-9_]{1,28}bot$/i.test(String(env.BOT_USERNAME ?? '').trim().replace(/^@/, '')));
         const readyKey = [ownerRaw, ...secrets.map((s) => String(s ?? '')), String(env.BOARD_URL ?? ''), String(env.ALLOWED_ORIGIN ?? ''), String(env.BOT_USERNAME ?? ''), String(env.API_BASE ?? '')].join('\n'); // أصل الطلب المشتق بره مفتاح كاش readiness فورث مضيف خضرة مضيف آخر (مراجعة 03:56)
-        const cachedReady = env.DB && typeof env.DB === 'object' ? readinessCache.get(env.DB) : null;
-        if (ready && cachedReady && cachedReady.key === readyKey && cachedReady.expires > Date.now()) {
+        // خانة واحدة + مفتاح فيه أصل الطلب: تناوب مضيفين أبطل الكاش
+        // كل مرة (20 ضعف استعلامات، تدريب 07:26): خريطة بسقف 4 مفاتيح.
+        const readyMap = env.DB && typeof env.DB === 'object' ? readinessCache.get(env.DB) : null;
+        const cachedReady = readyMap?.get(readyKey);
+        if (ready && cachedReady && cachedReady.expires > Date.now()) {
           ready = cachedReady.ready;
         } else if (ready) {
         if (ready) {
@@ -734,7 +738,13 @@ export default {
               if (seedRes?.success === false || !seed || (seed.s > 0 && seed.p === 0) || (seed.a !== undefined && seed.p > 0 && seed.a === 0)) ready = false; // كل المشاركين معطّلين: لوحة ميتة بصحة خضراء (مراجعة 12:26)
             }
           } catch { ready = false; }
-          if (env.DB && typeof env.DB === 'object') readinessCache.set(env.DB, { key: readyKey, ready, expires: Date.now() + (ready ? 60000 : 10000) });
+          if (env.DB && typeof env.DB === 'object') {
+            const map = readinessCache.get(env.DB) ?? new Map();
+            map.delete(readyKey);
+            map.set(readyKey, { ready, expires: Date.now() + (ready ? 60000 : 10000) });
+            while (map.size > 4) map.delete(map.keys().next().value);
+            readinessCache.set(env.DB, map);
+          }
         }
         }
         const res = json(request, env, ready ? { ok: true, service: 'fajr-board' } : { ok: false, service: 'fajr-board', error: 'not-ready' }, ready ? 200 : 503);

@@ -7043,9 +7043,9 @@ test('حارس الخطة 03:26: BLOB يُفك وmeta نصية ترفض ولقط
   // كان يتسرب (طفرة 03:26)
   const { readFileSync } = await import('node:fs');
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(pages, /FAJR_MIN_TESTS: "654"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
+  assert.match(pages, /FAJR_MIN_TESTS: "657"/, 'حد الاختبارات في pages.yml تغير بلا تحديث السطح الثاني');
   const agreement = readFileSync(new URL('../../test/agreement.test.mjs', import.meta.url), 'utf8');
-  assert.match(agreement, /assert\.equal\(floor, 654,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
+  assert.match(agreement, /assert\.equal\(floor, 657,/, 'تثبيت الحد في ملف الاتفاق أُضعف');
 });
 
 test('حارس الخطة 03:56: BLOB دور/حالة/أساس وتوائم small-caps وحجب Ascii85/base58 وملكية مفاتيح', async () => {
@@ -8474,4 +8474,23 @@ test('حارس الخطة 06:26: معرّف 16 خانة بسقف 52 بت وهو�
   const fields = Array.from({ length: 500 }, (_, i) => 'أحمد محمد علي حسن ' + (i % 10));
   assert.equal(containsJoinedSecret({ ADMIN_TOKEN: 'xK9mQ2wZ8pL4nR7tY3vB6cF1hJ5sD0gA' }, fields), false,
     'حجب مجمّع كاذب أو سقوط عند أسماء مكررة كثيرة');
+});
+
+test('حارس الخطة 07:26: سقف 52 بت لصفوف DB وتوكن البوت وفشل تحذير الحذف التلقائي مصنّف', async () => {
+  const cap = 4503599627370495;
+  const adminDb = { prepare: () => ({ bind() { return this; }, async first() {
+    return { telegram_id: cap + 1, display_name: 'مشرف', role: 'admin', can_view: 1, can_edit: 1, active: 1 };
+  } }) };
+  assert.equal(await getBotUser({ OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: adminDb }, cap + 1), null,
+    'صف مشرف فوق سقف Telegram بقى مشرفًا كاملًا');
+  let fetched = false;
+  await assert.rejects(tg({ BOT_TOKEN: `${cap + 1}:x` }, 'getMe', {}, async () => { fetched = true; }), /صيغته غلط/);
+  assert.equal(fetched, false, 'توكن بوت فوق السقف وصل الشبكة');
+  const failFetch = async () => new Response(JSON.stringify({ ok: false, error_code: 500, description: 'boom' }),
+    { status: 500, headers: { 'content-type': 'application/json' } });
+  const warned = await handleUpdate(
+    { update_id: 726001, message: { from: { id: 999 }, chat: { id: 999, type: 'private' }, date: Math.floor(Date.now() / 1000), message_auto_delete_timer_changed: { message_auto_delete_time: 86400 } } },
+    { OWNER_TELEGRAM_ID: '999', BOT_TOKEN: '424242424:x', DB: fakeDb().DB }, failFetch);
+  assert.equal(warned.reason, 'auto-delete-warn-failed', 'فشل إرسال تحذير الحذف التلقائي ضاع بلا تصنيف');
+  assert.equal(warned.handled, false, 'فشل التحذير اتختم متممًا فلا إعادة تسليم');
 });
